@@ -4,6 +4,18 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "DATABASE_URL_UNPOOLED",
+        "AUTH_SECRET",
+        "BETTER_AUTH_URL",
+        "CRON_SECRET",
+        "AI_PROVIDER",
+        "AI_API_KEY",
+        "AI_BASE_URL",
+        "AI_MODEL",
+        "SENTRY_DSN"
+      ],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**", "out/**"]
     },
     "dev": {
