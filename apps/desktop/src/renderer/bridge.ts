@@ -1,0 +1,106 @@
+import type { TallyoClientBridge } from '@tallyo/ui';
+
+declare global {
+  interface Window {
+    tallyoApi?: TallyoClientBridge;
+    __TALLYO_RPC_URL__?: string;
+  }
+}
+
+function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
+  async function call<T>(method: string, ...args: unknown[]): Promise<T> {
+    const res = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method, args }),
+    });
+    const json = (await res.json()) as { ok: boolean; result?: T; error?: string };
+    if (!json.ok) {
+      throw new Error(json.error ?? `RPC error calling ${method}`);
+    }
+    return json.result as T;
+  }
+
+  return {
+    accounts: {
+      listWithBalances: (includeArchived) => call('accounts.listWithBalances', includeArchived),
+      create: (input) => call('accounts.create', input),
+      update: (id, patch) => call('accounts.update', id, patch),
+      softDelete: (id) => call('accounts.softDelete', id),
+    },
+    categories: {
+      list: () => call('categories.list'),
+      create: (input) => call('categories.create', input),
+      softDelete: (id, reassignId) => call('categories.softDelete', id, reassignId),
+    },
+    transactions: {
+      search: (filter) => call('transactions.search', filter),
+      create: (input) => call('transactions.create', input),
+      update: (id, patch) => call('transactions.update', id, patch),
+      softDelete: (id) => call('transactions.softDelete', id),
+      createTransfer: (input) => call('transactions.createTransfer', input),
+      exportCsv: () => call('transactions.exportCsv'),
+      importCsv: (csvText, preset, accountId) =>
+        call('transactions.importCsv', csvText, preset, accountId),
+      importCsvCustom: (csvText, mapping, accountId) =>
+        call('transactions.importCsvCustom', csvText, mapping, accountId),
+    },
+    budgets: {
+      listProgressByMonth: (month) => call('budgets.listProgressByMonth', month),
+      upsert: (input) => call('budgets.upsert', input),
+    },
+    recurring: {
+      list: () => call('recurring.list'),
+      create: (input) => call('recurring.create', input),
+      softDelete: (id) => call('recurring.softDelete', id),
+      generateDue: (upToDate) => call('recurring.generateDue', upToDate),
+    },
+    goals: {
+      listWithProgress: () => call('goals.listWithProgress'),
+      create: (input) => call('goals.create', input),
+      contribute: (id, deltaMinor) => call('goals.contribute', id, deltaMinor),
+    },
+    reports: {
+      getDashboard: (month) => call('reports.getDashboard', month),
+    },
+    ai: {
+      suggestCategory: (merchant, amountMinor) => call('ai.suggestCategory', merchant, amountMinor),
+      parseNaturalLanguage: (message) => call('ai.parseNaturalLanguage', message),
+      generateMonthlySummary: (month) => call('ai.generateMonthlySummary', month),
+      askChat: (question) => call('ai.askChat', question),
+      ocrReceipt: (imageBytesBase64) => call('ai.ocrReceipt', imageBytesBase64),
+    },
+    settings: {
+      getAll: () => call('settings.getAll'),
+      set: (key, value) => call('settings.set', key, value),
+    },
+    sync: {
+      getStatus: () => call('sync.getStatus'),
+      syncNow: () => call('sync.syncNow'),
+    },
+    backup: {
+      exportBase64: (passphrase) => call('backup.export', passphrase),
+      restoreBase64: (base64Payload, passphrase) =>
+        call('backup.restore', base64Payload, passphrase),
+    },
+    auth: {
+      getState: () => call('auth.getState'),
+      signUp: (email, password, name) => call('auth.signUp', email, password, name),
+      signIn: (email, password) => call('auth.signIn', email, password),
+      signOut: () => call('auth.signOut'),
+    },
+  };
+}
+
+/** Resolve Electron preload IPC bridge or loopback RPC bridge for browser/E2E runs. */
+export function resolveDesktopBridge(): TallyoClientBridge {
+  if (typeof window !== 'undefined' && window.tallyoApi) {
+    return window.tallyoApi;
+  }
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const rpcPort = params?.get('rpcPort');
+  const rpcUrl =
+    (typeof window !== 'undefined' ? window.__TALLYO_RPC_URL__ : undefined) ??
+    (rpcPort ? `http://127.0.0.1:${rpcPort}/rpc` : 'http://127.0.0.1:43210/rpc');
+  return createHttpRpcBridge(rpcUrl);
+}

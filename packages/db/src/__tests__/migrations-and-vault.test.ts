@@ -1,0 +1,162 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DatabaseKeyError, createFixedClock } from '@tallyo/core';
+import {
+  SEED_CATEGORIES,
+  SQLITE_MIGRATION_0001,
+  createRepositories,
+  runSqliteMigrations,
+} from '../index.js';
+import {
+  createMemoryKeychainProvider,
+  openEncryptedSqliteVault,
+  openNodeSqliteConnection,
+} from '../node.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe('SQLite migrations and encrypted vault', () => {
+  it('applies migration 0001 to empty DB with all tables, indexes, constraints, and seed categories', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const tables = conn.raw
+        .prepare(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
+        .all() as { name: string }[];
+      const tableNames = new Set(tables.map((t) => t.name));
+
+      for (const expected of [
+        'accounts',
+        'categories',
+        'transactions',
+        'tags',
+        'transaction_tags',
+        'budgets',
+        'recurring_rules',
+        'goals',
+        'merchant_rules',
+        'change_log',
+        'sync_state',
+        'settings',
+        'receipt_attachments',
+      ]) {
+        expect(tableNames.has(expected)).toBe(true);
+      }
+
+      const indexes = conn.raw
+        .prepare(`SELECT name FROM sqlite_master WHERE type='index'`)
+        .all() as { name: string }[];
+      const indexNames = new Set(indexes.map((i) => i.name));
+      expect(indexNames.has('idx_tx_date')).toBe(true);
+      expect(indexNames.has('idx_tx_account_date')).toBe(true);
+      expect(indexNames.has('idx_tx_category_date')).toBe(true);
+      expect(indexNames.has('idx_tx_report_date')).toBe(true);
+
+      const catCount = conn.raw.prepare(`SELECT count(*) as cnt FROM categories`).get() as {
+        cnt: number;
+      };
+      expect(catCount.cnt).toBe(SEED_CATEGORIES.length);
+
+      // Verify CHECK constraint rejects invalid account type
+      expect(() => {
+        conn.raw
+          .prepare(
+            `INSERT INTO accounts (id, name, type, updated_at, device_id) VALUES ('bad', 'Bad', 'crypto', 1, 'dev')`,
+          )
+          .run();
+      }).toThrow();
+
+      // Re-running migrations is idempotent
+      const secondRun = await conn.migrate();
+      expect(secondRun).toEqual([]);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('upgrades a v1 database fixture cleanly to v2', async () => {
+    const conn = await openNodeSqliteConnection(':memory:', { migrate: false });
+    try {
+      const v1Applied = await runSqliteMigrations(conn.executor, [SQLITE_MIGRATION_0001], 1000);
+      expect(v1Applied).toEqual([1]);
+
+      const v2Applied = await conn.migrate();
+      expect(v2Applied).toEqual([2]);
+
+      const indexes = conn.raw
+        .prepare(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_tx_report_date'`)
+        .all() as { name: string }[];
+      expect(indexes).toHaveLength(1);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('encrypts local SQLite vault on disk and reports key loss clearly', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-vault-'));
+    tempDirs.push(dir);
+    const vaultPath = join(dir, 'tallyo.vault');
+    const keychain = createMemoryKeychainProvider();
+    const clock = createFixedClock(1765000000000);
+    let seq = 0;
+
+    const vault1 = await openEncryptedSqliteVault(vaultPath, keychain);
+    const repos1 = createRepositories({
+      db: vault1.db,
+      clock,
+      deviceId: '0192f0c4-0000-7000-8000-000000000001',
+      generateId: () => `0192f0c4-0000-7000-8000-${String(++seq).padStart(12, '0')}`,
+    });
+
+    await repos1.accounts.create({
+      name: 'Secret HDFC Account',
+      type: 'bank',
+      openingBalanceMinor: 987654,
+    });
+    await vault1.close();
+
+    // Raw file on disk must NOT contain SQLite header or plaintext account name
+    const rawBytes = readFileSync(vaultPath);
+    expect(rawBytes.subarray(0, 13).toString('utf8')).toBe('TALLYO_ENC_V1');
+    expect(rawBytes.toString('utf8')).not.toContain('SQLite format 3');
+    expect(rawBytes.toString('utf8')).not.toContain('Secret HDFC Account');
+
+    // Reopen with valid keychain key succeeds and preserves data
+    const vault2 = await openEncryptedSqliteVault(vaultPath, keychain);
+    const repos2 = createRepositories({
+      db: vault2.db,
+      clock,
+      deviceId: '0192f0c4-0000-7000-8000-000000000001',
+      generateId: () => `0192f0c4-0000-7000-8000-${String(++seq).padStart(12, '0')}`,
+    });
+    const accounts = await repos2.accounts.listWithBalances();
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.name).toBe('Secret HDFC Account');
+    expect(accounts[0]?.balanceMinor).toBe(987654);
+    await vault2.close();
+
+    // Wrong key throws DatabaseKeyError with recovery guidance
+    const wrongKeychain = createMemoryKeychainProvider({
+      'tallyo.local_db.master_key': '00'.repeat(32),
+    });
+    await expect(openEncryptedSqliteVault(vaultPath, wrongKeychain)).rejects.toThrow(
+      DatabaseKeyError,
+    );
+
+    // Missing key throws DatabaseKeyError with clear recovery message
+    await keychain.deleteKey('tallyo.local_db.master_key');
+    await expect(openEncryptedSqliteVault(vaultPath, keychain)).rejects.toThrow(
+      /encryption key was not found/i,
+    );
+  });
+});

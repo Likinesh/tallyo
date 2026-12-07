@@ -1,0 +1,199 @@
+import { existsSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { resolve } from 'node:path';
+import { createMemoryKeychainProvider } from '@tallyo/db/node';
+import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
+
+/** Start a local loopback RPC server exposing DesktopBackendService for Playwright/browser testing. */
+export async function startLocalBridgeServer(options: {
+  vaultPath: string;
+  port?: number;
+}): Promise<{ port: number; service: DesktopBackendService; close: () => Promise<void> }> {
+  if (!process.env.TALLYO_API_URL) {
+    const envCandidates = [
+      resolve(process.cwd(), '.env.local'),
+      resolve(import.meta.dirname, '../../../../.env.local'),
+    ];
+    for (const candidate of envCandidates) {
+      if (existsSync(candidate)) {
+        process.loadEnvFile(candidate);
+        break;
+      }
+    }
+  }
+  const keychain = createMemoryKeychainProvider();
+  const service = await createDesktopBackendService({
+    vaultPath: options.vaultPath,
+    keychain,
+    serverBaseUrl: process.env.TALLYO_API_URL,
+  });
+
+  const dispatch = async (method: string, args: unknown[]): Promise<unknown> => {
+    switch (method) {
+      case 'accounts.listWithBalances':
+        return service.accounts.listWithBalances(args[0] as boolean | undefined);
+      case 'accounts.create':
+        return service.accounts.create(args[0] as Parameters<typeof service.accounts.create>[0]);
+      case 'accounts.update':
+        return service.accounts.update(
+          args[0] as string,
+          args[1] as Parameters<typeof service.accounts.update>[1],
+        );
+      case 'accounts.softDelete':
+        return service.accounts.softDelete(args[0] as string);
+      case 'categories.list':
+        return service.categories.list();
+      case 'categories.create':
+        return service.categories.create(
+          args[0] as Parameters<typeof service.categories.create>[0],
+        );
+      case 'categories.softDelete':
+        return service.categories.softDelete(args[0] as string, args[1] as string | undefined);
+      case 'transactions.search':
+        return service.transactions.search(
+          args[0] as Parameters<typeof service.transactions.search>[0],
+        );
+      case 'transactions.create':
+        return service.transactions.create(
+          args[0] as Parameters<typeof service.transactions.create>[0],
+        );
+      case 'transactions.update':
+        return service.transactions.update(
+          args[0] as string,
+          args[1] as Parameters<typeof service.transactions.update>[1],
+        );
+      case 'transactions.softDelete':
+        return service.transactions.softDelete(args[0] as string);
+      case 'transactions.createTransfer':
+        return service.transactions.createTransfer(
+          args[0] as Parameters<typeof service.transactions.createTransfer>[0],
+        );
+      case 'transactions.exportCsv':
+        return service.transactions.exportCsv();
+      case 'transactions.importCsv':
+        return service.transactions.importCsv(
+          args[0] as string,
+          args[1] as 'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi',
+          args[2] as string,
+        );
+      case 'transactions.importCsvCustom':
+        return service.transactions.importCsvCustom(
+          args[0] as string,
+          args[1] as Parameters<typeof service.transactions.importCsvCustom>[1],
+          args[2] as string,
+        );
+      case 'budgets.listProgressByMonth':
+        return service.budgets.listProgressByMonth(args[0] as string);
+      case 'budgets.upsert':
+        return service.budgets.upsert(args[0] as Parameters<typeof service.budgets.upsert>[0]);
+      case 'recurring.list':
+        return service.recurring.list();
+      case 'recurring.create':
+        return service.recurring.create(args[0] as Parameters<typeof service.recurring.create>[0]);
+      case 'recurring.softDelete':
+        return service.recurring.softDelete(args[0] as string);
+      case 'recurring.generateDue':
+        return service.recurring.generateDue(args[0] as string | undefined);
+      case 'goals.listWithProgress':
+        return service.goals.listWithProgress();
+      case 'goals.create':
+        return service.goals.create(args[0] as Parameters<typeof service.goals.create>[0]);
+      case 'goals.contribute':
+        return service.goals.contribute(args[0] as string, args[1] as number);
+      case 'reports.getDashboard':
+        return service.reports.getDashboard(args[0] as string);
+      case 'ai.suggestCategory':
+        return service.ai.suggestCategory(args[0] as string, args[1] as number);
+      case 'ai.parseNaturalLanguage':
+        return service.ai.parseNaturalLanguage(args[0] as string);
+      case 'ai.generateMonthlySummary':
+        return service.ai.generateMonthlySummary(args[0] as string);
+      case 'ai.askChat':
+        return service.ai.askChat(args[0] as string);
+      case 'ai.ocrReceipt':
+        return service.ocrReceipt(args[0] as string);
+      case 'settings.getAll':
+        return service.settings.getAll();
+      case 'settings.set':
+        return service.settings.set(args[0] as string, args[1] as string);
+      case 'sync.getStatus':
+        return service.sync.getStatus();
+      case 'sync.syncNow':
+        return service.sync.syncNow();
+      case 'backup.export':
+        return service.backup.exportBase64(args[0] as string);
+      case 'backup.restore':
+        return service.backup.restoreBase64(args[0] as string, args[1] as string);
+      case 'auth.getState':
+        return service.auth.getState();
+      case 'auth.signUp':
+        return service.auth.signUp(
+          args[0] as string,
+          args[1] as string,
+          args[2] as string | undefined,
+        );
+      case 'auth.signIn':
+        return service.auth.signIn(args[0] as string, args[1] as string);
+      case 'auth.signOut':
+        return service.auth.signOut();
+      default:
+        throw new Error(`Unknown RPC method: ${method}`);
+    }
+  };
+
+  const server: Server = createServer(async (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (req.method !== 'POST' || req.url !== '/rpc') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(chunk as Buffer);
+    }
+    try {
+      const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+        method: string;
+        args?: unknown[];
+      };
+      const result = await dispatch(payload.method, payload.args ?? []);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: err instanceof Error ? err.message : 'RPC error',
+        }),
+      );
+    }
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(options.port ?? 0, '127.0.0.1', () => resolve());
+  });
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : (options.port ?? 0);
+
+  return {
+    port,
+    service,
+    close: async () => {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+      await service.close();
+    },
+  };
+}

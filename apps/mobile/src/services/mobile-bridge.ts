@@ -1,0 +1,441 @@
+import {
+  CSV_PRESETS,
+  calculateGoalProgress,
+  calculateMonthForecast,
+  calculateNetWorthTimeline,
+  createIdGenerator,
+  createOffsetClock,
+  detectAnomaliesAndSubscriptions,
+  exportTransactionsToCsv,
+  mapCsvRowsToTransactions,
+  parseCsvRows,
+} from '@tallyo/core';
+import {
+  OnDeviceClassifier,
+  ServerProxyAiProvider,
+  buildMonthlySummaryAggregates,
+  categorizeMerchant,
+  generateMonthlySummaryText,
+  parseNaturalLanguageWithFallback,
+  parseReceiptText,
+  runFinanceChat,
+} from '@tallyo/ai';
+import {
+  createRepositories,
+  type CreateAccountInput,
+  type CreateCategoryInput,
+  type CreateTransactionInput,
+  type CreateTransferInput,
+  type SearchTransactionsFilter,
+  type TallyoSqliteConnection,
+  type UpdateAccountInput,
+  type UpdateTransactionInput,
+} from '@tallyo/db';
+import {
+  SyncClient,
+  createEncryptedBackup,
+  createHttpSyncTransport,
+  restoreEncryptedBackup,
+  type SyncStatusSnapshot,
+} from '@tallyo/sync';
+import type { TallyoClientBridge } from '@tallyo/ui';
+
+/** Keychain storage interface used by Mobile bridge for auth tokens and secrets. */
+export interface MobileKeyStorage {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+function createMemoryStorage(): MobileKeyStorage {
+  const store = new Map<string, string>();
+  return {
+    async get(key) {
+      return store.get(key) ?? null;
+    },
+    async set(key, value) {
+      store.set(key, value);
+    },
+    async remove(key) {
+      store.delete(key);
+    },
+  };
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (const b of bytes) {
+    binary += String.fromCharCode(b);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/** Create the Mobile TallyoClientBridge backed by any TallyoSqliteConnection (expo-sqlite or node:sqlite). */
+export async function createMobileBridge(options: {
+  connection: TallyoSqliteConnection;
+  apiBaseUrl?: string;
+  getAuthToken?: () => Promise<string | null>;
+  keyStorage?: MobileKeyStorage;
+  getRandomBytes?: (length: number) => Uint8Array;
+}): Promise<TallyoClientBridge> {
+  await options.connection.migrate();
+
+  const offsetMinutes = -new Date().getTimezoneOffset();
+  const clock = createOffsetClock(() => Date.now(), offsetMinutes);
+  const randomBytesFn =
+    options.getRandomBytes ??
+    ((len: number) => {
+      const buf = new Uint8Array(len);
+      if (globalThis.crypto?.getRandomValues) {
+        globalThis.crypto.getRandomValues(buf);
+      } else {
+        for (let i = 0; i < len; i++) {
+          buf[i] = Math.floor(Math.random() * 256);
+        }
+      }
+      return buf;
+    });
+  const idGen = createIdGenerator(clock, randomBytesFn);
+
+  const bootstrapRepos = createRepositories({
+    db: options.connection.db,
+    clock,
+    deviceId: '0192f0c4-0000-7000-8000-000000000000',
+    generateId: idGen,
+  });
+
+  let deviceId = await bootstrapRepos.syncState.get('device_id');
+  if (!deviceId) {
+    deviceId = idGen();
+    await bootstrapRepos.syncState.set('device_id', deviceId);
+  }
+
+  const repos = createRepositories({
+    db: options.connection.db,
+    clock,
+    deviceId,
+    generateId: idGen,
+  });
+
+  await repos.recurring.generateDueTransactions(clock.today());
+
+  const storage = options.keyStorage ?? createMemoryStorage();
+  const AUTH_TOKEN_KEY = 'tallyo.auth.token';
+  const AUTH_EMAIL_KEY = 'tallyo.auth.email';
+  const baseUrl = (options.apiBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, '');
+  const getToken = options.getAuthToken ?? (() => storage.get(AUTH_TOKEN_KEY));
+
+  const classifier = new OnDeviceClassifier();
+  const syncClient = new SyncClient({
+    db: options.connection.db,
+    deviceId,
+    transport: createHttpSyncTransport({
+      baseUrl,
+      deviceId,
+      getAuthToken: getToken,
+    }),
+  });
+
+  async function resolveCloudAiProvider(): Promise<{
+    provider: ServerProxyAiProvider | null;
+    enabled: boolean;
+  }> {
+    const cloudFlag = await repos.settings.get('ai_cloud_enabled', 'false');
+    if (cloudFlag !== 'true') return { provider: null, enabled: false };
+    const token = await getToken();
+    if (!token) return { provider: null, enabled: false };
+    return {
+      provider: new ServerProxyAiProvider({ baseUrl, getAuthToken: getToken }),
+      enabled: true,
+    };
+  }
+
+  return {
+    accounts: {
+      listWithBalances: (includeArchived) => repos.accounts.listWithBalances({ includeArchived }),
+      create: (input: CreateAccountInput) => repos.accounts.create(input),
+      update: (id: string, patch: UpdateAccountInput) => repos.accounts.update(id, patch),
+      softDelete: (id: string) => repos.accounts.softDelete(id),
+    },
+    categories: {
+      list: () => repos.categories.list(),
+      create: (input: CreateCategoryInput) => repos.categories.create(input),
+      softDelete: (id: string, reassignId?: string) =>
+        repos.categories.softDelete(id, { reassignToCategoryId: reassignId }),
+    },
+    transactions: {
+      search: (filter: SearchTransactionsFilter) => repos.search.searchTransactions(filter),
+      create: async (input: CreateTransactionInput) => {
+        const created = await repos.transactions.create(input);
+        if (created.merchant && created.categoryId) {
+          await repos.merchantRules.upsert({
+            pattern: created.merchant,
+            categoryId: created.categoryId,
+          });
+        }
+        return created;
+      },
+      update: async (id: string, patch: UpdateTransactionInput) => {
+        const existing = await repos.transactions.getById(id);
+        const updated = await repos.transactions.update(id, patch);
+        if (
+          patch.categoryId &&
+          existing &&
+          patch.categoryId !== existing.categoryId &&
+          updated.merchant
+        ) {
+          await repos.merchantRules.upsert({
+            pattern: updated.merchant,
+            categoryId: patch.categoryId,
+          });
+        }
+        return updated;
+      },
+      softDelete: (id: string) => repos.transactions.softDelete(id),
+      createTransfer: (input: CreateTransferInput) => repos.transactions.createTransfer(input),
+      exportCsv: async () => {
+        const [accounts, categories, allTxs] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        return exportTransactionsToCsv(allTxs, {
+          accountNamesById: Object.fromEntries(accounts.map((a) => [a.id, a.name])),
+          categoryNamesById: Object.fromEntries(categories.map((c) => [c.id, c.name])),
+        });
+      },
+      importCsv: async (csvText, preset, accountId) => {
+        const [accounts, categories] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+        ]);
+        const mapped = mapCsvRowsToTransactions(parseCsvRows(csvText), CSV_PRESETS[preset], {
+          defaultAccountId: accountId,
+          accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+          categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+        });
+        const res = await repos.transactions.importBatch(mapped);
+        return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+      },
+      importCsvCustom: async (csvText, mapping, accountId) => {
+        const [accounts, categories] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+        ]);
+        const mapped = mapCsvRowsToTransactions(parseCsvRows(csvText), mapping, {
+          defaultAccountId: accountId,
+          accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+          categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+        });
+        const res = await repos.transactions.importBatch(mapped);
+        return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+      },
+    },
+    budgets: {
+      listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),
+      upsert: (input) => repos.budgets.upsert(input),
+    },
+    recurring: {
+      list: () => repos.recurring.list(),
+      create: (input) => repos.recurring.create(input),
+      softDelete: (id) => repos.recurring.softDelete(id),
+      generateDue: (upToDate) => repos.recurring.generateDueTransactions(upToDate),
+    },
+    goals: {
+      listWithProgress: async () => {
+        const goals = await repos.goals.list();
+        const today = clock.today();
+        return goals.map((g) => calculateGoalProgress(g, today));
+      },
+      create: (input) => repos.goals.create(input),
+      contribute: (id, deltaMinor) => repos.goals.addContribution(id, deltaMinor),
+    },
+    reports: {
+      getDashboard: async (month) => {
+        const [totals, breakdown, trends, topMerchants, accounts, allTxs, rules] =
+          await Promise.all([
+            repos.reports.getMonthTotals(month),
+            repos.reports.getCategoryBreakdown(month),
+            repos.reports.getTrendSeries(month, 6),
+            repos.reports.getTopMerchants(month, 5),
+            repos.accounts.listWithBalances({ includeArchived: false }),
+            repos.transactions.listAllNonDeleted(),
+            repos.recurring.list(),
+          ]);
+        return {
+          totals,
+          breakdown,
+          trends,
+          topMerchants,
+          forecast: calculateMonthForecast({
+            today: clock.today(),
+            accounts,
+            transactions: allTxs,
+            recurringRules: rules,
+          }),
+          anomalies: detectAnomaliesAndSubscriptions(allTxs),
+          netWorthTimeline: calculateNetWorthTimeline(accounts, allTxs, month, 6),
+        };
+      },
+    },
+    ai: {
+      suggestCategory: async (merchant, amountMinor) => {
+        const [categories, userRules, allTxs, cloud] = await Promise.all([
+          repos.categories.list(),
+          repos.merchantRules.list(),
+          repos.transactions.listAllNonDeleted(),
+          resolveCloudAiProvider(),
+        ]);
+        return categorizeMerchant({
+          merchant,
+          amountMinor,
+          occurredOn: clock.today(),
+          categories,
+          userRules,
+          history: allTxs,
+          classifier,
+          cloudProvider: cloud.provider,
+          cloudEnabled: cloud.enabled,
+        });
+      },
+      parseNaturalLanguage: async (message) => {
+        const categories = await repos.categories.list();
+        return parseNaturalLanguageWithFallback({
+          message,
+          today: clock.today(),
+          categories: categories.map((c) => c.name),
+          cloudEnabled: false,
+        });
+      },
+      generateMonthlySummary: async (month) => {
+        const [categories, budgets, allTxs, cloud] = await Promise.all([
+          repos.categories.list(),
+          repos.budgets.listProgressByMonth(month),
+          repos.transactions.listAllNonDeleted(),
+          resolveCloudAiProvider(),
+        ]);
+        const aggregates = buildMonthlySummaryAggregates({
+          month,
+          transactions: allTxs,
+          categoryNamesById: Object.fromEntries(categories.map((c) => [c.id, c.name])),
+          budgetProgress: budgets,
+        });
+        try {
+          const res = await generateMonthlySummaryText(aggregates, {
+            provider: cloud.provider,
+            cloudEnabled: cloud.enabled,
+          });
+          return { text: res.text };
+        } catch {
+          const fallback = await generateMonthlySummaryText(aggregates);
+          return { text: fallback.text };
+        }
+      },
+      askChat: async (question) => {
+        const [accounts, categories, allTxs] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: false }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        const res = await runFinanceChat({
+          question,
+          data: { accounts, categories, transactions: allTxs },
+        });
+        return { answer: res.answer };
+      },
+      parseReceiptText: async (rawText) => parseReceiptText(rawText, clock.today()),
+    },
+    settings: {
+      getAll: () => repos.settings.getAll(),
+      set: (key, value) => repos.settings.set(key, value),
+    },
+    sync: {
+      getStatus: async (): Promise<SyncStatusSnapshot> => {
+        const pendingCount = await repos.changeLog.countUnpushed();
+        return { ...syncClient.getStatus(), pendingCount };
+      },
+      syncNow: () => syncClient.syncNow(),
+    },
+    backup: {
+      exportBase64: async (passphrase) => {
+        const bytes = await createEncryptedBackup(options.connection.db, passphrase, clock.now());
+        return bytesToBase64(bytes);
+      },
+      restoreBase64: async (base64Payload, passphrase) => {
+        const bytes = base64ToBytes(base64Payload);
+        const summary = await restoreEncryptedBackup(options.connection.db, bytes, passphrase);
+        return { transactions: summary.transactions, accounts: summary.accounts };
+      },
+    },
+    auth: {
+      getState: async () => {
+        const [token, email] = await Promise.all([getToken(), storage.get(AUTH_EMAIL_KEY)]);
+        return { signedIn: Boolean(token), email, deviceId };
+      },
+      signUp: async (email, password, name) => {
+        const res = await fetch(`${baseUrl}/api/auth/sign-up`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, name }),
+        });
+        if (!res.ok) {
+          throw new Error(`Sign up failed (${res.status}): ${await res.text()}`);
+        }
+        const data = (await res.json()) as { token: string; user: { email: string } };
+        await storage.set(AUTH_TOKEN_KEY, data.token);
+        await storage.set(AUTH_EMAIL_KEY, data.user.email);
+        await fetch(`${baseUrl}/api/devices`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${data.token}`,
+          },
+          body: JSON.stringify({ deviceId, name: 'Tallyo Mobile', platform: 'mobile' }),
+        }).catch(() => undefined);
+        return { email: data.user.email };
+      },
+      signIn: async (email, password) => {
+        const res = await fetch(`${baseUrl}/api/auth/sign-in`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        if (!res.ok) {
+          throw new Error(`Sign in failed (${res.status}): ${await res.text()}`);
+        }
+        const data = (await res.json()) as { token: string; user: { email: string } };
+        await storage.set(AUTH_TOKEN_KEY, data.token);
+        await storage.set(AUTH_EMAIL_KEY, data.user.email);
+        await fetch(`${baseUrl}/api/devices`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${data.token}`,
+          },
+          body: JSON.stringify({ deviceId, name: 'Tallyo Mobile', platform: 'mobile' }),
+        }).catch(() => undefined);
+        return { email: data.user.email };
+      },
+      signOut: async () => {
+        const token = await getToken();
+        if (token) {
+          await fetch(`${baseUrl}/api/auth/sign-out`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => undefined);
+        }
+        await storage.remove(AUTH_TOKEN_KEY);
+        await storage.remove(AUTH_EMAIL_KEY);
+      },
+    },
+  };
+}

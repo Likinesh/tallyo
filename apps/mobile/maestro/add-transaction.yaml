@@ -1,0 +1,14 @@
+appId: app.tallyo.mobile
+---
+- launchApp
+- assertVisible: 'Offline Ready'
+- tapOn:
+    id: 'mobile-quick-add-btn'
+- tapOn:
+    id: 'mobile-nl-input'
+- inputText: 'spent 450 on Swiggy today'
+- tapOn: 'Parse'
+- tapOn:
+    id: 'mobile-save-tx-btn'
+- tapOn: 'Transactions'
+- assertVisible: 'Swiggy'

@@ -1,0 +1,324 @@
+import { createContext, useContext, type ReactNode } from 'react';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import type {
+  Account,
+  AnomalyReport,
+  Budget,
+  BudgetProgress,
+  Category,
+  CsvColumnMapping,
+  Goal,
+  GoalProgress,
+  MonthForecast,
+  NetWorthPoint,
+  RecurringRule,
+  Transaction,
+} from '@tallyo/core';
+import type {
+  AccountWithBalance,
+  CategoryBreakdownItem,
+  CreateAccountInput,
+  CreateCategoryInput,
+  CreateRecurringRuleInput,
+  CreateTransactionInput,
+  CreateTransferInput,
+  MonthTotals,
+  SearchTransactionsFilter,
+  SearchTransactionsResult,
+  TopMerchantItem,
+  TrendPoint,
+  UpdateAccountInput,
+  UpdateTransactionInput,
+} from '@tallyo/db';
+import type { SyncStatusSnapshot } from '@tallyo/sync';
+import type { CategorizationResult, NlDraftTransaction, ReceiptDraft } from '@tallyo/ai';
+
+/** Unified client bridge implemented by Desktop Electron IPC and Mobile local SQLite repositories. */
+export interface TallyoClientBridge {
+  accounts: {
+    listWithBalances(includeArchived?: boolean): Promise<AccountWithBalance[]>;
+    create(input: CreateAccountInput): Promise<Account>;
+    update(id: string, patch: UpdateAccountInput): Promise<Account>;
+    softDelete(id: string): Promise<Account>;
+  };
+  categories: {
+    list(): Promise<Category[]>;
+    create(input: CreateCategoryInput): Promise<Category>;
+    softDelete(id: string, reassignToCategoryId?: string): Promise<Category>;
+  };
+  transactions: {
+    search(filter: SearchTransactionsFilter): Promise<SearchTransactionsResult>;
+    create(input: CreateTransactionInput): Promise<Transaction>;
+    update(id: string, patch: UpdateTransactionInput): Promise<Transaction>;
+    softDelete(id: string): Promise<Transaction[]>;
+    createTransfer(
+      input: CreateTransferInput,
+    ): Promise<{ outgoing: Transaction; incoming: Transaction }>;
+    exportCsv(): Promise<string>;
+    importCsv(
+      csvText: string,
+      preset: 'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi',
+      accountId: string,
+    ): Promise<{ insertedCount: number; duplicatesCount: number }>;
+    importCsvCustom(
+      csvText: string,
+      mapping: CsvColumnMapping,
+      accountId: string,
+    ): Promise<{ insertedCount: number; duplicatesCount: number }>;
+  };
+  budgets: {
+    listProgressByMonth(month: string): Promise<BudgetProgress[]>;
+    upsert(input: {
+      categoryId: string;
+      month: string;
+      limitMinor: number;
+      rollover?: boolean;
+    }): Promise<Budget>;
+  };
+  recurring: {
+    list(): Promise<RecurringRule[]>;
+    create(input: CreateRecurringRuleInput): Promise<RecurringRule>;
+    softDelete(id: string): Promise<RecurringRule>;
+    generateDue(upToDate?: string): Promise<Transaction[]>;
+  };
+  goals: {
+    listWithProgress(): Promise<GoalProgress[]>;
+    create(input: {
+      name: string;
+      targetMinor: number;
+      savedMinor?: number;
+      dueOn?: string | null;
+    }): Promise<Goal>;
+    contribute(id: string, deltaMinor: number): Promise<Goal>;
+  };
+  reports: {
+    getDashboard(month: string): Promise<{
+      totals: MonthTotals;
+      breakdown: CategoryBreakdownItem[];
+      trends: TrendPoint[];
+      topMerchants: TopMerchantItem[];
+      forecast: MonthForecast;
+      anomalies: AnomalyReport;
+      netWorthTimeline: NetWorthPoint[];
+    }>;
+  };
+  ai: {
+    suggestCategory(merchant: string, amountMinor: number): Promise<CategorizationResult>;
+    parseNaturalLanguage(message: string): Promise<NlDraftTransaction>;
+    generateMonthlySummary(month: string): Promise<{ text: string }>;
+    askChat(question: string): Promise<{ answer: string }>;
+    parseReceiptText?(rawText: string): Promise<ReceiptDraft>;
+    ocrReceipt?(imageBytesBase64: string): Promise<{
+      merchant: string | null;
+      occurredOn: string;
+      amountMinor: number | null;
+      rawText: string;
+    }>;
+  };
+  settings: {
+    getAll(): Promise<Record<string, string>>;
+    set(key: string, value: string): Promise<void>;
+  };
+  sync: {
+    getStatus(): Promise<SyncStatusSnapshot>;
+    syncNow(): Promise<{ pushed: number; pulled: number }>;
+  };
+  backup: {
+    exportBase64(passphrase: string): Promise<string>;
+    restoreBase64(
+      base64Payload: string,
+      passphrase: string,
+    ): Promise<{ transactions: number; accounts: number }>;
+  };
+  auth: {
+    getState(): Promise<{ signedIn: boolean; email: string | null; deviceId: string }>;
+    signUp(email: string, password: string, name?: string): Promise<{ email: string }>;
+    signIn(email: string, password: string): Promise<{ email: string }>;
+    signOut(): Promise<void>;
+  };
+}
+
+const TallyoBridgeContext = createContext<TallyoClientBridge | null>(null);
+
+/** React context provider supplying TallyoClientBridge to shared hooks. */
+export function TallyoBridgeProvider(props: { bridge: TallyoClientBridge; children: ReactNode }) {
+  return (
+    <TallyoBridgeContext.Provider value={props.bridge}>
+      {props.children}
+    </TallyoBridgeContext.Provider>
+  );
+}
+
+/** Retrieve the injected TallyoClientBridge from context. */
+export function useTallyoBridge(): TallyoClientBridge {
+  const ctx = useContext(TallyoBridgeContext);
+  if (!ctx) {
+    throw new Error('useTallyoBridge must be used inside TallyoBridgeProvider');
+  }
+  return ctx;
+}
+
+/** Query accounts with derived balances. */
+export function useAccounts(includeArchived = false): UseQueryResult<AccountWithBalance[]> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['accounts', includeArchived],
+    queryFn: () => bridge.accounts.listWithBalances(includeArchived),
+  });
+}
+
+/** Mutate to create a new account and invalidate dependent queries. */
+export function useCreateAccount(): UseMutationResult<Account, Error, CreateAccountInput> {
+  const bridge = useTallyoBridge();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => bridge.accounts.create(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['accounts'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+}
+
+/** Query categories list. */
+export function useCategories(): UseQueryResult<Category[]> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['categories'],
+    queryFn: () => bridge.categories.list(),
+  });
+}
+
+/** Query paginated and filtered transactions. */
+export function useTransactionsSearch(
+  filter: SearchTransactionsFilter,
+): UseQueryResult<SearchTransactionsResult> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['transactions', filter],
+    queryFn: () => bridge.transactions.search(filter),
+  });
+}
+
+/** Mutate to create a transaction. */
+export function useCreateTransaction(): UseMutationResult<
+  Transaction,
+  Error,
+  CreateTransactionInput
+> {
+  const bridge = useTallyoBridge();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => bridge.transactions.create(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['transactions'] });
+      void qc.invalidateQueries({ queryKey: ['accounts'] });
+      void qc.invalidateQueries({ queryKey: ['budgets'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+}
+
+/** Mutate to update a transaction. */
+export function useUpdateTransaction(): UseMutationResult<
+  Transaction,
+  Error,
+  { id: string; patch: UpdateTransactionInput }
+> {
+  const bridge = useTallyoBridge();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }) => bridge.transactions.update(id, patch),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['transactions'] });
+      void qc.invalidateQueries({ queryKey: ['accounts'] });
+      void qc.invalidateQueries({ queryKey: ['budgets'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+}
+
+/** Mutate to soft-delete a transaction. */
+export function useDeleteTransaction(): UseMutationResult<Transaction[], Error, string> {
+  const bridge = useTallyoBridge();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => bridge.transactions.softDelete(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['transactions'] });
+      void qc.invalidateQueries({ queryKey: ['accounts'] });
+      void qc.invalidateQueries({ queryKey: ['budgets'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+}
+
+/** Query monthly budget progress with rollover. */
+export function useBudgetsProgress(month: string): UseQueryResult<BudgetProgress[]> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['budgets', month],
+    queryFn: () => bridge.budgets.listProgressByMonth(month),
+  });
+}
+
+/** Query savings goals with progress. */
+export function useGoals(): UseQueryResult<GoalProgress[]> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['goals'],
+    queryFn: () => bridge.goals.listWithProgress(),
+  });
+}
+
+/** Query full dashboard metrics, forecast, anomalies, and net worth timeline. */
+export function useDashboardReport(month: string) {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['dashboard', month],
+    queryFn: () => bridge.reports.getDashboard(month),
+  });
+}
+
+/** Query local application settings. */
+export function useSettings(): UseQueryResult<Record<string, string>> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['settings'],
+    queryFn: () => bridge.settings.getAll(),
+  });
+}
+
+/** Query recurring transaction rules. */
+export function useRecurringRules(): UseQueryResult<RecurringRule[]> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['recurring'],
+    queryFn: () => bridge.recurring.list(),
+  });
+}
+
+/** Query current offline-first sync status snapshot. */
+export function useSyncStatus(): UseQueryResult<SyncStatusSnapshot> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['sync-status'],
+    queryFn: () => bridge.sync.getStatus(),
+    refetchInterval: 10_000,
+  });
+}
+
+/** Query current cloud authentication state. */
+export function useAuthState() {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['auth-state'],
+    queryFn: () => bridge.auth.getState(),
+  });
+}

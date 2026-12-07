@@ -1,0 +1,14 @@
+node_modules/
+.turbo/
+dist/
+dist-electron/
+build/
+.next/
+.expo/
+out/
+coverage/
+playwright-report/
+test-results/
+next-env.d.ts
+pnpm-lock.yaml
+*.md

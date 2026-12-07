@@ -1,0 +1,4 @@
+{
+  "extends": "@tallyo/config/tsconfig/base.json",
+  "include": ["src/**/*.ts"]
+}

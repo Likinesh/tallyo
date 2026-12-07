@@ -1,0 +1,42 @@
+/** Shared light/dark color palette and spacing tokens for Desktop, PWA, and Mobile. */
+export const TALLYO_TOKENS = {
+  light: {
+    bg: '#F8FAFC',
+    surface: '#FFFFFF',
+    surfaceMuted: '#F1F5F9',
+    text: '#0F172A',
+    textMuted: '#475569',
+    border: '#E2E8F0',
+    primary: '#0F766E',
+    primaryText: '#FFFFFF',
+    income: '#15803D',
+    expense: '#DC2626',
+    warning: '#D97706',
+  },
+  dark: {
+    bg: '#0B1120',
+    surface: '#111827',
+    surfaceMuted: '#1E293B',
+    text: '#F8FAFC',
+    textMuted: '#94A3B8',
+    border: '#334155',
+    primary: '#14B8A6',
+    primaryText: '#042F2E',
+    income: '#4ADE80',
+    expense: '#F87171',
+    warning: '#FBBF24',
+  },
+  spacing: {
+    xs: 4,
+    sm: 8,
+    md: 16,
+    lg: 24,
+    xl: 32,
+  },
+  radius: {
+    sm: 6,
+    md: 10,
+    lg: 16,
+    full: 9999,
+  },
+} as const;

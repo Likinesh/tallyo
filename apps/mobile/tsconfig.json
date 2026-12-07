@@ -1,0 +1,7 @@
+{
+  "extends": "@tallyo/config/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

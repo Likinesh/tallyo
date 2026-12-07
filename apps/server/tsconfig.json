@@ -1,0 +1,8 @@
+{
+  "extends": "@tallyo/config/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "plugins": [{ "name": "next" }]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "next-env.d.ts", ".next/types/**/*.ts"]
+}

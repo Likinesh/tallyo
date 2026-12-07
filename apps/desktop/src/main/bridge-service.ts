@@ -1,0 +1,500 @@
+import { randomBytes } from 'node:crypto';
+import {
+  CSV_PRESETS,
+  calculateGoalProgress,
+  calculateMonthForecast,
+  calculateNetWorthTimeline,
+  createIdGenerator,
+  createOffsetClock,
+  detectAnomaliesAndSubscriptions,
+  exportTransactionsToCsv,
+  mapCsvRowsToTransactions,
+  parseCsvRows,
+} from '@tallyo/core';
+import {
+  OnDeviceClassifier,
+  ServerProxyAiProvider,
+  buildMonthlySummaryAggregates,
+  categorizeMerchant,
+  generateMonthlySummaryText,
+  parseNaturalLanguageWithFallback,
+  parseReceiptText,
+  runFinanceChat,
+} from '@tallyo/ai';
+import {
+  createRepositories,
+  type CreateAccountInput,
+  type CreateCategoryInput,
+  type CreateTransactionInput,
+  type CreateTransferInput,
+  type SearchTransactionsFilter,
+  type UpdateAccountInput,
+  type UpdateTransactionInput,
+} from '@tallyo/db';
+import {
+  openEncryptedSqliteVault,
+  type EncryptedSqliteVault,
+  type KeychainProvider,
+} from '@tallyo/db/node';
+import {
+  SyncClient,
+  createEncryptedBackup,
+  createHttpSyncTransport,
+  restoreEncryptedBackup,
+  type SyncStatusSnapshot,
+} from '@tallyo/sync';
+import type { TallyoClientBridge } from '@tallyo/ui';
+
+/** Desktop backend service wrapping encrypted SQLite vault, repositories, AI, OCR, backup, and sync. */
+export interface DesktopBackendService extends TallyoClientBridge {
+  /** Recognize receipt image via Tesseract.js and extract draft transaction fields. */
+  ocrReceipt(imageBytesBase64: string): Promise<{
+    merchant: string | null;
+    occurredOn: string;
+    amountMinor: number | null;
+    rawText: string;
+  }>;
+  /** Export passphrase-encrypted portable backup as base64 string. */
+  exportEncryptedBackupBase64(passphrase: string): Promise<string>;
+  /** Restore passphrase-encrypted backup from base64 string. */
+  restoreEncryptedBackupBase64(
+    base64Payload: string,
+    passphrase: string,
+  ): Promise<{ transactions: number; accounts: number }>;
+  /** Persist encrypted local database and close cleanly. */
+  close(): Promise<void>;
+}
+
+/** Initialize the DesktopBackendService backed by an AES-256-GCM encrypted local SQLite vault. */
+export async function createDesktopBackendService(options: {
+  vaultPath: string;
+  keychain: KeychainProvider;
+  serverBaseUrl?: string;
+  getAuthToken?: () => Promise<string | null>;
+}): Promise<DesktopBackendService> {
+  const vault: EncryptedSqliteVault = await openEncryptedSqliteVault(
+    options.vaultPath,
+    options.keychain,
+  );
+
+  // IST offset (+330) default or host local offset
+  const offsetMinutes = -new Date().getTimezoneOffset();
+  const clock = createOffsetClock(() => Date.now(), offsetMinutes);
+  const idGen = createIdGenerator(clock, (len) => new Uint8Array(randomBytes(len)));
+
+  // Persist or retrieve stable device_id
+  const tempRepos = createRepositories({
+    db: vault.db,
+    clock,
+    deviceId: '0192f0c4-0000-7000-8000-000000000000',
+    generateId: idGen,
+  });
+  let deviceId = await tempRepos.syncState.get('device_id');
+  if (!deviceId) {
+    deviceId = idGen();
+    await tempRepos.syncState.set('device_id', deviceId);
+  }
+
+  const repos = createRepositories({
+    db: vault.db,
+    clock,
+    deviceId,
+    generateId: idGen,
+  });
+
+  // Generate any missed due recurring transactions on startup (FR-05)
+  await repos.recurring.generateDueTransactions(clock.today());
+  await vault.persist();
+
+  const classifier = new OnDeviceClassifier();
+  const baseUrl = (options.serverBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, '');
+  const AUTH_TOKEN_KEY = 'tallyo.auth.token';
+  const AUTH_EMAIL_KEY = 'tallyo.auth.email';
+
+  const getToken = options.getAuthToken ?? (() => options.keychain.getKey(AUTH_TOKEN_KEY));
+
+  const syncClient = new SyncClient({
+    db: vault.db,
+    deviceId,
+    transport: createHttpSyncTransport({
+      baseUrl,
+      deviceId,
+      getAuthToken: getToken,
+    }),
+  });
+
+  async function resolveCloudAiProvider(): Promise<{
+    provider: ServerProxyAiProvider | null;
+    enabled: boolean;
+  }> {
+    const cloudFlag = await repos.settings.get('ai_cloud_enabled', 'false');
+    if (cloudFlag !== 'true') return { provider: null, enabled: false };
+    const token = await getToken();
+    if (!token) return { provider: null, enabled: false };
+    return {
+      provider: new ServerProxyAiProvider({ baseUrl, getAuthToken: getToken }),
+      enabled: true,
+    };
+  }
+
+  async function persistWrite<T>(fn: () => Promise<T>): Promise<T> {
+    const res = await fn();
+    await vault.persist();
+    return res;
+  }
+
+  return {
+    accounts: {
+      listWithBalances: (includeArchived) => repos.accounts.listWithBalances({ includeArchived }),
+      create: (input: CreateAccountInput) => persistWrite(() => repos.accounts.create(input)),
+      update: (id: string, patch: UpdateAccountInput) =>
+        persistWrite(() => repos.accounts.update(id, patch)),
+      softDelete: (id: string) => persistWrite(() => repos.accounts.softDelete(id)),
+    },
+    categories: {
+      list: () => repos.categories.list(),
+      create: (input: CreateCategoryInput) => persistWrite(() => repos.categories.create(input)),
+      softDelete: (id: string, reassignToCategoryId?: string) =>
+        persistWrite(() => repos.categories.softDelete(id, { reassignToCategoryId })),
+    },
+    transactions: {
+      search: (filter: SearchTransactionsFilter) => repos.search.searchTransactions(filter),
+      create: (input: CreateTransactionInput) =>
+        persistWrite(async () => {
+          const created = await repos.transactions.create(input);
+          if (created.merchant && created.categoryId) {
+            await repos.merchantRules.upsert({
+              pattern: created.merchant,
+              categoryId: created.categoryId,
+            });
+          }
+          return created;
+        }),
+      update: (id: string, patch: UpdateTransactionInput) =>
+        persistWrite(async () => {
+          const existing = await repos.transactions.getById(id);
+          const updated = await repos.transactions.update(id, patch);
+          // User correction creates/updates a merchant rule (FR-11)
+          if (
+            patch.categoryId &&
+            existing &&
+            patch.categoryId !== existing.categoryId &&
+            updated.merchant
+          ) {
+            await repos.merchantRules.upsert({
+              pattern: updated.merchant,
+              categoryId: patch.categoryId,
+            });
+          }
+          return updated;
+        }),
+      softDelete: (id: string) => persistWrite(() => repos.transactions.softDelete(id)),
+      createTransfer: (input: CreateTransferInput) =>
+        persistWrite(() => repos.transactions.createTransfer(input)),
+      exportCsv: async () => {
+        const [accounts, categories, allTxs] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        const accountNamesById = Object.fromEntries(accounts.map((a) => [a.id, a.name]));
+        const categoryNamesById = Object.fromEntries(categories.map((c) => [c.id, c.name]));
+        return exportTransactionsToCsv(allTxs, {
+          accountNamesById,
+          categoryNamesById,
+        });
+      },
+      importCsv: (csvText, preset, accountId) =>
+        persistWrite(async () => {
+          const [accounts, categories] = await Promise.all([
+            repos.accounts.listWithBalances({ includeArchived: true }),
+            repos.categories.list(),
+          ]);
+          const parsed = parseCsvRows(csvText);
+          const mapped = mapCsvRowsToTransactions(parsed, CSV_PRESETS[preset], {
+            defaultAccountId: accountId,
+            accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+            categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+          });
+          const res = await repos.transactions.importBatch(mapped);
+          return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+        }),
+      importCsvCustom: (csvText, mapping, accountId) =>
+        persistWrite(async () => {
+          const [accounts, categories] = await Promise.all([
+            repos.accounts.listWithBalances({ includeArchived: true }),
+            repos.categories.list(),
+          ]);
+          const parsed = parseCsvRows(csvText);
+          const mapped = mapCsvRowsToTransactions(parsed, mapping, {
+            defaultAccountId: accountId,
+            accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+            categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+          });
+          const res = await repos.transactions.importBatch(mapped);
+          return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+        }),
+    },
+    budgets: {
+      listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),
+      upsert: (input) => persistWrite(() => repos.budgets.upsert(input)),
+    },
+    recurring: {
+      list: () => repos.recurring.list(),
+      create: (input) => persistWrite(() => repos.recurring.create(input)),
+      softDelete: (id) => persistWrite(() => repos.recurring.softDelete(id)),
+      generateDue: (upToDate) =>
+        persistWrite(() => repos.recurring.generateDueTransactions(upToDate)),
+    },
+    goals: {
+      listWithProgress: async () => {
+        const goals = await repos.goals.list();
+        const today = clock.today();
+        return goals.map((g) => calculateGoalProgress(g, today));
+      },
+      create: (input) => persistWrite(() => repos.goals.create(input)),
+      contribute: (id, deltaMinor) =>
+        persistWrite(() => repos.goals.addContribution(id, deltaMinor)),
+    },
+    reports: {
+      getDashboard: async (month) => {
+        const [totals, breakdown, trends, topMerchants, accounts, allTxs, rules] =
+          await Promise.all([
+            repos.reports.getMonthTotals(month),
+            repos.reports.getCategoryBreakdown(month),
+            repos.reports.getTrendSeries(month, 6),
+            repos.reports.getTopMerchants(month, 5),
+            repos.accounts.listWithBalances({ includeArchived: false }),
+            repos.transactions.listAllNonDeleted(),
+            repos.recurring.list(),
+          ]);
+        const forecast = calculateMonthForecast({
+          today: clock.today(),
+          accounts,
+          transactions: allTxs,
+          recurringRules: rules,
+        });
+        const anomalies = detectAnomaliesAndSubscriptions(allTxs);
+        const netWorthTimeline = calculateNetWorthTimeline(accounts, allTxs, month, 6);
+        return {
+          totals,
+          breakdown,
+          trends,
+          topMerchants,
+          forecast,
+          anomalies,
+          netWorthTimeline,
+        };
+      },
+    },
+    ai: {
+      suggestCategory: async (merchant, amountMinor) => {
+        const [categories, userRules, allTxs, cloud] = await Promise.all([
+          repos.categories.list(),
+          repos.merchantRules.list(),
+          repos.transactions.listAllNonDeleted(),
+          resolveCloudAiProvider(),
+        ]);
+        return categorizeMerchant({
+          merchant,
+          amountMinor,
+          occurredOn: clock.today(),
+          categories,
+          userRules,
+          history: allTxs,
+          classifier,
+          cloudProvider: cloud.provider,
+          cloudEnabled: cloud.enabled,
+        });
+      },
+      parseNaturalLanguage: async (message) => {
+        const categories = await repos.categories.list();
+        return parseNaturalLanguageWithFallback({
+          message,
+          today: clock.today(),
+          categories: categories.map((c) => c.name),
+          cloudEnabled: false,
+        });
+      },
+      generateMonthlySummary: async (month) => {
+        const [categories, budgets, allTxs, cloud] = await Promise.all([
+          repos.categories.list(),
+          repos.budgets.listProgressByMonth(month),
+          repos.transactions.listAllNonDeleted(),
+          resolveCloudAiProvider(),
+        ]);
+        const categoryNamesById = Object.fromEntries(categories.map((c) => [c.id, c.name]));
+        const aggregates = buildMonthlySummaryAggregates({
+          month,
+          transactions: allTxs,
+          categoryNamesById,
+          budgetProgress: budgets,
+        });
+        try {
+          const res = await generateMonthlySummaryText(aggregates, {
+            provider: cloud.provider,
+            cloudEnabled: cloud.enabled,
+          });
+          return { text: res.text };
+        } catch {
+          const fallback = await generateMonthlySummaryText(aggregates);
+          return { text: fallback.text };
+        }
+      },
+      askChat: async (question) => {
+        const [accounts, categories, allTxs] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: false }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        const reply = await runFinanceChat({
+          question,
+          data: {
+            accounts,
+            categories,
+            transactions: allTxs,
+          },
+        });
+        return { answer: reply.answer };
+      },
+      ocrReceipt: async (imageBytesBase64) => {
+        const { createWorker } = await import('tesseract.js');
+        const worker = await createWorker('eng');
+        try {
+          const buf = Buffer.from(imageBytesBase64, 'base64');
+          const ret = await worker.recognize(buf);
+          const draft = parseReceiptText(ret.data.text, clock.today());
+          return {
+            merchant: draft.merchant,
+            occurredOn: draft.occurredOn,
+            amountMinor: draft.amountMinor,
+            rawText: draft.rawText,
+          };
+        } finally {
+          await worker.terminate();
+        }
+      },
+    },
+    settings: {
+      getAll: () => repos.settings.getAll(),
+      set: (key, value) => persistWrite(() => repos.settings.set(key, value)),
+    },
+    sync: {
+      getStatus: async (): Promise<SyncStatusSnapshot> => {
+        const pendingCount = await repos.changeLog.countUnpushed();
+        return { ...syncClient.getStatus(), pendingCount };
+      },
+      syncNow: async () => {
+        const res = await syncClient.syncNow();
+        await vault.persist();
+        return res;
+      },
+    },
+    backup: {
+      exportBase64: async (passphrase) => {
+        const bytes = await createEncryptedBackup(vault.db, passphrase, clock.now());
+        return Buffer.from(bytes).toString('base64');
+      },
+      restoreBase64: async (base64Payload, passphrase) => {
+        const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
+        const summary = await restoreEncryptedBackup(vault.db, bytes, passphrase);
+        await vault.persist();
+        return { transactions: summary.transactions, accounts: summary.accounts };
+      },
+    },
+    auth: {
+      getState: async () => {
+        const [token, email] = await Promise.all([
+          getToken(),
+          options.keychain.getKey(AUTH_EMAIL_KEY),
+        ]);
+        return { signedIn: Boolean(token), email, deviceId };
+      },
+      signUp: async (email, password, name) => {
+        const res = await fetch(`${baseUrl}/api/auth/sign-up`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, name }),
+        });
+        if (!res.ok) {
+          throw new Error(`Sign up failed (${res.status}): ${await res.text()}`);
+        }
+        const data = (await res.json()) as { token: string; user: { email: string } };
+        await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);
+        await options.keychain.setKey(AUTH_EMAIL_KEY, data.user.email);
+        await fetch(`${baseUrl}/api/devices`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${data.token}`,
+          },
+          body: JSON.stringify({ deviceId, name: 'Tallyo Desktop', platform: 'desktop' }),
+        }).catch(() => undefined);
+        return { email: data.user.email };
+      },
+      signIn: async (email, password) => {
+        const res = await fetch(`${baseUrl}/api/auth/sign-in`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        if (!res.ok) {
+          throw new Error(`Sign in failed (${res.status}): ${await res.text()}`);
+        }
+        const data = (await res.json()) as { token: string; user: { email: string } };
+        await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);
+        await options.keychain.setKey(AUTH_EMAIL_KEY, data.user.email);
+        await fetch(`${baseUrl}/api/devices`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${data.token}`,
+          },
+          body: JSON.stringify({ deviceId, name: 'Tallyo Desktop', platform: 'desktop' }),
+        }).catch(() => undefined);
+        return { email: data.user.email };
+      },
+      signOut: async () => {
+        const token = await getToken();
+        if (token) {
+          await fetch(`${baseUrl}/api/auth/sign-out`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => undefined);
+        }
+        await options.keychain.deleteKey(AUTH_TOKEN_KEY);
+        await options.keychain.deleteKey(AUTH_EMAIL_KEY);
+      },
+    },
+    async ocrReceipt(imageBytesBase64) {
+      const { createWorker } = await import('tesseract.js');
+      const worker = await createWorker('eng');
+      try {
+        const buf = Buffer.from(imageBytesBase64, 'base64');
+        const ret = await worker.recognize(buf);
+        const draft = parseReceiptText(ret.data.text, clock.today());
+        return {
+          merchant: draft.merchant,
+          occurredOn: draft.occurredOn,
+          amountMinor: draft.amountMinor,
+          rawText: draft.rawText,
+        };
+      } finally {
+        await worker.terminate();
+      }
+    },
+    async exportEncryptedBackupBase64(passphrase) {
+      const bytes = await createEncryptedBackup(vault.db, passphrase, clock.now());
+      return Buffer.from(bytes).toString('base64');
+    },
+    async restoreEncryptedBackupBase64(base64Payload, passphrase) {
+      const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
+      const summary = await restoreEncryptedBackup(vault.db, bytes, passphrase);
+      await vault.persist();
+      return { transactions: summary.transactions, accounts: summary.accounts };
+    },
+    async close() {
+      await vault.close();
+    },
+  };
+}

@@ -1,0 +1,340 @@
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { CloudAiProvider } from '@tallyo/ai';
+import { PG_MIGRATION_0001_SQL, pgSchema } from '@tallyo/db';
+import { setAiProviderForTests } from '../lib/ai.js';
+import { setServerDbForTests } from '../lib/db.js';
+import { resetRateLimitsForTests } from '../lib/rate-limit.js';
+import { DELETE as deleteAccount } from '../app/api/account/route.js';
+import { POST as categorizePost } from '../app/api/ai/categorize/route.js';
+import { POST as summarizePost } from '../app/api/ai/summarize/route.js';
+import { POST as signInPost } from '../app/api/auth/sign-in/route.js';
+import { POST as signOutPost } from '../app/api/auth/sign-out/route.js';
+import { POST as signUpPost } from '../app/api/auth/sign-up/route.js';
+import { GET as cronGet } from '../app/api/cron/daily/route.js';
+import { GET as dashboardGet } from '../app/api/dashboard/route.js';
+import { POST as devicesPost } from '../app/api/devices/route.js';
+import { GET as healthGet } from '../app/api/health/route.js';
+import { GET as pullGet } from '../app/api/sync/pull/route.js';
+import { POST as pushPost } from '../app/api/sync/push/route.js';
+import { GET as snapshotGet } from '../app/api/sync/snapshot/route.js';
+
+let pglite: PGlite;
+let aiCallCount = 0;
+
+function jsonReq(url: string, method: string, body?: unknown, headers?: Record<string, string>) {
+  return new Request(url, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(headers ?? {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+describe('Tallyo server API routes with Better Auth + PGlite', () => {
+  beforeAll(async () => {
+    pglite = new PGlite();
+    await pglite.exec(PG_MIGRATION_0001_SQL);
+    const db = drizzle(pglite, { schema: pgSchema });
+    setServerDbForTests(db);
+    process.env.CRON_SECRET = 'test-cron-secret';
+
+    const mockAi: CloudAiProvider = {
+      name: 'mock-gemini',
+      async categorize() {
+        aiCallCount++;
+        return { categoryName: 'Food and Dining', confidence: 0.92 };
+      },
+      async parseNaturalLanguage() {
+        return {
+          amountMinor: -45000,
+          currency: 'INR',
+          occurredOn: '2026-12-06',
+          merchant: 'Swiggy',
+          type: 'expense',
+          categoryName: 'Food and Dining',
+        };
+      },
+      async summarize(agg) {
+        aiCallCount++;
+        return `Total expense: ${agg.totalExpenseMinor / 100} INR.`;
+      },
+      async chatWithTools() {
+        return { answer: 'ok', toolCalls: [] };
+      },
+    };
+    setAiProviderForTests(mockAi);
+  });
+
+  beforeEach(() => {
+    resetRateLimitsForTests();
+    aiCallCount = 0;
+  });
+
+  afterAll(async () => {
+    setServerDbForTests(null);
+    setAiProviderForTests(null);
+    await pglite.close();
+  });
+
+  it('serves /api/health and authenticates sign-up, sign-in, invalid password, sign-out, devices', async () => {
+    const health = await healthGet();
+    expect(health.status).toBe(200);
+
+    const signUpRes = await signUpPost(
+      jsonReq('http://localhost/api/auth/sign-up', 'POST', {
+        email: 'likith@example.com',
+        password: 'password1234',
+        name: 'Likith',
+      }),
+    );
+    expect(signUpRes.status).toBe(201);
+    const signUpBody = (await signUpRes.json()) as { token: string; user: { id: string } };
+    expect(signUpBody.token).toBeTruthy();
+
+    // Invalid credentials rejected with 401
+    const badLogin = await signInPost(
+      jsonReq('http://localhost/api/auth/sign-in', 'POST', {
+        email: 'likith@example.com',
+        password: 'wrong-password',
+      }),
+    );
+    expect(badLogin.status).toBe(401);
+
+    // Valid sign-in succeeds
+    const goodLogin = await signInPost(
+      jsonReq('http://localhost/api/auth/sign-in', 'POST', {
+        email: 'likith@example.com',
+        password: 'password1234',
+      }),
+    );
+    expect(goodLogin.status).toBe(200);
+    const loginBody = (await goodLogin.json()) as { token: string };
+
+    // Device registration
+    const deviceId = '0192f0c4-0000-7000-8000-000000000001';
+    const devRes = await devicesPost(
+      jsonReq(
+        'http://localhost/api/devices',
+        'POST',
+        { deviceId, name: 'Windows Laptop', platform: 'desktop' },
+        { Authorization: `Bearer ${loginBody.token}` },
+      ),
+    );
+    expect(devRes.status).toBe(200);
+
+    // Sign out revokes session token
+    const outRes = await signOutPost(
+      new Request('http://localhost/api/auth/sign-out', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${loginBody.token}` },
+      }),
+    );
+    expect(outRes.status).toBe(200);
+
+    const afterRevoke = await devicesPost(
+      jsonReq(
+        'http://localhost/api/devices',
+        'POST',
+        { deviceId, name: 'Windows Laptop', platform: 'desktop' },
+        { Authorization: `Bearer ${loginBody.token}` },
+      ),
+    );
+    expect(afterRevoke.status).toBe(401);
+  }, 20_000);
+
+  it('handles sync push/pull/snapshot, PWA dashboard, AI quota/redaction, cron, and account deletion', async () => {
+    const signUpRes = await signUpPost(
+      jsonReq('http://localhost/api/auth/sign-up', 'POST', {
+        email: 'syncuser@example.com',
+        password: 'password1234',
+        name: 'Sync User',
+      }),
+    );
+    const { token } = (await signUpRes.json()) as { token: string };
+    const deviceA = '0192f0c4-0000-7000-8000-0000000000a1';
+    const deviceB = '0192f0c4-0000-7000-8000-0000000000b1';
+    const accId = '0192f0c4-0000-7000-8000-000000000101';
+
+    const pushRes = await pushPost(
+      jsonReq(
+        'http://localhost/api/sync/push',
+        'POST',
+        {
+          changes: [
+            {
+              table: 'accounts',
+              rowId: accId,
+              op: 'upsert',
+              version: 1,
+              updatedAt: 1765100000000,
+              deviceId: deviceA,
+              data: {
+                name: 'HDFC',
+                type: 'bank',
+                currency: 'INR',
+                openingBalanceMinor: 500000,
+                archived: false,
+              },
+            },
+          ],
+        },
+        { Authorization: `Bearer ${token}`, 'X-Device-Id': deviceA },
+      ),
+    );
+    expect(pushRes.status).toBe(200);
+    const pushJson = (await pushRes.json()) as { accepted: string[]; serverSeq: number };
+    expect(pushJson.accepted).toEqual([accId]);
+
+    const pullRes = await pullGet(
+      new Request('http://localhost/api/sync/pull?cursor=0&limit=500', {
+        headers: { Authorization: `Bearer ${token}`, 'X-Device-Id': deviceB },
+      }),
+    );
+    expect(pullRes.status).toBe(200);
+    const pullJson = (await pullRes.json()) as { changes: unknown[] };
+    expect(pullJson.changes).toHaveLength(1);
+
+    const snapRes = await snapshotGet(
+      new Request('http://localhost/api/sync/snapshot', {
+        headers: { Authorization: `Bearer ${token}`, 'X-Device-Id': deviceB },
+      }),
+    );
+    expect(snapRes.status).toBe(200);
+
+    const dashRes = await dashboardGet(
+      new Request('http://localhost/api/dashboard?month=2026-12', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(dashRes.status).toBe(200);
+    const dashJson = (await dashRes.json()) as { netWorthMinor: number };
+    expect(dashJson.netWorthMinor).toBe(500000);
+
+    // Reject unredacted PII on /api/ai/categorize
+    const unredactedRes = await categorizePost(
+      jsonReq(
+        'http://localhost/api/ai/categorize',
+        'POST',
+        {
+          redactedMerchant: 'UPI rahul@okicici Swiggy',
+          amountBucket: '100-500 INR',
+          categories: ['Food and Dining', 'Other'],
+        },
+        { Authorization: `Bearer ${token}` },
+      ),
+    );
+    expect(unredactedRes.status).toBe(400);
+
+    // Caching: two identical calls invoke provider only once
+    const cat1 = await categorizePost(
+      jsonReq(
+        'http://localhost/api/ai/categorize',
+        'POST',
+        {
+          redactedMerchant: 'Swiggy',
+          amountBucket: '100-500 INR',
+          categories: ['Food and Dining', 'Other'],
+        },
+        { Authorization: `Bearer ${token}` },
+      ),
+    );
+    expect(cat1.status).toBe(200);
+    const cat2 = await categorizePost(
+      jsonReq(
+        'http://localhost/api/ai/categorize',
+        'POST',
+        {
+          redactedMerchant: 'Swiggy',
+          amountBucket: '100-500 INR',
+          categories: ['Food and Dining', 'Other'],
+        },
+        { Authorization: `Bearer ${token}` },
+      ),
+    );
+    expect(cat2.status).toBe(200);
+    expect(aiCallCount).toBe(1);
+
+    // Summarize endpoint works
+    const sumRes = await summarizePost(
+      jsonReq(
+        'http://localhost/api/ai/summarize',
+        'POST',
+        {
+          month: '2026-12',
+          totalIncomeMinor: 100000,
+          totalExpenseMinor: 45000,
+          netMinor: 55000,
+          momChangePercent: null,
+          byCategory: [{ categoryName: 'Food and Dining', spentMinor: 45000 }],
+          topMerchants: [{ merchant: 'Swiggy', spentMinor: 45000 }],
+          budgets: [],
+          unusualCount: 0,
+        },
+        { Authorization: `Bearer ${token}` },
+      ),
+    );
+    expect(sumRes.status).toBe(200);
+
+    // Exceed 10/day quota across unique uncached payloads (resetting per-minute rate limit bucket)
+    resetRateLimitsForTests();
+    for (let i = 0; i < 8; i++) {
+      const r = await categorizePost(
+        jsonReq(
+          'http://localhost/api/ai/categorize',
+          'POST',
+          {
+            redactedMerchant: `Merchant-${i}`,
+            amountBucket: '100-500 INR',
+            categories: ['Food and Dining', 'Other'],
+          },
+          { Authorization: `Bearer ${token}` },
+        ),
+      );
+      expect(r.status).toBe(200);
+    }
+    const overQuota = await categorizePost(
+      jsonReq(
+        'http://localhost/api/ai/categorize',
+        'POST',
+        {
+          redactedMerchant: 'Merchant-11th',
+          amountBucket: '100-500 INR',
+          categories: ['Food and Dining', 'Other'],
+        },
+        { Authorization: `Bearer ${token}` },
+      ),
+    );
+    expect(overQuota.status).toBe(429);
+    expect(overQuota.headers.get('Retry-After')).toBeTruthy();
+
+    // Cron secret protection
+    const badCron = await cronGet(new Request('http://localhost/api/cron/daily'));
+    expect(badCron.status).toBe(401);
+    const okCron = await cronGet(
+      new Request('http://localhost/api/cron/daily', {
+        headers: { Authorization: 'Bearer test-cron-secret' },
+      }),
+    );
+    expect(okCron.status).toBe(200);
+
+    // Delete account permanently removes user & invalidates token
+    const delRes = await deleteAccount(
+      new Request('http://localhost/api/account', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(delRes.status).toBe(200);
+
+    const postDelete = await dashboardGet(
+      new Request('http://localhost/api/dashboard', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(postDelete.status).toBe(401);
+  }, 20_000);
+});

@@ -1,0 +1,2890 @@
+import { useEffect, useState } from 'react';
+import {
+  FlatList,
+  Modal,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+  useColorScheme,
+} from 'react-native';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import * as Updates from 'expo-updates';
+import {
+  formatDate,
+  formatMoney,
+  parseMoney,
+  shiftMonthKey,
+  toLocalDateString,
+  type AccountType,
+  type CsvColumnMapping,
+  type RecurringFrequency,
+  type Transaction,
+} from '@tallyo/core';
+import { createSqliteConnection, type AccountWithBalance } from '@tallyo/db';
+import {
+  TALLYO_TOKENS,
+  TallyoBridgeProvider,
+  sanitizeErrorForReporting,
+  useAccounts,
+  useAuthState,
+  useBudgetsProgress,
+  useCategories,
+  useCreateAccount,
+  useCreateTransaction,
+  useDashboardReport,
+  useDeleteTransaction,
+  useGoals,
+  useRecurringRules,
+  useSettings,
+  useSyncStatus,
+  useTallyoBridge,
+  useTransactionsSearch,
+  useUiStore,
+  useUpdateTransaction,
+  type FontScale,
+  type TallyoClientBridge,
+  type TallyoTab,
+  type ThemeMode,
+} from '@tallyo/ui';
+import { createExpoSqliteExecutor, mobileSecureKeychain } from './db/expo-sqlite-executor.js';
+import { createMobileBridge } from './services/mobile-bridge.js';
+
+const queryClient = new QueryClient();
+
+const ACCOUNT_TYPES: readonly AccountType[] = [
+  'bank',
+  'cash',
+  'card',
+  'wallet',
+  'loan',
+  'investment',
+];
+const RECURRING_FREQUENCIES: readonly RecurringFrequency[] = [
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+];
+const CSV_PRESET_OPTIONS: readonly ('tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi' | 'custom')[] = [
+  'tallyo',
+  'hdfc',
+  'icici',
+  'sbi',
+  'upi',
+  'custom',
+];
+const DATE_FORMAT_OPTIONS: readonly CsvColumnMapping['dateFormat'][] = [
+  'YYYY-MM-DD',
+  'DD/MM/YYYY',
+  'DD-MM-YYYY',
+  'MM/DD/YYYY',
+];
+
+function getLocalToday(): string {
+  return toLocalDateString(Date.now(), -new Date().getTimezoneOffset());
+}
+
+function parseOptionalMinor(val: string): number | undefined {
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  try {
+    return parseMoney(trimmed);
+  } catch {
+    return undefined;
+  }
+}
+
+type Palette = (typeof TALLYO_TOKENS)['light'] | (typeof TALLYO_TOKENS)['dark'];
+
+function Chip(props: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  palette: Palette;
+  fontScale: number;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityState={{ selected: props.selected }}
+      onPress={props.onPress}
+      style={[
+        styles.chip,
+        {
+          backgroundColor: props.selected ? props.palette.primary : props.palette.surfaceMuted,
+          borderColor: props.selected ? props.palette.primary : props.palette.border,
+        },
+      ]}
+    >
+      <Text
+        style={{
+          color: props.selected ? props.palette.primaryText : props.palette.text,
+          fontSize: 12 * props.fontScale,
+          fontWeight: props.selected ? '700' : '500',
+        }}
+      >
+        {props.label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function MonthSwitcher(props: {
+  month: string;
+  onChange: (nextMonth: string) => void;
+  palette: Palette;
+  fontScale: number;
+}) {
+  return (
+    <View style={styles.monthBar}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Previous month"
+        onPress={() => props.onChange(shiftMonthKey(props.month, -1))}
+        style={[
+          styles.chip,
+          { backgroundColor: props.palette.surfaceMuted, borderColor: props.palette.border },
+        ]}
+      >
+        <Text style={{ color: props.palette.text, fontWeight: '700' }}>{'<'}</Text>
+      </Pressable>
+      <Text
+        style={{
+          color: props.palette.text,
+          fontWeight: '700',
+          fontSize: 14 * props.fontScale,
+        }}
+      >
+        {props.month}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Next month"
+        onPress={() => props.onChange(shiftMonthKey(props.month, 1))}
+        style={[
+          styles.chip,
+          { backgroundColor: props.palette.surfaceMuted, borderColor: props.palette.border },
+        ]}
+      >
+        <Text style={{ color: props.palette.text, fontWeight: '700' }}>{'>'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function MobileShell() {
+  const bridge = useTallyoBridge();
+  const qc = useQueryClient();
+  const {
+    activeTab,
+    selectedMonth,
+    theme,
+    fontScale,
+    quickAddOpen,
+    searchQuery,
+    searchAccountId,
+    searchCategoryId,
+    setActiveTab,
+    setSelectedMonth,
+    setTheme,
+    setFontScale,
+    setQuickAddOpen,
+    setSearchQuery,
+    setSearchAccountId,
+    setSearchCategoryId,
+  } = useUiStore();
+
+  const systemScheme = useColorScheme();
+  const palette =
+    theme === 'dark' || (theme === 'system' && systemScheme === 'dark')
+      ? TALLYO_TOKENS.dark
+      : TALLYO_TOKENS.light;
+
+  const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterFromDate, setFilterFromDate] = useState('');
+  const [filterToDate, setFilterToDate] = useState('');
+  const [filterMinRupees, setFilterMinRupees] = useState('');
+  const [filterMaxRupees, setFilterMaxRupees] = useState('');
+  const [pageOffset, setPageOffset] = useState(0);
+  const pageSize = 50;
+
+  const accountsQuery = useAccounts(showArchivedAccounts);
+  const activeAccountsQuery = useAccounts(false);
+  const categoriesQuery = useCategories();
+  const dashboardQuery = useDashboardReport(selectedMonth);
+  const budgetsQuery = useBudgetsProgress(selectedMonth);
+  const recurringQuery = useRecurringRules();
+  const goalsQuery = useGoals();
+  const settingsQuery = useSettings();
+  const syncStatusQuery = useSyncStatus();
+  const authStateQuery = useAuthState();
+  const txQuery = useTransactionsSearch({
+    text: searchQuery || undefined,
+    accountId: searchAccountId || undefined,
+    categoryId: searchCategoryId || undefined,
+    fromDate: filterFromDate || undefined,
+    toDate: filterToDate || undefined,
+    minAmountMinor: parseOptionalMinor(filterMinRupees),
+    maxAmountMinor: parseOptionalMinor(filterMaxRupees),
+    limit: pageSize,
+    offset: pageOffset,
+  });
+
+  const createTx = useCreateTransaction();
+  const updateTx = useUpdateTransaction();
+  const deleteTx = useDeleteTransaction();
+  const createAccount = useCreateAccount();
+
+  // Transaction modal state (add, edit, transfer, NL, receipt)
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [nlPhrase, setNlPhrase] = useState('');
+  const [receiptInputOpen, setReceiptInputOpen] = useState(false);
+  const [receiptText, setReceiptText] = useState('');
+  const [txType, setTxType] = useState<'expense' | 'income' | 'transfer'>('expense');
+  const [amountInput, setAmountInput] = useState('');
+  const [merchantInput, setMerchantInput] = useState('');
+  const [occurredOnInput, setOccurredOnInput] = useState(() => getLocalToday());
+  const [txAccountId, setTxAccountId] = useState('');
+  const [txToAccountId, setTxToAccountId] = useState('');
+  const [txCategoryId, setTxCategoryId] = useState('');
+  const [txNote, setTxNote] = useState('');
+
+  // Accounts form + edit state
+  const [newAccountName, setNewAccountName] = useState('');
+  const [newAccountType, setNewAccountType] = useState<AccountType>('bank');
+  const [newAccountOpening, setNewAccountOpening] = useState('0');
+  const [editingAccount, setEditingAccount] = useState<AccountWithBalance | null>(null);
+  const [editAccountName, setEditAccountName] = useState('');
+  const [editAccountType, setEditAccountType] = useState<AccountType>('bank');
+  const [editAccountOpening, setEditAccountOpening] = useState('0');
+
+  // Categories form + delete reassignment state
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryKind, setNewCategoryKind] = useState<'expense' | 'income'>('expense');
+  const [newCategoryParentId, setNewCategoryParentId] = useState('');
+  const [reassignTargetId, setReassignTargetId] = useState('');
+
+  // Budgets & Recurring state
+  const [budgetCatId, setBudgetCatId] = useState('');
+  const [budgetLimit, setBudgetLimit] = useState('');
+  const [budgetRollover, setBudgetRollover] = useState(true);
+  const [recMerchant, setRecMerchant] = useState('');
+  const [recAmount, setRecAmount] = useState('');
+  const [recType, setRecType] = useState<'expense' | 'income'>('expense');
+  const [recAccountId, setRecAccountId] = useState('');
+  const [recCategoryId, setRecCategoryId] = useState('');
+  const [recFreq, setRecFreq] = useState<RecurringFrequency>('monthly');
+  const [recNextDueOn, setRecNextDueOn] = useState(() => getLocalToday());
+
+  // Goals state
+  const [goalName, setGoalName] = useState('');
+  const [goalTarget, setGoalTarget] = useState('');
+  const [goalDueOn, setGoalDueOn] = useState('');
+  const [goalContributionInputs, setGoalContributionInputs] = useState<Record<string, string>>({});
+
+  // CSV Import / Export state
+  const [csvText, setCsvText] = useState('');
+  const [csvPreset, setCsvPreset] = useState<
+    'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi' | 'custom'
+  >('tallyo');
+  const [csvAccountId, setCsvAccountId] = useState('');
+  const [customDateCol, setCustomDateCol] = useState('Date');
+  const [customDateFmt, setCustomDateFmt] = useState<CsvColumnMapping['dateFormat']>('YYYY-MM-DD');
+  const [customAmountCol, setCustomAmountCol] = useState('Amount');
+  const [customDebitCol, setCustomDebitCol] = useState('');
+  const [customCreditCol, setCustomCreditCol] = useState('');
+  const [customMerchantCol, setCustomMerchantCol] = useState('Merchant');
+
+  // AI Insights / Chat state
+  const [summaryText, setSummaryText] = useState('');
+  const [chatQuestion, setChatQuestion] = useState('');
+  const [chatAnswer, setChatAnswer] = useState('');
+
+  // Settings / Sync / Backup / OTA state
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [backupPayload, setBackupPayload] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [updateNote, setUpdateNote] = useState('');
+
+  const allAccounts = accountsQuery.data ?? [];
+  const accounts = activeAccountsQuery.data ?? [];
+  const categories = categoriesQuery.data ?? [];
+  const expenseCategories = categories.filter((c) => c.kind === 'expense');
+  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
+  const accountNameById = new Map(allAccounts.map((a) => [a.id, a.name]));
+
+  const defaultAccountId = txAccountId || accounts[0]?.id || '';
+  const defaultToAccountId =
+    txToAccountId || accounts.find((a) => a.id !== defaultAccountId)?.id || '';
+  const effectiveModalKind = txType === 'income' ? 'income' : 'expense';
+  const modalCategories = categories.filter((c) => c.kind === effectiveModalKind);
+  const defaultCategoryId = txCategoryId || modalCategories[0]?.id || categories[0]?.id || '';
+
+  const effectiveBudgetCatId = budgetCatId || expenseCategories[0]?.id || '';
+  const effectiveRecAccountId = recAccountId || accounts[0]?.id || '';
+  const recCategories = categories.filter((c) => c.kind === recType);
+  const effectiveRecCategoryId = recCategoryId || recCategories[0]?.id || '';
+  const effectiveCsvAccountId = csvAccountId || accounts[0]?.id || '';
+
+  function reportError(err: unknown) {
+    setStatusMessage(sanitizeErrorForReporting(err).message);
+  }
+
+  function openAddModal() {
+    setEditingTx(null);
+    setNlPhrase('');
+    setReceiptText('');
+    setReceiptInputOpen(false);
+    setTxType('expense');
+    setAmountInput('');
+    setMerchantInput('');
+    setOccurredOnInput(getLocalToday());
+    setTxAccountId(accounts[0]?.id ?? '');
+    setTxToAccountId(accounts[1]?.id ?? '');
+    setTxCategoryId('');
+    setTxNote('');
+    setQuickAddOpen(true);
+  }
+
+  function openEditModal(tx: Transaction) {
+    setEditingTx(tx);
+    setNlPhrase('');
+    setReceiptText('');
+    setReceiptInputOpen(false);
+    setTxType(tx.amountMinor < 0 ? 'expense' : 'income');
+    setAmountInput(String(Math.abs(tx.amountMinor) / 100));
+    setMerchantInput(tx.merchant ?? '');
+    setOccurredOnInput(tx.occurredOn);
+    setTxAccountId(tx.accountId);
+    setTxToAccountId('');
+    setTxCategoryId(tx.categoryId ?? '');
+    setTxNote(tx.note ?? '');
+    setQuickAddOpen(true);
+  }
+
+  async function handleQuickParse() {
+    if (!nlPhrase.trim()) return;
+    try {
+      const draft = await bridge.ai.parseNaturalLanguage(nlPhrase);
+      if (draft.type === 'transfer') {
+        setTxType('transfer');
+      } else if (draft.amountMinor !== null) {
+        setTxType(draft.amountMinor < 0 ? 'expense' : 'income');
+      }
+      if (draft.amountMinor !== null) {
+        setAmountInput(String(Math.abs(draft.amountMinor) / 100));
+      }
+      if (draft.occurredOn) {
+        setOccurredOnInput(draft.occurredOn);
+      }
+      if (draft.merchant) {
+        setMerchantInput(draft.merchant);
+      }
+      if (draft.categoryName) {
+        const matched = categories.find(
+          (c) => c.name.toLowerCase() === draft.categoryName?.toLowerCase(),
+        );
+        if (matched) setTxCategoryId(matched.id);
+      }
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleParseReceipt() {
+    if (!receiptText.trim() || !bridge.ai.parseReceiptText) return;
+    try {
+      const draft = await bridge.ai.parseReceiptText(receiptText);
+      setTxType('expense');
+      if (draft.amountMinor !== null) {
+        setAmountInput(String(Math.abs(draft.amountMinor) / 100));
+      }
+      if (draft.occurredOn) {
+        setOccurredOnInput(draft.occurredOn);
+      }
+      if (draft.merchant) {
+        setMerchantInput(draft.merchant);
+        const catRes = await bridge.ai.suggestCategory(draft.merchant, draft.amountMinor ?? -10000);
+        if (catRes.categoryId) {
+          setTxCategoryId(catRes.categoryId);
+        }
+      }
+      setStatusMessage('Receipt text parsed into draft. Review and confirm.');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleSuggestCategory() {
+    if (!merchantInput.trim()) return;
+    try {
+      const absMinor = amountInput.trim() ? Math.abs(parseMoney(amountInput)) : 10000;
+      const signedMinor = txType === 'income' ? absMinor : -absMinor;
+      const res = await bridge.ai.suggestCategory(merchantInput, signedMinor);
+      if (res.categoryId) {
+        setTxCategoryId(res.categoryId);
+        setStatusMessage(`Suggested category: ${res.categoryName} (${res.source})`);
+      }
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleQuickSave() {
+    if (!amountInput.trim()) return;
+    try {
+      const absMinor = Math.abs(parseMoney(amountInput));
+      if (absMinor <= 0) {
+        setStatusMessage('Enter an amount greater than zero.');
+        return;
+      }
+
+      if (txType === 'transfer' && !editingTx) {
+        if (!defaultAccountId || !defaultToAccountId || defaultAccountId === defaultToAccountId) {
+          setStatusMessage('Select two different accounts for a transfer.');
+          return;
+        }
+        await bridge.transactions.createTransfer({
+          fromAccountId: defaultAccountId,
+          toAccountId: defaultToAccountId,
+          amountMinor: absMinor,
+          occurredOn: occurredOnInput || getLocalToday(),
+          note: txNote.trim() || null,
+        });
+        await qc.invalidateQueries();
+        setQuickAddOpen(false);
+        setStatusMessage('Transfer saved offline.');
+        return;
+      }
+
+      let accountId = defaultAccountId;
+      if (!accountId) {
+        const fallbackAcc = await createAccount.mutateAsync({
+          name: 'Cash',
+          type: 'cash',
+          openingBalanceMinor: 0,
+        });
+        accountId = fallbackAcc.id;
+      }
+
+      const signedMinor = txType === 'expense' ? -absMinor : absMinor;
+
+      if (editingTx) {
+        await updateTx.mutateAsync({
+          id: editingTx.id,
+          patch: {
+            accountId,
+            categoryId: defaultCategoryId || null,
+            amountMinor: signedMinor,
+            occurredOn: occurredOnInput || getLocalToday(),
+            merchant: merchantInput.trim() || null,
+            note: txNote.trim() || null,
+          },
+        });
+        setQuickAddOpen(false);
+        setEditingTx(null);
+        setStatusMessage('Transaction updated.');
+        return;
+      }
+
+      let resolvedCatId: string | null = txCategoryId || null;
+      if (!resolvedCatId) {
+        const catRes =
+          txType === 'expense' && merchantInput.trim()
+            ? await bridge.ai.suggestCategory(merchantInput.trim(), signedMinor)
+            : null;
+        resolvedCatId =
+          catRes?.categoryId ?? categories.find((c) => c.kind === effectiveModalKind)?.id ?? null;
+      }
+
+      await createTx.mutateAsync({
+        accountId,
+        categoryId: resolvedCatId,
+        amountMinor: signedMinor,
+        occurredOn: occurredOnInput || getLocalToday(),
+        merchant: merchantInput.trim() || null,
+        note: txNote.trim() || null,
+      });
+      setNlPhrase('');
+      setReceiptText('');
+      setAmountInput('');
+      setMerchantInput('');
+      setTxNote('');
+      setTxCategoryId('');
+      setOccurredOnInput(getLocalToday());
+      setQuickAddOpen(false);
+      setStatusMessage('Transaction saved offline.');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleExportCsv() {
+    try {
+      const csv = await bridge.transactions.exportCsv();
+      setCsvText(csv);
+      setStatusMessage('Exported CSV into import/export box.');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleImportCsv() {
+    if (!csvText.trim()) return;
+    let targetAccountId = effectiveCsvAccountId;
+    try {
+      if (!targetAccountId) {
+        const fallbackAcc = await createAccount.mutateAsync({
+          name: 'Cash',
+          type: 'cash',
+          openingBalanceMinor: 0,
+        });
+        targetAccountId = fallbackAcc.id;
+      }
+      const res =
+        csvPreset === 'custom'
+          ? await bridge.transactions.importCsvCustom(
+              csvText,
+              {
+                name: 'Custom Mapping',
+                dateColumn: customDateCol,
+                dateFormat: customDateFmt,
+                amountColumn: customAmountCol || undefined,
+                debitColumn: customDebitCol || undefined,
+                creditColumn: customCreditCol || undefined,
+                merchantColumn: customMerchantCol || undefined,
+              },
+              targetAccountId,
+            )
+          : await bridge.transactions.importCsv(csvText, csvPreset, targetAccountId);
+      await qc.invalidateQueries();
+      setStatusMessage(
+        `Imported ${res.insertedCount} transactions (${res.duplicatesCount} duplicates skipped).`,
+      );
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  function renderCsvCard() {
+    return (
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: palette.surface, borderColor: palette.border, marginTop: 8 },
+        ]}
+      >
+        <View style={styles.rowBetween}>
+          <Text style={{ color: palette.text, fontWeight: '700', fontSize: 15 * fontScale }}>
+            CSV Import & Export
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleExportCsv}
+            style={[
+              styles.chip,
+              { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+            ]}
+          >
+            <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 * fontScale }}>
+              Export CSV
+            </Text>
+          </Pressable>
+        </View>
+        <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale, marginTop: 6 }}>
+          Preset
+        </Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+          {CSV_PRESET_OPTIONS.map((preset) => (
+            <Chip
+              key={preset}
+              label={preset.toUpperCase()}
+              selected={csvPreset === preset}
+              onPress={() => setCsvPreset(preset)}
+              palette={palette}
+              fontScale={fontScale}
+              accessibilityLabel={`CSV preset ${preset}`}
+            />
+          ))}
+        </ScrollView>
+        {accounts.length > 0 ? (
+          <>
+            <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>
+              Import Target Account
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+              {accounts.map((a) => (
+                <Chip
+                  key={a.id}
+                  label={a.name}
+                  selected={effectiveCsvAccountId === a.id}
+                  onPress={() => setCsvAccountId(a.id)}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
+        {csvPreset === 'custom' ? (
+          <View style={styles.sectionGap}>
+            <TextInput
+              placeholder="Date column (e.g. Date)"
+              placeholderTextColor={palette.textMuted}
+              value={customDateCol}
+              onChangeText={setCustomDateCol}
+              style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+              {DATE_FORMAT_OPTIONS.map((fmt) => (
+                <Chip
+                  key={fmt}
+                  label={fmt}
+                  selected={customDateFmt === fmt}
+                  onPress={() => setCustomDateFmt(fmt)}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+              ))}
+            </ScrollView>
+            <TextInput
+              placeholder="Merchant column"
+              placeholderTextColor={palette.textMuted}
+              value={customMerchantCol}
+              onChangeText={setCustomMerchantCol}
+              style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+            />
+            <TextInput
+              placeholder="Amount column (or leave blank)"
+              placeholderTextColor={palette.textMuted}
+              value={customAmountCol}
+              onChangeText={setCustomAmountCol}
+              style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+            />
+            <View style={styles.inlineRow}>
+              <TextInput
+                placeholder="Debit column"
+                placeholderTextColor={palette.textMuted}
+                value={customDebitCol}
+                onChangeText={setCustomDebitCol}
+                style={[
+                  styles.input,
+                  styles.flex1,
+                  { borderColor: palette.border, color: palette.text },
+                ]}
+              />
+              <TextInput
+                placeholder="Credit column"
+                placeholderTextColor={palette.textMuted}
+                value={customCreditCol}
+                onChangeText={setCustomCreditCol}
+                style={[
+                  styles.input,
+                  styles.flex1,
+                  { borderColor: palette.border, color: palette.text },
+                ]}
+              />
+            </View>
+          </View>
+        ) : null}
+        <TextInput
+          multiline
+          numberOfLines={4}
+          accessibilityLabel="CSV content"
+          placeholder="Paste CSV content here..."
+          placeholderTextColor={palette.textMuted}
+          value={csvText}
+          onChangeText={setCsvText}
+          style={[
+            styles.input,
+            styles.multilineInput,
+            { borderColor: palette.border, color: palette.text },
+          ]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          onPress={handleImportCsv}
+          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+        >
+          <Text style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}>
+            Import CSV
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const syncSnap = syncStatusQuery.data;
+  const syncLabel = !syncSnap
+    ? 'Offline Ready'
+    : syncSnap.status === 'syncing'
+      ? 'Syncing...'
+      : syncSnap.status === 'error' || syncSnap.status === 'rate_limited'
+        ? 'Sync Error'
+        : syncSnap.status === 'synced' && syncSnap.pendingCount === 0
+          ? 'Synced'
+          : syncSnap.pendingCount > 0 && authStateQuery.data?.signedIn
+            ? `Pending (${syncSnap.pendingCount})`
+            : 'Offline Ready';
+
+  const tabs: { id: TallyoTab; label: string }[] = [
+    { id: 'dashboard', label: 'Home' },
+    { id: 'transactions', label: 'Transactions' },
+    { id: 'accounts', label: 'Accounts' },
+    { id: 'budgets', label: 'Budgets' },
+    { id: 'categories', label: 'Categories' },
+    { id: 'goals', label: 'Goals' },
+    { id: 'insights', label: 'Insights' },
+    { id: 'settings', label: 'Settings' },
+  ];
+
+  const txItems = txQuery.data?.items ?? [];
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
+      <View style={[styles.header, { borderBottomColor: palette.border }]}>
+        <View>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { color: palette.primary, fontSize: 22 * fontScale }]}
+          >
+            Tallyo
+          </Text>
+          <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>{syncLabel}</Text>
+        </View>
+        <Pressable
+          testID="mobile-quick-add-btn"
+          accessibilityRole="button"
+          accessibilityLabel="Quick add transaction"
+          onPress={openAddModal}
+          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+        >
+          <Text style={{ color: palette.primaryText, fontWeight: '700' }}>+ Add</Text>
+        </Pressable>
+      </View>
+
+      {statusMessage ? (
+        <View
+          style={[
+            styles.card,
+            styles.rowBetween,
+            { backgroundColor: palette.surface, borderColor: palette.border, margin: 12 },
+          ]}
+        >
+          <Text style={[styles.flex1, { color: palette.text, fontSize: 13 * fontScale }]}>
+            {statusMessage}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => setStatusMessage(null)}>
+            <Text style={{ color: palette.primary, fontWeight: '600', marginLeft: 8 }}>
+              Dismiss
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabBar}>
+        {tabs.map((t) => (
+          <Pressable
+            key={t.id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === t.id }}
+            onPress={() => setActiveTab(t.id)}
+            style={[
+              styles.tabPill,
+              {
+                backgroundColor: activeTab === t.id ? palette.primary : palette.surfaceMuted,
+              },
+            ]}
+          >
+            <Text
+              style={{
+                color: activeTab === t.id ? palette.primaryText : palette.text,
+                fontWeight: '600',
+              }}
+            >
+              {t.label}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      <View style={styles.body}>
+        {activeTab === 'dashboard' && (
+          <ScrollView>
+            <MonthSwitcher
+              month={selectedMonth}
+              onChange={setSelectedMonth}
+              palette={palette}
+              fontScale={fontScale}
+            />
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>
+                Safe to Spend Today
+              </Text>
+              <Text style={{ color: palette.primary, fontSize: 26 * fontScale, fontWeight: '700' }}>
+                {formatMoney(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
+              </Text>
+              <View style={[styles.rowBetween, { marginTop: 8 }]}>
+                <Text style={{ color: palette.income, fontSize: 13 * fontScale }}>
+                  Income: {formatMoney(dashboardQuery.data?.totals.incomeMinor ?? 0)}
+                </Text>
+                <Text style={{ color: palette.expense, fontSize: 13 * fontScale }}>
+                  Spend: {formatMoney(dashboardQuery.data?.totals.expenseMinor ?? 0)}
+                </Text>
+              </View>
+              <Text style={{ color: palette.textMuted, marginTop: 6, fontSize: 12 * fontScale }}>
+                Projected Month-End:{' '}
+                {formatMoney(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)} –{' '}
+                {formatMoney(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
+              </Text>
+            </View>
+
+            <Text
+              style={{
+                color: palette.text,
+                fontWeight: '700',
+                fontSize: 15 * fontScale,
+                marginBottom: 8,
+              }}
+            >
+              Accounts
+            </Text>
+            {accounts.length === 0 ? (
+              <Text style={{ color: palette.textMuted, marginBottom: 12 }}>
+                No accounts yet. Create one in Accounts or use + Add.
+              </Text>
+            ) : (
+              accounts.map((a) => (
+                <View
+                  key={a.id}
+                  style={[
+                    styles.rowCard,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}
+                >
+                  <View>
+                    <Text style={{ color: palette.text, fontWeight: '600' }}>{a.name}</Text>
+                    <Text style={{ color: palette.textMuted, fontSize: 11 }}>{a.type}</Text>
+                  </View>
+                  <Text style={{ color: palette.text, fontWeight: '700' }}>
+                    {formatMoney(a.balanceMinor, { currency: a.currency })}
+                  </Text>
+                </View>
+              ))
+            )}
+
+            {(dashboardQuery.data?.breakdown ?? []).length > 0 ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.border, marginTop: 8 },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: palette.text,
+                    fontWeight: '700',
+                    marginBottom: 8,
+                    fontSize: 15 * fontScale,
+                  }}
+                >
+                  Top Spending Categories
+                </Text>
+                {(dashboardQuery.data?.breakdown ?? []).slice(0, 6).map((item) => (
+                  <View key={item.categoryName} style={[styles.rowBetween, { marginBottom: 4 }]}>
+                    <Text style={{ color: palette.text }}>{item.categoryName}</Text>
+                    <Text style={{ color: palette.text, fontWeight: '600' }}>
+                      {formatMoney(item.totalMinor)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {(dashboardQuery.data?.trends ?? []).length > 0 ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: palette.text,
+                    fontWeight: '700',
+                    marginBottom: 8,
+                    fontSize: 15 * fontScale,
+                  }}
+                >
+                  6-Month Trend
+                </Text>
+                {(dashboardQuery.data?.trends ?? []).map((pt) => (
+                  <View key={pt.month} style={[styles.rowBetween, { marginBottom: 4 }]}>
+                    <Text style={{ color: palette.textMuted }}>{pt.month}</Text>
+                    <Text style={{ color: palette.income, fontSize: 12 }}>
+                      +{formatMoney(pt.incomeMinor)}
+                    </Text>
+                    <Text style={{ color: palette.expense, fontSize: 12 }}>
+                      -{formatMoney(pt.expenseMinor)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {dashboardQuery.data &&
+            (dashboardQuery.data.anomalies.duplicates.length > 0 ||
+              dashboardQuery.data.anomalies.unusualAmounts.length > 0 ||
+              dashboardQuery.data.anomalies.subscriptions.length > 0) ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.warning },
+                ]}
+              >
+                <Text style={{ color: palette.warning, fontWeight: '700', marginBottom: 4 }}>
+                  Detected Alerts & Subscriptions
+                </Text>
+                <Text style={{ color: palette.text, fontSize: 13 }}>
+                  Duplicates: {dashboardQuery.data.anomalies.duplicates.length} | Unusual:{' '}
+                  {dashboardQuery.data.anomalies.unusualAmounts.length} | Subscriptions:{' '}
+                  {dashboardQuery.data.anomalies.subscriptions.length}
+                </Text>
+              </View>
+            ) : null}
+          </ScrollView>
+        )}
+
+        {activeTab === 'transactions' && (
+          <View style={styles.flex1}>
+            <View style={styles.inlineRow}>
+              <TextInput
+                accessibilityLabel="Search transactions"
+                placeholder="Search merchant or note..."
+                placeholderTextColor={palette.textMuted}
+                value={searchQuery}
+                onChangeText={(text) => {
+                  setSearchQuery(text);
+                  setPageOffset(0);
+                }}
+                style={[
+                  styles.input,
+                  styles.flex1,
+                  {
+                    borderColor: palette.border,
+                    color: palette.text,
+                    backgroundColor: palette.surface,
+                    marginBottom: 0,
+                  },
+                ]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setFiltersOpen((prev) => !prev)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: filtersOpen ? palette.primary : palette.surfaceMuted,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: filtersOpen ? palette.primaryText : palette.text }}>
+                  Filters
+                </Text>
+              </Pressable>
+            </View>
+
+            {filtersOpen ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>Account Filter</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipRow}
+                >
+                  <Chip
+                    label="All Accounts"
+                    selected={!searchAccountId}
+                    onPress={() => {
+                      setSearchAccountId(null);
+                      setPageOffset(0);
+                    }}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                  {allAccounts.map((a) => (
+                    <Chip
+                      key={a.id}
+                      label={a.name}
+                      selected={searchAccountId === a.id}
+                      onPress={() => {
+                        setSearchAccountId(a.id);
+                        setPageOffset(0);
+                      }}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+                </ScrollView>
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>Category Filter</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipRow}
+                >
+                  <Chip
+                    label="All Categories"
+                    selected={!searchCategoryId}
+                    onPress={() => {
+                      setSearchCategoryId(null);
+                      setPageOffset(0);
+                    }}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                  {categories.map((c) => (
+                    <Chip
+                      key={c.id}
+                      label={c.name}
+                      selected={searchCategoryId === c.id}
+                      onPress={() => {
+                        setSearchCategoryId(c.id);
+                        setPageOffset(0);
+                      }}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+                </ScrollView>
+                <View style={styles.inlineRow}>
+                  <TextInput
+                    placeholder="From YYYY-MM-DD"
+                    placeholderTextColor={palette.textMuted}
+                    value={filterFromDate}
+                    onChangeText={(v) => {
+                      setFilterFromDate(v);
+                      setPageOffset(0);
+                    }}
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      { borderColor: palette.border, color: palette.text },
+                    ]}
+                  />
+                  <TextInput
+                    placeholder="To YYYY-MM-DD"
+                    placeholderTextColor={palette.textMuted}
+                    value={filterToDate}
+                    onChangeText={(v) => {
+                      setFilterToDate(v);
+                      setPageOffset(0);
+                    }}
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      { borderColor: palette.border, color: palette.text },
+                    ]}
+                  />
+                </View>
+                <View style={styles.inlineRow}>
+                  <TextInput
+                    placeholder="Min signed (e.g. -500)"
+                    placeholderTextColor={palette.textMuted}
+                    value={filterMinRupees}
+                    onChangeText={(v) => {
+                      setFilterMinRupees(v);
+                      setPageOffset(0);
+                    }}
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      { borderColor: palette.border, color: palette.text },
+                    ]}
+                  />
+                  <TextInput
+                    placeholder="Max signed (e.g. 5000)"
+                    placeholderTextColor={palette.textMuted}
+                    value={filterMaxRupees}
+                    onChangeText={(v) => {
+                      setFilterMaxRupees(v);
+                      setPageOffset(0);
+                    }}
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      { borderColor: palette.border, color: palette.text },
+                    ]}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSearchQuery('');
+                    setSearchAccountId(null);
+                    setSearchCategoryId(null);
+                    setFilterFromDate('');
+                    setFilterToDate('');
+                    setFilterMinRupees('');
+                    setFilterMaxRupees('');
+                    setPageOffset(0);
+                  }}
+                >
+                  <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                    Clear Filters
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            <FlatList
+              data={txItems}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => (
+                <View
+                  style={[
+                    styles.rowCard,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}
+                >
+                  <View style={styles.flex1}>
+                    <Text style={{ color: palette.text, fontWeight: '600' }}>
+                      {item.merchant || item.note || 'Transaction'}
+                    </Text>
+                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                      {formatDate(item.occurredOn)} ·{' '}
+                      {accountNameById.get(item.accountId) ?? item.accountId} ·{' '}
+                      {item.transferGroupId
+                        ? 'Transfer'
+                        : item.categoryId
+                          ? (categoryNameById.get(item.categoryId) ?? 'Uncategorized')
+                          : 'Uncategorized'}
+                    </Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <Text
+                      style={{
+                        color: item.amountMinor < 0 ? palette.expense : palette.income,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {formatMoney(item.amountMinor, { currency: item.currency })}
+                    </Text>
+                    <View style={styles.actionLinks}>
+                      {!item.transferGroupId ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit ${item.merchant ?? 'transaction'}`}
+                          onPress={() => openEditModal(item)}
+                        >
+                          <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                            Edit
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete ${item.merchant ?? 'transaction'}`}
+                        onPress={() => deleteTx.mutate(item.id)}
+                      >
+                        <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              )}
+              ListEmptyComponent={
+                <Text style={{ color: palette.textMuted, textAlign: 'center', marginVertical: 16 }}>
+                  No matching transactions.
+                </Text>
+              }
+              ListFooterComponent={
+                <View>
+                  <View style={[styles.rowBetween, { marginVertical: 8 }]}>
+                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                      Total matching: {txQuery.data?.totalCount ?? 0}
+                    </Text>
+                    <View style={styles.actionLinks}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={pageOffset === 0}
+                        onPress={() => setPageOffset((p) => Math.max(0, p - pageSize))}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: palette.surfaceMuted,
+                            borderColor: palette.border,
+                            opacity: pageOffset === 0 ? 0.4 : 1,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: palette.text, fontSize: 12 }}>Previous</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={!txQuery.data?.hasMore}
+                        onPress={() => setPageOffset((p) => p + pageSize)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: palette.surfaceMuted,
+                            borderColor: palette.border,
+                            opacity: txQuery.data?.hasMore ? 1 : 0.4,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: palette.text, fontSize: 12 }}>Next</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  {renderCsvCard()}
+                </View>
+              }
+            />
+          </View>
+        )}
+
+        {activeTab === 'accounts' && (
+          <ScrollView>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Create Account
+              </Text>
+              <TextInput
+                placeholder="Account name (e.g. HDFC Savings)"
+                placeholderTextColor={palette.textMuted}
+                value={newAccountName}
+                onChangeText={setNewAccountName}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {ACCOUNT_TYPES.map((t) => (
+                  <Chip
+                    key={t}
+                    label={t.toUpperCase()}
+                    selected={newAccountType === t}
+                    onPress={() => setNewAccountType(t)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              <TextInput
+                placeholder="Opening balance (INR)"
+                keyboardType="decimal-pad"
+                placeholderTextColor={palette.textMuted}
+                value={newAccountOpening}
+                onChangeText={setNewAccountOpening}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                onPress={async () => {
+                  if (!newAccountName.trim()) return;
+                  try {
+                    await createAccount.mutateAsync({
+                      name: newAccountName.trim(),
+                      type: newAccountType,
+                      openingBalanceMinor: parseMoney(newAccountOpening || '0'),
+                    });
+                    setNewAccountName('');
+                    setNewAccountOpening('0');
+                    setStatusMessage('Account created.');
+                  } catch (err) {
+                    reportError(err);
+                  }
+                }}
+                style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+              >
+                <Text
+                  style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}
+                >
+                  Create Account
+                </Text>
+              </Pressable>
+            </View>
+
+            {editingAccount ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.primary },
+                ]}
+              >
+                <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                  Edit Account: {editingAccount.name}
+                </Text>
+                <TextInput
+                  placeholder="Account name"
+                  placeholderTextColor={palette.textMuted}
+                  value={editAccountName}
+                  onChangeText={setEditAccountName}
+                  style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+                />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipRow}
+                >
+                  {ACCOUNT_TYPES.map((t) => (
+                    <Chip
+                      key={t}
+                      label={t.toUpperCase()}
+                      selected={editAccountType === t}
+                      onPress={() => setEditAccountType(t)}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+                </ScrollView>
+                <TextInput
+                  placeholder="Opening balance (INR)"
+                  keyboardType="decimal-pad"
+                  placeholderTextColor={palette.textMuted}
+                  value={editAccountOpening}
+                  onChangeText={setEditAccountOpening}
+                  style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+                />
+                <View style={styles.inlineRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setEditingAccount(null)}
+                    style={[styles.tabPill, { backgroundColor: palette.surfaceMuted }]}
+                  >
+                    <Text style={{ color: palette.text }}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      if (!editAccountName.trim()) return;
+                      try {
+                        await bridge.accounts.update(editingAccount.id, {
+                          name: editAccountName.trim(),
+                          type: editAccountType,
+                          openingBalanceMinor: parseMoney(editAccountOpening || '0'),
+                        });
+                        await qc.invalidateQueries({ queryKey: ['accounts'] });
+                        await qc.invalidateQueries({ queryKey: ['dashboard'] });
+                        setEditingAccount(null);
+                        setStatusMessage('Account updated.');
+                      } catch (err) {
+                        reportError(err);
+                      }
+                    }}
+                    style={[styles.primaryBtn, styles.flex1, { backgroundColor: palette.primary }]}
+                  >
+                    <Text
+                      style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}
+                    >
+                      Save Account
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+              <Text style={{ color: palette.text, fontWeight: '600' }}>Show Archived Accounts</Text>
+              <Switch
+                accessibilityLabel="Show archived accounts"
+                value={showArchivedAccounts}
+                onValueChange={setShowArchivedAccounts}
+              />
+            </View>
+
+            {allAccounts.map((a) => (
+              <View
+                key={a.id}
+                style={[
+                  styles.rowCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <View style={styles.flex1}>
+                  <Text style={{ color: palette.text, fontWeight: '600' }}>
+                    {a.name} {a.archived ? '(Archived)' : ''}
+                  </Text>
+                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>{a.type}</Text>
+                </View>
+                <View style={styles.rowRight}>
+                  <Text style={{ color: palette.primary, fontWeight: '700' }}>
+                    {formatMoney(a.balanceMinor, { currency: a.currency })}
+                  </Text>
+                  <View style={styles.actionLinks}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setEditingAccount(a);
+                        setEditAccountName(a.name);
+                        setEditAccountType(a.type);
+                        setEditAccountOpening(String(a.openingBalanceMinor / 100));
+                      }}
+                    >
+                      <Text style={{ color: palette.primary, fontSize: 12 }}>Edit</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        try {
+                          await bridge.accounts.update(a.id, { archived: !a.archived });
+                          await qc.invalidateQueries({ queryKey: ['accounts'] });
+                          await qc.invalidateQueries({ queryKey: ['dashboard'] });
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                    >
+                      <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                        {a.archived ? 'Unarchive' : 'Archive'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        try {
+                          await bridge.accounts.softDelete(a.id);
+                          await qc.invalidateQueries({ queryKey: ['accounts'] });
+                          await qc.invalidateQueries({ queryKey: ['dashboard'] });
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                    >
+                      <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+
+        {activeTab === 'budgets' && (
+          <ScrollView>
+            <MonthSwitcher
+              month={selectedMonth}
+              onChange={setSelectedMonth}
+              palette={palette}
+              fontScale={fontScale}
+            />
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Set Monthly Budget ({selectedMonth})
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {expenseCategories.map((c) => (
+                  <Chip
+                    key={c.id}
+                    label={c.name}
+                    selected={effectiveBudgetCatId === c.id}
+                    onPress={() => setBudgetCatId(c.id)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              <TextInput
+                placeholder="Monthly limit (INR)"
+                keyboardType="decimal-pad"
+                placeholderTextColor={palette.textMuted}
+                value={budgetLimit}
+                onChangeText={setBudgetLimit}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+                <Text style={{ color: palette.text }}>Rollover unused budget</Text>
+                <Switch
+                  accessibilityLabel="Rollover unused budget"
+                  value={budgetRollover}
+                  onValueChange={setBudgetRollover}
+                />
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={async () => {
+                  if (!effectiveBudgetCatId || !budgetLimit.trim()) return;
+                  try {
+                    await bridge.budgets.upsert({
+                      categoryId: effectiveBudgetCatId,
+                      month: selectedMonth,
+                      limitMinor: Math.abs(parseMoney(budgetLimit)),
+                      rollover: budgetRollover,
+                    });
+                    await qc.invalidateQueries({ queryKey: ['budgets'] });
+                    setBudgetLimit('');
+                    setStatusMessage('Budget saved.');
+                  } catch (err) {
+                    reportError(err);
+                  }
+                }}
+                style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+              >
+                <Text
+                  style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}
+                >
+                  Save Budget
+                </Text>
+              </Pressable>
+            </View>
+
+            {(budgetsQuery.data ?? []).map((b) => (
+              <View
+                key={b.budgetId}
+                style={[
+                  styles.rowCard,
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: b.isOverBudget ? palette.expense : palette.border,
+                  },
+                ]}
+              >
+                <View style={styles.flex1}>
+                  <Text style={{ color: palette.text, fontWeight: '600' }}>
+                    {categoryNameById.get(b.categoryId) ?? b.categoryId}
+                  </Text>
+                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                    {b.rolloverMinor !== 0
+                      ? `Rollover: ${formatMoney(b.rolloverMinor)}`
+                      : 'Monthly budget'}
+                    {b.isOverBudget ? ' · OVER BUDGET' : ''}
+                  </Text>
+                </View>
+                <View style={styles.rowRight}>
+                  <Text
+                    style={{
+                      color: b.isOverBudget ? palette.expense : palette.text,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {formatMoney(b.spentMinor)} / {formatMoney(b.effectiveLimitMinor)}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setBudgetCatId(b.categoryId);
+                      setBudgetLimit(String(b.limitMinor / 100));
+                      setBudgetRollover(b.rolloverMinor !== 0);
+                    }}
+                  >
+                    <Text style={{ color: palette.primary, fontSize: 12 }}>Edit</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border, marginTop: 12 },
+              ]}
+            >
+              <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+                <Text style={{ color: palette.text, fontWeight: '700' }}>Recurring Rules</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    try {
+                      const generated = await bridge.recurring.generateDue(getLocalToday());
+                      await qc.invalidateQueries();
+                      setStatusMessage(
+                        `Generated ${generated.length} due recurring transaction(s).`,
+                      );
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                  style={[
+                    styles.chip,
+                    { backgroundColor: palette.surfaceMuted, borderColor: palette.primary },
+                  ]}
+                >
+                  <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '700' }}>
+                    Generate Due Today
+                  </Text>
+                </Pressable>
+              </View>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {(['expense', 'income'] as const).map((k) => (
+                  <Chip
+                    key={k}
+                    label={k === 'expense' ? 'Expense' : 'Income'}
+                    selected={recType === k}
+                    onPress={() => {
+                      setRecType(k);
+                      setRecCategoryId('');
+                    }}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              <TextInput
+                placeholder="Merchant / label (e.g. Rent)"
+                placeholderTextColor={palette.textMuted}
+                value={recMerchant}
+                onChangeText={setRecMerchant}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <View style={styles.inlineRow}>
+                <TextInput
+                  placeholder="Amount (INR)"
+                  keyboardType="decimal-pad"
+                  placeholderTextColor={palette.textMuted}
+                  value={recAmount}
+                  onChangeText={setRecAmount}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+                <TextInput
+                  placeholder="Next due YYYY-MM-DD"
+                  placeholderTextColor={palette.textMuted}
+                  value={recNextDueOn}
+                  onChangeText={setRecNextDueOn}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {RECURRING_FREQUENCIES.map((f) => (
+                  <Chip
+                    key={f}
+                    label={f}
+                    selected={recFreq === f}
+                    onPress={() => setRecFreq(f)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              {accounts.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipRow}
+                >
+                  {accounts.map((a) => (
+                    <Chip
+                      key={a.id}
+                      label={a.name}
+                      selected={effectiveRecAccountId === a.id}
+                      onPress={() => setRecAccountId(a.id)}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+                </ScrollView>
+              ) : null}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {recCategories.map((c) => (
+                  <Chip
+                    key={c.id}
+                    label={c.name}
+                    selected={effectiveRecCategoryId === c.id}
+                    onPress={() => setRecCategoryId(c.id)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              <Pressable
+                accessibilityRole="button"
+                onPress={async () => {
+                  if (!recMerchant.trim() || !recAmount.trim()) return;
+                  if (!effectiveRecAccountId) {
+                    setStatusMessage('Create an account first.');
+                    return;
+                  }
+                  try {
+                    const absMinor = Math.abs(parseMoney(recAmount));
+                    await bridge.recurring.create({
+                      template: {
+                        accountId: effectiveRecAccountId,
+                        categoryId: effectiveRecCategoryId || null,
+                        amountMinor: recType === 'expense' ? -absMinor : absMinor,
+                        currency: 'INR',
+                        merchant: recMerchant.trim(),
+                      },
+                      frequency: recFreq,
+                      intervalN: 1,
+                      nextDueOn: recNextDueOn || getLocalToday(),
+                    });
+                    await qc.invalidateQueries({ queryKey: ['recurring'] });
+                    setRecMerchant('');
+                    setRecAmount('');
+                    setStatusMessage('Recurring rule saved.');
+                  } catch (err) {
+                    reportError(err);
+                  }
+                }}
+                style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+              >
+                <Text
+                  style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}
+                >
+                  Add Recurring Rule
+                </Text>
+              </Pressable>
+            </View>
+
+            {(recurringQuery.data ?? []).map((rule) => (
+              <View
+                key={rule.id}
+                style={[
+                  styles.rowCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <View style={styles.flex1}>
+                  <Text style={{ color: palette.text, fontWeight: '600' }}>
+                    {rule.template.merchant ?? 'Recurring'} ({rule.frequency})
+                  </Text>
+                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                    Next: {rule.nextDueOn}
+                  </Text>
+                </View>
+                <View style={styles.rowRight}>
+                  <Text style={{ color: palette.text, fontWeight: '700' }}>
+                    {formatMoney(rule.template.amountMinor)}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      try {
+                        await bridge.recurring.softDelete(rule.id);
+                        await qc.invalidateQueries({ queryKey: ['recurring'] });
+                      } catch (err) {
+                        reportError(err);
+                      }
+                    }}
+                  >
+                    <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+
+        {activeTab === 'categories' && (
+          <ScrollView>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Add Category
+              </Text>
+              <TextInput
+                placeholder="Category name"
+                placeholderTextColor={palette.textMuted}
+                value={newCategoryName}
+                onChangeText={setNewCategoryName}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {(['expense', 'income'] as const).map((k) => (
+                  <Chip
+                    key={k}
+                    label={k === 'expense' ? 'Expense' : 'Income'}
+                    selected={newCategoryKind === k}
+                    onPress={() => {
+                      setNewCategoryKind(k);
+                      setNewCategoryParentId('');
+                    }}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                Optional Parent Category (1-level nesting)
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                <Chip
+                  label="None (Top-level)"
+                  selected={!newCategoryParentId}
+                  onPress={() => setNewCategoryParentId('')}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+                {categories
+                  .filter((c) => c.kind === newCategoryKind && !c.parentId)
+                  .map((c) => (
+                    <Chip
+                      key={c.id}
+                      label={c.name}
+                      selected={newCategoryParentId === c.id}
+                      onPress={() => setNewCategoryParentId(c.id)}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+              </ScrollView>
+              <Pressable
+                accessibilityRole="button"
+                onPress={async () => {
+                  if (!newCategoryName.trim()) return;
+                  try {
+                    await bridge.categories.create({
+                      name: newCategoryName.trim(),
+                      kind: newCategoryKind,
+                      parentId: newCategoryParentId || null,
+                    });
+                    await qc.invalidateQueries({ queryKey: ['categories'] });
+                    setNewCategoryName('');
+                    setNewCategoryParentId('');
+                    setStatusMessage('Category created.');
+                  } catch (err) {
+                    reportError(err);
+                  }
+                }}
+                style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+              >
+                <Text
+                  style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}
+                >
+                  Add Category
+                </Text>
+              </Pressable>
+            </View>
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                Reassign transactions to (when deleting a category):
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                <Chip
+                  label="None"
+                  selected={!reassignTargetId}
+                  onPress={() => setReassignTargetId('')}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+                {categories.map((c) => (
+                  <Chip
+                    key={c.id}
+                    label={c.name}
+                    selected={reassignTargetId === c.id}
+                    onPress={() => setReassignTargetId(c.id)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+
+            {categories.map((cat) => (
+              <View
+                key={cat.id}
+                style={[
+                  styles.rowCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <View style={styles.flex1}>
+                  <Text style={{ color: palette.text, fontWeight: '600' }}>
+                    {cat.name}{' '}
+                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>({cat.kind})</Text>
+                  </Text>
+                  {cat.parentId ? (
+                    <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                      Parent: {categoryNameById.get(cat.parentId) ?? cat.parentId}
+                    </Text>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    try {
+                      await bridge.categories.softDelete(cat.id, reassignTargetId || undefined);
+                      await qc.invalidateQueries({ queryKey: ['categories'] });
+                      await qc.invalidateQueries({ queryKey: ['transactions'] });
+                      await qc.invalidateQueries({ queryKey: ['budgets'] });
+                      setStatusMessage('Category deleted.');
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                >
+                  <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+
+        {activeTab === 'goals' && (
+          <ScrollView>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Create Savings Goal
+              </Text>
+              <TextInput
+                placeholder="Goal name (e.g. Emergency Fund)"
+                placeholderTextColor={palette.textMuted}
+                value={goalName}
+                onChangeText={setGoalName}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <View style={styles.inlineRow}>
+                <TextInput
+                  placeholder="Target amount (INR)"
+                  keyboardType="decimal-pad"
+                  placeholderTextColor={palette.textMuted}
+                  value={goalTarget}
+                  onChangeText={setGoalTarget}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+                <TextInput
+                  placeholder="Due YYYY-MM-DD (opt)"
+                  placeholderTextColor={palette.textMuted}
+                  value={goalDueOn}
+                  onChangeText={setGoalDueOn}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={async () => {
+                  if (!goalName.trim() || !goalTarget.trim()) return;
+                  try {
+                    await bridge.goals.create({
+                      name: goalName.trim(),
+                      targetMinor: Math.abs(parseMoney(goalTarget)),
+                      dueOn: goalDueOn.trim() || null,
+                    });
+                    await qc.invalidateQueries({ queryKey: ['goals'] });
+                    setGoalName('');
+                    setGoalTarget('');
+                    setGoalDueOn('');
+                    setStatusMessage('Goal created.');
+                  } catch (err) {
+                    reportError(err);
+                  }
+                }}
+                style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+              >
+                <Text
+                  style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}
+                >
+                  Add Goal
+                </Text>
+              </Pressable>
+            </View>
+
+            {(goalsQuery.data ?? []).map((g) => (
+              <View
+                key={g.goalId}
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: palette.text, fontWeight: '700' }}>{g.name}</Text>
+                  <Text style={{ color: palette.primary, fontWeight: '700' }}>
+                    {g.percentComplete}%
+                  </Text>
+                </View>
+                <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 4 }}>
+                  {formatMoney(g.savedMinor)} / {formatMoney(g.targetMinor)}
+                  {g.requiredMonthlyMinor !== null
+                    ? ` · Need ${formatMoney(g.requiredMonthlyMinor)}/mo`
+                    : ''}
+                </Text>
+                <View style={[styles.progressTrack, { backgroundColor: palette.surfaceMuted }]}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        backgroundColor: palette.primary,
+                        width: `${Math.min(100, Math.max(0, g.percentComplete))}%`,
+                      },
+                    ]}
+                  />
+                </View>
+                <View style={[styles.inlineRow, { marginTop: 10, marginBottom: 0 }]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      try {
+                        await bridge.goals.contribute(g.goalId, 50000);
+                        await qc.invalidateQueries({ queryKey: ['goals'] });
+                      } catch (err) {
+                        reportError(err);
+                      }
+                    }}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                      + ₹500
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      try {
+                        await bridge.goals.contribute(g.goalId, 100000);
+                        await qc.invalidateQueries({ queryKey: ['goals'] });
+                      } catch (err) {
+                        reportError(err);
+                      }
+                    }}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                      + ₹1,000
+                    </Text>
+                  </Pressable>
+                  <TextInput
+                    placeholder="Custom INR"
+                    keyboardType="decimal-pad"
+                    placeholderTextColor={palette.textMuted}
+                    value={goalContributionInputs[g.goalId] ?? ''}
+                    onChangeText={(val) =>
+                      setGoalContributionInputs((prev) => ({ ...prev, [g.goalId]: val }))
+                    }
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                    ]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      const raw = goalContributionInputs[g.goalId] ?? '';
+                      if (!raw.trim()) return;
+                      try {
+                        await bridge.goals.contribute(g.goalId, Math.abs(parseMoney(raw)));
+                        await qc.invalidateQueries({ queryKey: ['goals'] });
+                        setGoalContributionInputs((prev) => ({ ...prev, [g.goalId]: '' }));
+                      } catch (err) {
+                        reportError(err);
+                      }
+                    }}
+                    style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                  >
+                    <Text style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}>
+                      Contribute
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Net Worth Timeline (6 Months)
+              </Text>
+              {(dashboardQuery.data?.netWorthTimeline ?? []).map((pt) => (
+                <View key={pt.month} style={[styles.rowBetween, { marginBottom: 4 }]}>
+                  <Text style={{ color: palette.textMuted }}>{pt.month}</Text>
+                  <Text style={{ color: palette.primary, fontWeight: '700' }}>
+                    {formatMoney(pt.netWorthMinor)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        )}
+
+        {activeTab === 'insights' && (
+          <ScrollView>
+            <MonthSwitcher
+              month={selectedMonth}
+              onChange={setSelectedMonth}
+              palette={palette}
+              fontScale={fontScale}
+            />
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+                <Text style={{ color: palette.text, fontWeight: '700', fontSize: 15 * fontScale }}>
+                  Monthly Summary ({selectedMonth})
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    try {
+                      const res = await bridge.ai.generateMonthlySummary(selectedMonth);
+                      setSummaryText(res.text);
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                  style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                >
+                  <Text style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}>
+                    Generate Summary
+                  </Text>
+                </Pressable>
+              </View>
+              {summaryText ? (
+                <Text style={{ color: palette.text, lineHeight: 20, fontSize: 13 * fontScale }}>
+                  {summaryText}
+                </Text>
+              ) : (
+                <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>
+                  Tap Generate Summary to build an offline-first narrative from aggregated monthly
+                  totals.
+                </Text>
+              )}
+            </View>
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text
+                style={{
+                  color: palette.text,
+                  fontWeight: '700',
+                  marginBottom: 8,
+                  fontSize: 15 * fontScale,
+                }}
+              >
+                Chat with Your Finances
+              </Text>
+              <View style={styles.inlineRow}>
+                <TextInput
+                  placeholder="Ask e.g. What are my balances or top merchants?"
+                  placeholderTextColor={palette.textMuted}
+                  value={chatQuestion}
+                  onChangeText={setChatQuestion}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                  ]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    if (!chatQuestion.trim()) return;
+                    try {
+                      const res = await bridge.ai.askChat(chatQuestion);
+                      setChatAnswer(res.answer);
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                  style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                >
+                  <Text style={{ color: palette.primaryText, fontWeight: '700' }}>Ask</Text>
+                </Pressable>
+              </View>
+              {chatAnswer ? (
+                <Text
+                  style={{
+                    color: palette.text,
+                    marginTop: 8,
+                    lineHeight: 20,
+                    fontSize: 13 * fontScale,
+                  }}
+                >
+                  {chatAnswer}
+                </Text>
+              ) : null}
+            </View>
+          </ScrollView>
+        )}
+
+        {activeTab === 'settings' && (
+          <ScrollView>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Appearance & Accessibility
+              </Text>
+              <Text style={{ color: palette.textMuted, fontSize: 12 }}>Theme</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {(['light', 'dark', 'system'] as ThemeMode[]).map((m) => (
+                  <Chip
+                    key={m}
+                    label={m.toUpperCase()}
+                    selected={theme === m}
+                    onPress={() => setTheme(m)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              <Text style={{ color: palette.textMuted, fontSize: 12 }}>Text Size</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                {([1, 1.15, 1.3] as FontScale[]).map((s) => (
+                  <Chip
+                    key={s}
+                    label={`${Math.round(s * 100)}%`}
+                    selected={fontScale === s}
+                    onPress={() => setFontScale(s)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ))}
+              </ScrollView>
+              <View style={[styles.rowBetween, { marginTop: 4 }]}>
+                <Text style={{ color: palette.text }}>Cloud AI Suggestions (Opt-in)</Text>
+                <Switch
+                  accessibilityLabel="Enable Cloud AI"
+                  value={settingsQuery.data?.ai_cloud_enabled === 'true'}
+                  onValueChange={async (checked) => {
+                    try {
+                      await bridge.settings.set('ai_cloud_enabled', checked ? 'true' : 'false');
+                      await qc.invalidateQueries({ queryKey: ['settings'] });
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                />
+              </View>
+            </View>
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Cloud Sync
+              </Text>
+              {authStateQuery.data?.signedIn ? (
+                <View>
+                  <Text style={{ color: palette.textMuted, marginBottom: 8 }}>
+                    Signed in as {authStateQuery.data.email ?? 'User'}
+                  </Text>
+                  <View style={styles.inlineRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        try {
+                          const res = await bridge.sync.syncNow();
+                          await qc.invalidateQueries();
+                          setStatusMessage(`Synced: ${res.pushed} pushed, ${res.pulled} pulled.`);
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                      style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                    >
+                      <Text style={{ color: palette.primaryText }}>Sync Now</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        try {
+                          await bridge.auth.signOut();
+                          await qc.invalidateQueries({ queryKey: ['auth-state'] });
+                          setStatusMessage('Signed out.');
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                      style={[styles.tabPill, { backgroundColor: palette.surfaceMuted }]}
+                    >
+                      <Text style={{ color: palette.text }}>Sign Out</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View>
+                  <TextInput
+                    placeholder="Email"
+                    placeholderTextColor={palette.textMuted}
+                    value={authEmail}
+                    onChangeText={setAuthEmail}
+                    style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+                  />
+                  <TextInput
+                    placeholder="Password (min 8 chars)"
+                    secureTextEntry
+                    placeholderTextColor={palette.textMuted}
+                    value={authPassword}
+                    onChangeText={setAuthPassword}
+                    style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+                  />
+                  <View style={styles.inlineRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        try {
+                          await bridge.auth.signIn(authEmail, authPassword);
+                          await qc.invalidateQueries({ queryKey: ['auth-state'] });
+                          setStatusMessage('Signed in.');
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                      style={[
+                        styles.primaryBtn,
+                        styles.flex1,
+                        { backgroundColor: palette.primary },
+                      ]}
+                    >
+                      <Text style={{ color: palette.primaryText, textAlign: 'center' }}>
+                        Sign In
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        try {
+                          await bridge.auth.signUp(authEmail, authPassword);
+                          await qc.invalidateQueries({ queryKey: ['auth-state'] });
+                          setStatusMessage('Account created & signed in.');
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                      style={[
+                        styles.tabPill,
+                        styles.flex1,
+                        { backgroundColor: palette.surfaceMuted },
+                      ]}
+                    >
+                      <Text style={{ color: palette.text, textAlign: 'center' }}>Sign Up</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {renderCsvCard()}
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+                Encrypted Backup & Restore
+              </Text>
+              <TextInput
+                placeholder="Passphrase (min 6 chars)"
+                secureTextEntry
+                placeholderTextColor={palette.textMuted}
+                value={backupPassphrase}
+                onChangeText={setBackupPassphrase}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <TextInput
+                placeholder="Backup base64 payload"
+                placeholderTextColor={palette.textMuted}
+                value={backupPayload}
+                onChangeText={setBackupPayload}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              <View style={styles.inlineRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    try {
+                      const b64 = await bridge.backup.exportBase64(backupPassphrase);
+                      setBackupPayload(b64);
+                      setStatusMessage('Encrypted backup exported.');
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                  style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                >
+                  <Text style={{ color: palette.primaryText }}>Export</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    try {
+                      const res = await bridge.backup.restoreBase64(
+                        backupPayload,
+                        backupPassphrase,
+                      );
+                      await qc.invalidateQueries();
+                      setStatusMessage(`Restored ${res.transactions} transactions.`);
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                  style={[styles.tabPill, { backgroundColor: palette.surfaceMuted }]}
+                >
+                  <Text style={{ color: palette.text }}>Restore</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={async () => {
+                try {
+                  const res = await Updates.checkForUpdateAsync();
+                  setUpdateNote(res.isAvailable ? 'Update available!' : 'App is up to date.');
+                } catch (err) {
+                  setUpdateNote(sanitizeErrorForReporting(err).message);
+                }
+              }}
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text }}>Check for OTA Updates</Text>
+              {updateNote ? <Text style={{ color: palette.textMuted }}>{updateNote}</Text> : null}
+            </Pressable>
+          </ScrollView>
+        )}
+      </View>
+
+      {/* Fast Add / Edit / Transfer Transaction Bottom Sheet */}
+      <Modal visible={quickAddOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <ScrollView
+            contentContainerStyle={[styles.sheet, { backgroundColor: palette.surface }]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.rowBetween}>
+              <Text style={[styles.title, { color: palette.text }]}>
+                {editingTx ? 'Edit Transaction' : 'Fast Add Transaction'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setQuickAddOpen(false);
+                  setEditingTx(null);
+                }}
+              >
+                <Text style={{ color: palette.textMuted }}>Close</Text>
+              </Pressable>
+            </View>
+
+            {!editingTx ? (
+              <View>
+                <View style={styles.inlineRow}>
+                  <TextInput
+                    testID="mobile-nl-input"
+                    placeholder='e.g. "spent 450 on Swiggy today"'
+                    placeholderTextColor={palette.textMuted}
+                    value={nlPhrase}
+                    onChangeText={setNlPhrase}
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                    ]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={handleQuickParse}
+                    style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                  >
+                    <Text style={{ color: palette.primaryText }}>Parse</Text>
+                  </Pressable>
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setReceiptInputOpen((prev) => !prev)}
+                  style={{ marginBottom: 8 }}
+                >
+                  <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                    {receiptInputOpen
+                      ? 'Hide Receipt Text Extractor'
+                      : '+ Extract from Receipt Text'}
+                  </Text>
+                </Pressable>
+
+                {receiptInputOpen ? (
+                  <View style={{ marginBottom: 8 }}>
+                    <TextInput
+                      multiline
+                      numberOfLines={3}
+                      accessibilityLabel="Receipt text"
+                      placeholder="Paste receipt text (merchant, date, total)..."
+                      placeholderTextColor={palette.textMuted}
+                      value={receiptText}
+                      onChangeText={setReceiptText}
+                      style={[
+                        styles.input,
+                        styles.multilineInput,
+                        { borderColor: palette.border, color: palette.text },
+                      ]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={handleParseReceipt}
+                      style={[
+                        styles.chip,
+                        { backgroundColor: palette.surfaceMuted, borderColor: palette.primary },
+                      ]}
+                    >
+                      <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                        Extract Receipt Draft
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+              <Chip
+                label="Expense"
+                selected={txType === 'expense'}
+                onPress={() => {
+                  setTxType('expense');
+                  setTxCategoryId('');
+                }}
+                palette={palette}
+                fontScale={fontScale}
+              />
+              <Chip
+                label="Income"
+                selected={txType === 'income'}
+                onPress={() => {
+                  setTxType('income');
+                  setTxCategoryId('');
+                }}
+                palette={palette}
+                fontScale={fontScale}
+              />
+              {!editingTx ? (
+                <Chip
+                  label="Transfer"
+                  selected={txType === 'transfer'}
+                  onPress={() => setTxType('transfer')}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+              ) : null}
+            </ScrollView>
+
+            <TextInput
+              placeholder="Amount (INR)"
+              placeholderTextColor={palette.textMuted}
+              keyboardType="decimal-pad"
+              value={amountInput}
+              onChangeText={setAmountInput}
+              style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+            />
+
+            {txType !== 'transfer' ? (
+              <View style={styles.inlineRow}>
+                <TextInput
+                  placeholder="Merchant"
+                  placeholderTextColor={palette.textMuted}
+                  value={merchantInput}
+                  onChangeText={setMerchantInput}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                  ]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleSuggestCategory}
+                  style={[
+                    styles.chip,
+                    { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                  ]}
+                >
+                  <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                    Suggest
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {accounts.length > 0 ? (
+              <>
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                  {txType === 'transfer' ? 'From Account' : 'Account'}
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipRow}
+                >
+                  {accounts.map((a) => (
+                    <Chip
+                      key={a.id}
+                      label={a.name}
+                      selected={defaultAccountId === a.id}
+                      onPress={() => setTxAccountId(a.id)}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+                </ScrollView>
+              </>
+            ) : null}
+
+            {txType === 'transfer' && !editingTx ? (
+              <>
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>To Account</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipRow}
+                >
+                  {accounts.map((a) => (
+                    <Chip
+                      key={a.id}
+                      label={a.name}
+                      selected={defaultToAccountId === a.id}
+                      onPress={() => setTxToAccountId(a.id)}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+                </ScrollView>
+              </>
+            ) : (
+              <>
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>Category</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipRow}
+                >
+                  {modalCategories.map((c) => (
+                    <Chip
+                      key={c.id}
+                      label={c.name}
+                      selected={defaultCategoryId === c.id}
+                      onPress={() => setTxCategoryId(c.id)}
+                      palette={palette}
+                      fontScale={fontScale}
+                    />
+                  ))}
+                </ScrollView>
+              </>
+            )}
+
+            <View style={styles.inlineRow}>
+              <TextInput
+                placeholder="Date YYYY-MM-DD"
+                placeholderTextColor={palette.textMuted}
+                value={occurredOnInput}
+                onChangeText={setOccurredOnInput}
+                style={[
+                  styles.input,
+                  styles.flex1,
+                  { borderColor: palette.border, color: palette.text },
+                ]}
+              />
+              <TextInput
+                placeholder="Note (optional)"
+                placeholderTextColor={palette.textMuted}
+                value={txNote}
+                onChangeText={setTxNote}
+                style={[
+                  styles.input,
+                  styles.flex1,
+                  { borderColor: palette.border, color: palette.text },
+                ]}
+              />
+            </View>
+
+            <View style={styles.inlineRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setQuickAddOpen(false);
+                  setEditingTx(null);
+                }}
+                style={[styles.tabPill, { backgroundColor: palette.surfaceMuted }]}
+              >
+                <Text style={{ color: palette.text }}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                testID="mobile-save-tx-btn"
+                accessibilityRole="button"
+                onPress={handleQuickSave}
+                style={[styles.primaryBtn, styles.flex1, { backgroundColor: palette.primary }]}
+              >
+                <Text
+                  style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}
+                >
+                  {editingTx ? 'Update Transaction' : 'Save Transaction'}
+                </Text>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+/** Root Expo React Native application component. */
+export function MobileApp() {
+  const [bridge, setBridge] = useState<TallyoClientBridge | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const executor = await createExpoSqliteExecutor('tallyo.db');
+      const connection = createSqliteConnection(executor);
+      const b = await createMobileBridge({
+        connection,
+        apiBaseUrl: process.env.EXPO_PUBLIC_API_URL,
+        keyStorage: mobileSecureKeychain,
+      });
+      if (active) setBridge(b);
+    })().catch((err) => {
+      console.error('Mobile init failed:', sanitizeErrorForReporting(err));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!bridge) {
+    return (
+      <SafeAreaView style={styles.loading}>
+        <Text>Initializing Tallyo...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TallyoBridgeProvider bridge={bridge}>
+        <MobileShell />
+      </TallyoBridgeProvider>
+    </QueryClientProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  flex1: { flex: 1 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+  },
+  title: { fontSize: 20, fontWeight: '700' },
+  tabBar: { maxHeight: 52, paddingHorizontal: 12, paddingVertical: 8 },
+  tabPill: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, marginRight: 8 },
+  body: { flex: 1, padding: 16 },
+  card: { padding: 16, borderRadius: 12, borderWidth: 1, marginBottom: 12 },
+  rowCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowRight: { alignItems: 'flex-end', gap: 4 },
+  actionLinks: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  input: { borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 10 },
+  multilineInput: { minHeight: 84, textAlignVertical: 'top' },
+  inlineRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 10 },
+  chipRow: { flexDirection: 'row', marginVertical: 6 },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginRight: 6,
+    alignSelf: 'flex-start',
+  },
+  monthBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  sectionGap: { marginTop: 4 },
+  progressTrack: { height: 8, borderRadius: 4, overflow: 'hidden', marginTop: 8 },
+  progressFill: { height: 8, borderRadius: 4 },
+  primaryBtn: { borderRadius: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  sheet: { padding: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 6 },
+});

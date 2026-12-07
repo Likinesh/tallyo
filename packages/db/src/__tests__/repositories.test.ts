@@ -1,0 +1,257 @@
+import { describe, expect, it } from 'vitest';
+import { ValidationError, createFixedClock } from '@tallyo/core';
+import { SEED_CATEGORIES, applyRemoteChanges, createRepositories } from '../index.js';
+import { openNodeSqliteConnection } from '../node.js';
+
+function makeContext(conn: Awaited<ReturnType<typeof openNodeSqliteConnection>>) {
+  let time = 1765000000000;
+  let seq = 0;
+  const clock = {
+    now: () => ++time,
+    today: () => createFixedClock(time, 330).today(),
+  };
+  return createRepositories({
+    db: conn.db,
+    clock,
+    deviceId: '0192f0c4-0000-7000-8000-000000000001',
+    generateId: () => `0192f0c4-0000-7000-8000-${String(++seq).padStart(12, '0')}`,
+  });
+}
+
+describe('SQLite repositories and change_log invariants', () => {
+  it('writes exactly one change_log row per mutation and preserves soft-deleted rows', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const foodCatId = SEED_CATEGORIES[0]?.id ?? '';
+      const otherCatId = SEED_CATEGORIES[1]?.id ?? '';
+
+      const acc = await repos.accounts.create({
+        name: 'HDFC',
+        type: 'bank',
+        openingBalanceMinor: 100000,
+      });
+      expect(await repos.changeLog.countUnpushed()).toBe(1);
+
+      const tx = await repos.transactions.create({
+        accountId: acc.id,
+        categoryId: foodCatId,
+        amountMinor: -45000,
+        occurredOn: '2026-12-06',
+        merchant: 'Swiggy',
+      });
+      expect(await repos.changeLog.countUnpushed()).toBe(2);
+
+      const updated = await repos.transactions.update(tx.id, { amountMinor: -50000 });
+      expect(updated.version).toBe(2);
+      expect(await repos.changeLog.countUnpushed()).toBe(3);
+
+      const accounts = await repos.accounts.listWithBalances();
+      expect(accounts[0]?.balanceMinor).toBe(50000);
+
+      // Soft delete keeps physical row with deleted_at set and writes 1 delete entry
+      await repos.transactions.softDelete(tx.id);
+      expect(await repos.transactions.getById(tx.id)).toBeNull();
+      const rawRow = conn.raw
+        .prepare('SELECT deleted_at FROM transactions WHERE id = ?')
+        .get(tx.id) as { deleted_at: number | null };
+      expect(rawRow.deleted_at).not.toBeNull();
+
+      const allChanges = await repos.changeLog.listAll();
+      expect(allChanges).toHaveLength(4);
+      expect(allChanges[3]?.op).toBe('delete');
+
+      // Reassign category on delete
+      const tx2 = await repos.transactions.create({
+        accountId: acc.id,
+        categoryId: foodCatId,
+        amountMinor: -20000,
+        occurredOn: '2026-12-06',
+        merchant: 'Zomato',
+      });
+      await expect(repos.categories.softDelete(foodCatId)).rejects.toThrow(ValidationError);
+      await repos.categories.softDelete(foodCatId, { reassignToCategoryId: otherCatId });
+      const reassigned = await repos.transactions.getById(tx2.id);
+      expect(reassigned?.categoryId).toBe(otherCatId);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('handles linked transfer pairs, budget rollover, and duplicate-free recurring generation', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const foodCatId = SEED_CATEGORIES[0]?.id ?? '';
+
+      const bank = await repos.accounts.create({
+        name: 'Bank',
+        type: 'bank',
+        openingBalanceMinor: 500000,
+      });
+      const wallet = await repos.accounts.create({
+        name: 'Wallet',
+        type: 'wallet',
+        openingBalanceMinor: 0,
+      });
+
+      const pair = await repos.transactions.createTransfer({
+        fromAccountId: bank.id,
+        toAccountId: wallet.id,
+        amountMinor: 100000,
+        occurredOn: '2026-12-05',
+      });
+
+      await repos.transactions.updateTransfer(pair.outgoing.transferGroupId ?? '', {
+        amountMinor: 120000,
+      });
+
+      const balances = await repos.accounts.listWithBalances();
+      const bankBal = balances.find((a) => a.id === bank.id)?.balanceMinor;
+      const walletBal = balances.find((a) => a.id === wallet.id)?.balanceMinor;
+      expect(bankBal).toBe(380000);
+      expect(walletBal).toBe(120000);
+
+      // Budget rollover
+      await repos.budgets.upsert({
+        categoryId: foodCatId,
+        month: '2026-11',
+        limitMinor: 50000,
+        rollover: true,
+      });
+      await repos.budgets.upsert({
+        categoryId: foodCatId,
+        month: '2026-12',
+        limitMinor: 50000,
+        rollover: true,
+      });
+      await repos.transactions.create({
+        accountId: bank.id,
+        categoryId: foodCatId,
+        amountMinor: -30000,
+        occurredOn: '2026-11-10',
+        merchant: 'Lunch',
+      });
+      const decProgress = await repos.budgets.listProgressByMonth('2026-12');
+      expect(decProgress[0]?.effectiveLimitMinor).toBe(70000);
+
+      // Recurring rule generates missed occurrences without duplicates
+      await repos.recurring.create({
+        template: {
+          accountId: bank.id,
+          categoryId: foodCatId,
+          amountMinor: -5000,
+          currency: 'INR',
+          merchant: 'Newspaper',
+        },
+        frequency: 'daily',
+        intervalN: 1,
+        nextDueOn: '2026-12-01',
+        endsOn: '2026-12-03',
+      });
+      const gen1 = await repos.recurring.generateDueTransactions('2026-12-06');
+      expect(gen1).toHaveLength(3);
+      const gen2 = await repos.recurring.generateDueTransactions('2026-12-06');
+      expect(gen2).toHaveLength(0);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('applies remote changes without creating change_log entries', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const beforeCount = (await repos.changeLog.listAll()).length;
+
+      const result = await applyRemoteChanges(conn.db, [
+        {
+          table: 'accounts',
+          rowId: '0192f0c4-0000-7000-8000-000000009999',
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765000010000,
+          deviceId: '0192f0c4-0000-7000-8000-000000000002',
+          data: {
+            name: 'Remote Cash',
+            type: 'cash',
+            currency: 'INR',
+            openingBalanceMinor: 25000,
+            archived: false,
+          },
+        },
+      ]);
+
+      expect(result.applied).toBe(1);
+      expect((await repos.changeLog.listAll()).length).toBe(beforeCount);
+      const acc = await repos.accounts.getById('0192f0c4-0000-7000-8000-000000009999');
+      expect(acc?.name).toBe('Remote Cash');
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('lists all >200 non-deleted transactions and resolves natural-key + same-ms remote conflicts', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const acc = await repos.accounts.create({ name: 'Main', type: 'bank' });
+      const foodCatId = SEED_CATEGORIES[0]?.id ?? '';
+
+      for (let i = 0; i < 215; i++) {
+        await repos.transactions.create({
+          accountId: acc.id,
+          categoryId: foodCatId,
+          amountMinor: -100 * (i + 1),
+          occurredOn: '2026-12-06',
+          merchant: `Merchant ${i}`,
+        });
+      }
+      const allTxs = await repos.transactions.listAllNonDeleted();
+      expect(allTxs).toHaveLength(215);
+
+      // Local budget and tag exist with local IDs; remote device sends newer versions with different IDs
+      await repos.budgets.upsert({
+        categoryId: foodCatId,
+        month: '2026-12',
+        limitMinor: 50000,
+        rollover: false,
+      });
+      await repos.tags.create({ name: 'travel' });
+
+      const remoteRes = await applyRemoteChanges(conn.db, [
+        {
+          table: 'budgets',
+          rowId: '0192f0c4-0000-7000-8000-00000000aaaa',
+          op: 'upsert',
+          version: 2,
+          updatedAt: 1765999999000,
+          deviceId: '0192f0c4-0000-7000-8000-000000000002',
+          data: {
+            categoryId: foodCatId,
+            month: '2026-12',
+            limitMinor: 90000,
+            rollover: true,
+          },
+        },
+        {
+          table: 'tags',
+          rowId: '0192f0c4-0000-7000-8000-00000000bbbb',
+          op: 'upsert',
+          version: 2,
+          updatedAt: 1765999999000,
+          deviceId: '0192f0c4-0000-7000-8000-000000000002',
+          data: { name: 'travel' },
+        },
+      ]);
+      expect(remoteRes.applied).toBe(2);
+
+      const budgets = await repos.budgets.listProgressByMonth('2026-12');
+      expect(budgets).toHaveLength(1);
+      expect(budgets[0]?.limitMinor).toBe(90000);
+      expect(await repos.tags.list()).toHaveLength(1);
+    } finally {
+      await conn.close();
+    }
+  });
+});

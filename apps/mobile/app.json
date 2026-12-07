@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Tallyo",
+    "slug": "tallyo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "tallyo",
+    "platforms": ["android", "ios"],
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "android": {
+      "package": "app.tallyo.mobile"
+    },
+    "ios": {
+      "bundleIdentifier": "app.tallyo.mobile"
+    },
+    "plugins": [
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      "expo-secure-store",
+      "expo-updates"
+    ]
+  }
+}
