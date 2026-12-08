@@ -1,16 +1,38 @@
 {
   "name": "@tallyo/desktop",
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Tallyo offline-first personal finance desktop app",
+  "author": "Likinesh",
   "private": true,
   "type": "module",
   "main": "dist-electron/main/index.mjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build && esbuild src/main/index.ts --bundle --platform=node --format=esm --outfile=dist-electron/main/index.mjs --external:electron --external:electron-updater --external:tesseract.js --external:node:* && esbuild src/preload/index.ts --bundle --platform=node --format=cjs --outfile=dist-electron/preload/index.cjs --external:electron",
+    "package:win": "pnpm build && electron-builder --win --config.npmRebuild=false",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "test:e2e": "playwright test"
+  },
+  "build": {
+    "appId": "app.tallyo.desktop",
+    "productName": "Tallyo",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "signAndEditExecutable": false
+    }
   },
   "dependencies": {
     "@tallyo/ai": "workspace:*",
@@ -35,6 +57,7 @@
     "@types/react-dom": "^19.2.14",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.1"

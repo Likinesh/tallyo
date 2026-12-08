@@ -2806,7 +2806,7 @@ export function MobileApp() {
       const connection = createSqliteConnection(executor);
       const b = await createMobileBridge({
         connection,
-        apiBaseUrl: process.env.EXPO_PUBLIC_API_URL,
+        apiBaseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://tallyo-livid.vercel.app',
         keyStorage: mobileSecureKeychain,
       });
       if (active) setBridge(b);

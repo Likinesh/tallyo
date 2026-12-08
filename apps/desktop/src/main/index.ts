@@ -209,7 +209,7 @@ app
     activeService = await createDesktopBackendService({
       vaultPath,
       keychain,
-      serverBaseUrl: process.env.TALLYO_API_URL,
+      serverBaseUrl: process.env.TALLYO_API_URL ?? 'https://tallyo-livid.vercel.app',
     });
     registerIpcHandlers(activeService);
     await createMainWindow();
