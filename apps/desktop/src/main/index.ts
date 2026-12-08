@@ -102,6 +102,9 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   ipcMain.handle(IPC_CHANNELS.REPORTS_DASHBOARD, (_e, month: string) =>
     service.reports.getDashboard(month),
   );
+  ipcMain.handle(IPC_CHANNELS.REPORTS_CANVAS, (_e, scopeMonth?: string) =>
+    service.reports.getCanvas(scopeMonth),
+  );
 
   ipcMain.handle(IPC_CHANNELS.AI_SUGGEST_CATEGORY, (_e, merchant: string, amountMinor: number) =>
     service.ai.suggestCategory(merchant, amountMinor),

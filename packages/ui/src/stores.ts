@@ -4,6 +4,7 @@ import type { SyncStatusSnapshot } from '@tallyo/sync';
 
 /** Navigation tabs shared across Desktop and Mobile clients. */
 export type TallyoTab =
+  | 'canvas'
   | 'dashboard'
   | 'transactions'
   | 'accounts'

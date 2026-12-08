@@ -62,6 +62,7 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
     },
     reports: {
       getDashboard: (month) => call('reports.getDashboard', month),
+      getCanvas: (scopeMonth) => call('reports.getCanvas', scopeMonth),
     },
     ai: {
       suggestCategory: (merchant, amountMinor) => call('ai.suggestCategory', merchant, amountMinor),

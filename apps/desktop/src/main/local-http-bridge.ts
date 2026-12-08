@@ -102,6 +102,8 @@ export async function startLocalBridgeServer(options: {
         return service.goals.contribute(args[0] as string, args[1] as number);
       case 'reports.getDashboard':
         return service.reports.getDashboard(args[0] as string);
+      case 'reports.getCanvas':
+        return service.reports.getCanvas(args[0] as string | undefined);
       case 'ai.suggestCategory':
         return service.ai.suggestCategory(args[0] as string, args[1] as number);
       case 'ai.parseNaturalLanguage':

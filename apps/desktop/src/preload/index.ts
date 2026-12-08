@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
   },
   reports: {
     getDashboard: (month: string) => ipcRenderer.invoke(IPC_CHANNELS.REPORTS_DASHBOARD, month),
+    getCanvas: (scopeMonth?: string) => ipcRenderer.invoke(IPC_CHANNELS.REPORTS_CANVAS, scopeMonth),
   },
   ai: {
     suggestCategory: (merchant: string, amountMinor: number) =>

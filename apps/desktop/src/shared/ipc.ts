@@ -27,6 +27,7 @@ export const IPC_CHANNELS = {
   GOALS_CREATE: 'tallyo:goals:create',
   GOALS_CONTRIBUTE: 'tallyo:goals:contribute',
   REPORTS_DASHBOARD: 'tallyo:reports:dashboard',
+  REPORTS_CANVAS: 'tallyo:reports:canvas',
   AI_SUGGEST_CATEGORY: 'tallyo:ai:suggestCategory',
   AI_PARSE_NL: 'tallyo:ai:parseNl',
   AI_MONTHLY_SUMMARY: 'tallyo:ai:monthlySummary',

@@ -29,9 +29,11 @@ import {
   type TallyoTab,
 } from '@tallyo/ui';
 import { useQueryClient } from '@tanstack/react-query';
+import { CanvasView } from './CanvasView.js';
 
 const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'canvas', label: 'Expense Canvas' },
   { id: 'transactions', label: 'Transactions' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'budgets', label: 'Budgets & Recurring' },
@@ -548,6 +550,32 @@ export function DesktopApp() {
                 </div>
               ) : null}
             </section>
+          )}
+
+          {activeTab === 'canvas' && (
+            <CanvasView
+              activeMonth={selectedMonth}
+              onAddExpense={openAddModal}
+              onEditTransaction={openEditModal}
+              onDeleteTransaction={(id) => deleteTx.mutate(id)}
+              onSaveBudgetTarget={async (categoryId, month, limitMinor) => {
+                try {
+                  await bridge.budgets.upsert({
+                    categoryId,
+                    month,
+                    limitMinor,
+                    rollover: false,
+                  });
+                  await Promise.all([
+                    qc.invalidateQueries({ queryKey: ['budgets'] }),
+                    qc.invalidateQueries({ queryKey: ['canvas'] }),
+                  ]);
+                  setStatusBanner('Budget target saved.');
+                } catch (err) {
+                  reportError(err);
+                }
+              }}
+            />
           )}
 
           {activeTab === 'transactions' && (

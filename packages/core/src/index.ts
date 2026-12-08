@@ -1,5 +1,6 @@
 export * from './anomalies.js';
 export * from './budgets.js';
+export * from './canvas.js';
 export * from './clock.js';
 export * from './csv.js';
 export * from './dates.js';

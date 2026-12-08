@@ -13,6 +13,7 @@ import type {
   BudgetProgress,
   Category,
   CsvColumnMapping,
+  ExpenseCanvasAnalytics,
   Goal,
   GoalProgress,
   MonthForecast,
@@ -107,6 +108,7 @@ export interface TallyoClientBridge {
       anomalies: AnomalyReport;
       netWorthTimeline: NetWorthPoint[];
     }>;
+    getCanvas(scopeMonth?: string): Promise<ExpenseCanvasAnalytics>;
   };
   ai: {
     suggestCategory(merchant: string, amountMinor: number): Promise<CategorizationResult>;
@@ -221,6 +223,7 @@ export function useCreateTransaction(): UseMutationResult<
       void qc.invalidateQueries({ queryKey: ['accounts'] });
       void qc.invalidateQueries({ queryKey: ['budgets'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['canvas'] });
     },
   });
 }
@@ -240,6 +243,7 @@ export function useUpdateTransaction(): UseMutationResult<
       void qc.invalidateQueries({ queryKey: ['accounts'] });
       void qc.invalidateQueries({ queryKey: ['budgets'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['canvas'] });
     },
   });
 }
@@ -255,6 +259,7 @@ export function useDeleteTransaction(): UseMutationResult<Transaction[], Error, 
       void qc.invalidateQueries({ queryKey: ['accounts'] });
       void qc.invalidateQueries({ queryKey: ['budgets'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['canvas'] });
     },
   });
 }
@@ -283,6 +288,15 @@ export function useDashboardReport(month: string) {
   return useQuery({
     queryKey: ['dashboard', month],
     queryFn: () => bridge.reports.getDashboard(month),
+  });
+}
+
+/** Query Monthly Expense Tracker Canvas analytics scoped to ALL or a YYYY-MM month. */
+export function useExpenseCanvas(scopeMonth = 'ALL'): UseQueryResult<ExpenseCanvasAnalytics> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['canvas', scopeMonth],
+    queryFn: () => bridge.reports.getCanvas(scopeMonth),
   });
 }
 

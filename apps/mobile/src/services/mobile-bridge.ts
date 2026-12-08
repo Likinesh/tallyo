@@ -1,5 +1,6 @@
 import {
   CSV_PRESETS,
+  buildExpenseCanvasAnalytics,
   calculateGoalProgress,
   calculateMonthForecast,
   calculateNetWorthTimeline,
@@ -285,6 +286,19 @@ export async function createMobileBridge(options: {
           anomalies: detectAnomaliesAndSubscriptions(allTxs),
           netWorthTimeline: calculateNetWorthTimeline(accounts, allTxs, month, 6),
         };
+      },
+      getCanvas: async (scopeMonth) => {
+        const [transactions, categories, budgets] = await Promise.all([
+          repos.transactions.listAllNonDeleted(),
+          repos.categories.list(),
+          repos.budgets.listAll(),
+        ]);
+        return buildExpenseCanvasAnalytics({
+          transactions,
+          categories,
+          budgets,
+          scopeMonth,
+        });
       },
     },
     ai: {

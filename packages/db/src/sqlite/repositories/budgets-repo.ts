@@ -131,6 +131,11 @@ export function createBudgetsRepo(ctx: RepoContext) {
       );
     },
 
+    /** List all non-deleted budgets across months. */
+    async listAll(): Promise<Budget[]> {
+      return ctx.db.select().from(budgetsTable).where(isNull(budgetsTable.deletedAt));
+    },
+
     /** Soft-delete a budget and append a delete entry to change_log. */
     async softDelete(id: string): Promise<Budget> {
       const now = ctx.clock.now();

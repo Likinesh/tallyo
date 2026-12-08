@@ -3,6 +3,8 @@ import {
   calculateAccountBalance,
   calculateNetWorth,
   type Account,
+  type Budget,
+  type Category,
   type Transaction,
 } from '@tallyo/core';
 import { createPgServerRepo } from '@tallyo/db';
@@ -52,7 +54,32 @@ export async function GET(request: Request): Promise<NextResponse> {
       version: t.version,
     }));
 
-    const catMap = new Map(snap.categories.map((c) => [c.id, c.name]));
+    const categories: Category[] = snap.categories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      parentId: c.parentId,
+      kind: c.kind as Category['kind'],
+      icon: c.icon,
+      color: c.color,
+      updatedAt: c.updatedAt.getTime(),
+      deletedAt: c.deletedAt ? c.deletedAt.getTime() : null,
+      deviceId: c.deviceId,
+      version: c.version,
+    }));
+
+    const budgets: Budget[] = snap.budgets.map((b) => ({
+      id: b.id,
+      categoryId: b.categoryId,
+      month: b.month,
+      limitMinor: b.limitMinor,
+      rollover: b.rollover,
+      updatedAt: b.updatedAt.getTime(),
+      deletedAt: b.deletedAt ? b.deletedAt.getTime() : null,
+      deviceId: b.deviceId,
+      version: b.version,
+    }));
+
+    const catMap = new Map(categories.map((c) => [c.id, c.name]));
     let monthIncomeMinor = 0;
     let monthExpenseMinor = 0;
     const categorySpend = new Map<string, number>();
@@ -90,6 +117,11 @@ export async function GET(request: Request): Promise<NextResponse> {
         .map(([categoryName, spentMinor]) => ({ categoryName, spentMinor }))
         .sort((a, b) => b.spentMinor - a.spentMinor)
         .slice(0, 6),
+      canvas: {
+        transactions: txs,
+        categories,
+        budgets,
+      },
     });
   } catch (err) {
     return errorResponse(err);

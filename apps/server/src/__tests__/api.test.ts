@@ -211,8 +211,14 @@ describe('Tallyo server API routes with Better Auth + PGlite', () => {
       }),
     );
     expect(dashRes.status).toBe(200);
-    const dashJson = (await dashRes.json()) as { netWorthMinor: number };
+    const dashJson = (await dashRes.json()) as {
+      netWorthMinor: number;
+      canvas?: { transactions: unknown[]; categories: unknown[]; budgets: unknown[] };
+    };
     expect(dashJson.netWorthMinor).toBe(500000);
+    expect(Array.isArray(dashJson.canvas?.transactions)).toBe(true);
+    expect(Array.isArray(dashJson.canvas?.categories)).toBe(true);
+    expect(Array.isArray(dashJson.canvas?.budgets)).toBe(true);
 
     // Reject unredacted PII on /api/ai/categorize
     const unredactedRes = await categorizePost(

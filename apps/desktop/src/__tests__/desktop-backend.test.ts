@@ -47,6 +47,12 @@ describe('DesktopBackendService', () => {
       const dash = await service.reports.getDashboard('2026-12');
       expect(dash.totals.expenseMinor).toBe(45000);
 
+      const canvas = await service.reports.getCanvas('ALL');
+      expect(canvas.availableMonths).toEqual(['2026-12']);
+      expect(canvas.kpis.totalSpentMinor).toBe(45000);
+      expect(canvas.ledgerRows).toHaveLength(1);
+      expect(canvas.ledgerRows[0]?.categoryName).toBe('Food and Dining');
+
       const backupB64 = await service.exportEncryptedBackupBase64('my-strong-passphrase');
       expect(backupB64.length).toBeGreaterThan(50);
 

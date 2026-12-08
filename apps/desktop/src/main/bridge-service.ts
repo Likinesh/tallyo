@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   CSV_PRESETS,
+  buildExpenseCanvasAnalytics,
   calculateGoalProgress,
   calculateMonthForecast,
   calculateNetWorthTimeline,
@@ -285,6 +286,19 @@ export async function createDesktopBackendService(options: {
           anomalies,
           netWorthTimeline,
         };
+      },
+      getCanvas: async (scopeMonth) => {
+        const [transactions, categories, budgets] = await Promise.all([
+          repos.transactions.listAllNonDeleted(),
+          repos.categories.list(),
+          repos.budgets.listAll(),
+        ]);
+        return buildExpenseCanvasAnalytics({
+          transactions,
+          categories,
+          budgets,
+          scopeMonth,
+        });
       },
     },
     ai: {
