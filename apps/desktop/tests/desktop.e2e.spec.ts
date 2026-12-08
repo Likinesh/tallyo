@@ -69,6 +69,33 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByText('₹8,500.00')).toBeVisible();
     await expect(page.getByText('₹2,000.00')).toBeVisible();
 
+    // 4b. Edit an existing account
+    await page.getByRole('button', { name: 'Edit' }).first().click();
+    await page.getByLabel('Edit account name').fill('E2E Bank Primary');
+    await page.getByRole('button', { name: 'Save Account' }).click();
+    await expect(page.getByText('E2E Bank Primary')).toBeVisible();
+
+    // 4c. Create a sub-category under a main category via Categories tab & modal
+    await page.getByTestId('nav-categories').click();
+    await page.getByPlaceholder('New category name').fill('Dining Out');
+    await page.getByRole('button', { name: 'Add Category' }).click();
+    await expect(page.getByText('Dining Out (expense)')).toBeVisible();
+
+    await page.getByLabel('Parent Category').selectOption({ label: 'Under: Dining Out' });
+    await page.getByPlaceholder('New sub-category name').fill('Street Food');
+    await page.getByRole('button', { name: 'Add Sub-category' }).click();
+    await expect(page.getByText('↳ Street Food')).toBeVisible();
+
+    await page.getByTestId('quick-add-btn').click();
+    await page.getByRole('button', { name: '+ New Sub-category under Main Category' }).click();
+    await page
+      .getByLabel('Main category for new sub-category')
+      .selectOption({ label: 'Dining Out' });
+    await page.getByLabel('New sub-category name').fill('Midnight Snacks');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByLabel('Category', { exact: true })).toContainText('Midnight Snacks');
+    await page.getByRole('button', { name: 'Close' }).click();
+
     // 5. Encrypted backup export & restore in Settings
     await page.getByTestId('nav-settings').click();
     await page.getByLabel('Backup passphrase').fill('e2e-strong-pass');

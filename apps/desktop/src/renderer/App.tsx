@@ -9,6 +9,7 @@ import {
   type RecurringFrequency,
   type Transaction,
 } from '@tallyo/core';
+import type { AccountWithBalance } from '@tallyo/db';
 import {
   budgetLevel,
   useAccounts,
@@ -89,7 +90,9 @@ export function DesktopApp() {
     }
   };
 
-  const accountsQuery = useAccounts();
+  const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
+  const allAccountsQuery = useAccounts(showArchivedAccounts);
+  const accountsQuery = useAccounts(false);
   const categoriesQuery = useCategories();
   const dashboardQuery = useDashboardReport(selectedMonth);
   const budgetsQuery = useBudgetsProgress(selectedMonth);
@@ -128,10 +131,14 @@ export function DesktopApp() {
   const [nlPhrase, setNlPhrase] = useState('');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
-  // Account creation form state
+  // Account creation & edit form state
   const [newAccName, setNewAccName] = useState('');
   const [newAccType, setNewAccType] = useState<AccountType>('bank');
   const [newAccOpening, setNewAccOpening] = useState('0');
+  const [editingAccount, setEditingAccount] = useState<AccountWithBalance | null>(null);
+  const [editAccName, setEditAccName] = useState('');
+  const [editAccType, setEditAccType] = useState<AccountType>('bank');
+  const [editAccOpening, setEditAccOpening] = useState('0');
 
   // Budget & Recurring form state
   const [budgetCatId, setBudgetCatId] = useState('');
@@ -166,7 +173,13 @@ export function DesktopApp() {
   // Category create & delete reassignment state
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryKind, setNewCategoryKind] = useState<'expense' | 'income'>('expense');
+  const [newCategoryParentId, setNewCategoryParentId] = useState('');
   const [reassignTargetId, setReassignTargetId] = useState('');
+
+  // Inline sub-category creator inside Quick Add / Edit modal
+  const [inlineSubCatOpen, setInlineSubCatOpen] = useState(false);
+  const [inlineSubCatParentId, setInlineSubCatParentId] = useState('');
+  const [inlineSubCatName, setInlineSubCatName] = useState('');
 
   // Backup & Auth state in Settings
   const [backupPassphrase, setBackupPassphrase] = useState('');
@@ -208,11 +221,12 @@ export function DesktopApp() {
   const money = (minor: number, currency?: string) =>
     hideAmounts ? '••••••' : formatMoney(minor, currency ? { currency } : undefined);
 
+  const allAccounts = allAccountsQuery.data ?? [];
   const accounts = accountsQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
   const expenseCategories = categories.filter((c) => c.kind === 'expense');
   const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
-  const accountNameById = new Map(accounts.map((a) => [a.id, a.name]));
+  const accountNameById = new Map(allAccounts.map((a) => [a.id, a.name]));
 
   const defaultAccountId = txAccountId || accounts[0]?.id || '';
   const defaultToAccountId =
@@ -238,6 +252,9 @@ export function DesktopApp() {
     setTxToAccountId(accounts[1]?.id ?? '');
     setTxCategoryId(expenseCategories[0]?.id ?? '');
     setTxNote('');
+    setInlineSubCatOpen(false);
+    setInlineSubCatName('');
+    setInlineSubCatParentId('');
     setQuickAddOpen(true);
   }
 
@@ -250,8 +267,35 @@ export function DesktopApp() {
     setTxAccountId(tx.accountId);
     setTxCategoryId(tx.categoryId ?? '');
     setTxNote(tx.note ?? '');
+    setInlineSubCatOpen(false);
+    setInlineSubCatName('');
+    setInlineSubCatParentId('');
     setQuickAddOpen(true);
   }
+
+  const modalParentCategories = categories.filter(
+    (c) => c.kind === effectiveModalKind && !c.parentId,
+  );
+  const modalSubcategoriesByParent = new Map<string, typeof categories>();
+  for (const cat of categories) {
+    if (cat.kind === effectiveModalKind && cat.parentId) {
+      const list = modalSubcategoriesByParent.get(cat.parentId) ?? [];
+      list.push(cat);
+      modalSubcategoriesByParent.set(cat.parentId, list);
+    }
+  }
+  const orderedModalCategories = [
+    ...modalParentCategories.flatMap((parent) => [
+      parent,
+      ...(modalSubcategoriesByParent.get(parent.id) ?? []),
+    ]),
+    ...categories.filter(
+      (c) =>
+        c.kind === effectiveModalKind &&
+        c.parentId !== null &&
+        !modalParentCategories.some((p) => p.id === c.parentId),
+    ),
+  ];
 
   async function handleSaveTransaction(e: FormEvent) {
     e.preventDefault();
@@ -960,7 +1004,18 @@ export function DesktopApp() {
 
           {activeTab === 'accounts' && (
             <section className="space-y-4" aria-label="Accounts">
-              <h2 className="text-2xl font-bold">Accounts</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-2xl font-bold text-ink">Accounts</h2>
+                <label className="flex items-center gap-2 text-xs text-ink-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Show archived accounts"
+                    checked={showArchivedAccounts}
+                    onChange={(e) => setShowArchivedAccounts(e.target.checked)}
+                  />
+                  Show Archived Accounts
+                </label>
+              </div>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -1012,13 +1067,142 @@ export function DesktopApp() {
                 </button>
               </form>
 
+              {editingAccount ? (
+                <form
+                  aria-label="Edit Account"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!editAccName.trim()) return;
+                    try {
+                      await bridge.accounts.update(editingAccount.id, {
+                        name: editAccName.trim(),
+                        type: editAccType,
+                        openingBalanceMinor: parseMoney(editAccOpening || '0'),
+                      });
+                      await Promise.all([
+                        qc.invalidateQueries({ queryKey: ['accounts'] }),
+                        qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                        qc.invalidateQueries({ queryKey: ['canvas'] }),
+                      ]);
+                      setEditingAccount(null);
+                      setStatusBanner('Account updated.');
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                  className="card space-y-3 border-accent"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-semibold text-ink">Edit Account: {editingAccount.name}</h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditingAccount(null)}
+                      className="text-xs text-ink-muted hover:text-ink"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      required
+                      aria-label="Edit account name"
+                      placeholder="Updated account name"
+                      value={editAccName}
+                      onChange={(e) => setEditAccName(e.target.value)}
+                      className="input w-auto"
+                    />
+                    <select
+                      aria-label="Edit account type"
+                      value={editAccType}
+                      onChange={(e) => setEditAccType(e.target.value as AccountType)}
+                      className="input w-auto"
+                    >
+                      <option value="bank">Bank</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                      <option value="wallet">Wallet</option>
+                      <option value="loan">Loan</option>
+                      <option value="investment">Investment</option>
+                    </select>
+                    <input
+                      type="text"
+                      aria-label="Edit opening balance"
+                      placeholder="Updated opening balance (INR)"
+                      value={editAccOpening}
+                      onChange={(e) => setEditAccOpening(e.target.value)}
+                      className="input w-auto"
+                    />
+                    <button type="submit" className="btn btn-primary text-sm">
+                      Save Account
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+
               <div className="grid gap-3 md:grid-cols-3">
-                {accounts.map((acc) => (
-                  <div key={acc.id} className="card">
-                    <div className="kpi-label">{acc.type}</div>
-                    <div className="mt-1 text-lg font-bold text-ink">{acc.name}</div>
-                    <div className="kpi-value mt-2 text-2xl text-accent-text">
+                {allAccounts.map((acc) => (
+                  <div key={acc.id} className="card space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="kpi-label">{acc.type}</span>
+                      {acc.archived ? <span className="pill">Archived</span> : null}
+                    </div>
+                    <div className="text-lg font-bold text-ink">{acc.name}</div>
+                    <div className="kpi-value text-2xl text-accent-text">
                       {money(acc.balanceMinor, acc.currency)}
+                    </div>
+                    <div className="flex flex-wrap gap-3 border-t border-line-subtle pt-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingAccount(acc);
+                          setEditAccName(acc.name);
+                          setEditAccType(acc.type);
+                          setEditAccOpening(String(acc.openingBalanceMinor / 100));
+                        }}
+                        className="font-medium text-accent-text hover:underline"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await bridge.accounts.update(acc.id, { archived: !acc.archived });
+                            await Promise.all([
+                              qc.invalidateQueries({ queryKey: ['accounts'] }),
+                              qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                            ]);
+                            setStatusBanner(
+                              acc.archived ? 'Account restored.' : 'Account archived.',
+                            );
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        className="font-medium text-ink-2 hover:underline"
+                      >
+                        {acc.archived ? 'Unarchive' : 'Archive'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await bridge.accounts.softDelete(acc.id);
+                            if (editingAccount?.id === acc.id) setEditingAccount(null);
+                            await Promise.all([
+                              qc.invalidateQueries({ queryKey: ['accounts'] }),
+                              qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                            ]);
+                            setStatusBanner('Account deleted.');
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        className="font-medium text-danger hover:underline"
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -1231,7 +1415,7 @@ export function DesktopApp() {
 
           {activeTab === 'categories' && (
             <section className="space-y-4" aria-label="Categories">
-              <h2 className="text-2xl font-bold">Categories</h2>
+              <h2 className="text-2xl font-bold text-ink">Categories & Sub-categories</h2>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -1239,20 +1423,27 @@ export function DesktopApp() {
                     await bridge.categories.create({
                       name: newCategoryName,
                       kind: newCategoryKind,
+                      parentId: newCategoryParentId || null,
                     });
-                    await qc.invalidateQueries({ queryKey: ['categories'] });
+                    await Promise.all([
+                      qc.invalidateQueries({ queryKey: ['categories'] }),
+                      qc.invalidateQueries({ queryKey: ['canvas'] }),
+                    ]);
                     setNewCategoryName('');
-                    setStatusBanner('Category created.');
+                    setNewCategoryParentId('');
+                    setStatusBanner(
+                      newCategoryParentId ? 'Sub-category created.' : 'Category created.',
+                    );
                   } catch (err) {
                     reportError(err);
                   }
                 }}
-                className="flex flex-wrap gap-2 card"
+                className="flex flex-wrap items-center gap-2 card"
               >
                 <input
                   type="text"
                   required
-                  placeholder="New category name"
+                  placeholder={newCategoryParentId ? 'New sub-category name' : 'New category name'}
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
                   className="input w-auto"
@@ -1260,14 +1451,32 @@ export function DesktopApp() {
                 <select
                   aria-label="Category kind"
                   value={newCategoryKind}
-                  onChange={(e) => setNewCategoryKind(e.target.value as 'expense' | 'income')}
+                  onChange={(e) => {
+                    setNewCategoryKind(e.target.value as 'expense' | 'income');
+                    setNewCategoryParentId('');
+                  }}
                   className="input w-auto"
                 >
                   <option value="expense">Expense</option>
                   <option value="income">Income</option>
                 </select>
+                <select
+                  aria-label="Parent Category"
+                  value={newCategoryParentId}
+                  onChange={(e) => setNewCategoryParentId(e.target.value)}
+                  className="input w-auto"
+                >
+                  <option value="">Main Category (Top-level)</option>
+                  {categories
+                    .filter((c) => c.kind === newCategoryKind && !c.parentId)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Under: {c.name}
+                      </option>
+                    ))}
+                </select>
                 <button type="submit" className="btn btn-primary text-sm">
-                  Add Category
+                  {newCategoryParentId ? 'Add Sub-category' : 'Add Category'}
                 </button>
               </form>
 
@@ -1282,37 +1491,90 @@ export function DesktopApp() {
                     <option value="">None</option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
+                        {c.parentId ? `${categoryNameById.get(c.parentId) ?? ''} → ` : ''}
                         {c.name}
                       </option>
                     ))}
                   </select>
                 </label>
               </div>
-              <div className="grid gap-2 md:grid-cols-3">
-                {categories.map((cat) => (
-                  <div
-                    key={cat.id}
-                    className="flex items-center justify-between rounded-lg border border-line-subtle bg-surface px-3 py-2 text-sm text-ink"
-                  >
-                    <span>
-                      {cat.name} <span className="text-xs text-ink-muted">({cat.kind})</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await bridge.categories.softDelete(cat.id, reassignTargetId || undefined);
-                          await qc.invalidateQueries({ queryKey: ['categories'] });
-                        } catch (err) {
-                          reportError(err);
-                        }
-                      }}
-                      className="text-xs text-danger hover:underline"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                ))}
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {categories
+                  .filter((c) => !c.parentId)
+                  .map((mainCat) => {
+                    const subs = categories.filter((s) => s.parentId === mainCat.id);
+                    return (
+                      <div key={mainCat.id} className="card space-y-2 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-ink">
+                            {mainCat.name}{' '}
+                            <span className="text-xs font-normal text-ink-muted">
+                              ({mainCat.kind})
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-2 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewCategoryKind(mainCat.kind);
+                                setNewCategoryParentId(mainCat.id);
+                              }}
+                              className="font-medium text-accent-text hover:underline"
+                            >
+                              + Sub-category
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await bridge.categories.softDelete(
+                                    mainCat.id,
+                                    reassignTargetId || undefined,
+                                  );
+                                  await qc.invalidateQueries({ queryKey: ['categories'] });
+                                } catch (err) {
+                                  reportError(err);
+                                }
+                              }}
+                              className="text-danger hover:underline"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+
+                        {subs.length > 0 ? (
+                          <ul className="space-y-1 border-t border-line-subtle pt-2">
+                            {subs.map((sub) => (
+                              <li
+                                key={sub.id}
+                                className="flex items-center justify-between rounded bg-raised px-2.5 py-1.5 text-xs text-ink-2"
+                              >
+                                <span>↳ {sub.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await bridge.categories.softDelete(
+                                        sub.id,
+                                        reassignTargetId || undefined,
+                                      );
+                                      await qc.invalidateQueries({ queryKey: ['categories'] });
+                                    } catch (err) {
+                                      reportError(err);
+                                    }
+                                  }}
+                                  className="text-danger hover:underline"
+                                >
+                                  Delete
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </div>
+                    );
+                  })}
               </div>
             </section>
           )}
@@ -1775,16 +2037,89 @@ export function DesktopApp() {
                   onChange={(e) => setTxCategoryId(e.target.value)}
                   className="input"
                 >
-                  {categories
-                    .filter((c) => c.kind === effectiveModalKind)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                  {orderedModalCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.parentId ? `↳ ${c.name}` : c.name}
+                    </option>
+                  ))}
                 </select>
               )}
             </div>
+
+            {txType !== 'transfer' ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInlineSubCatOpen((prev) => !prev);
+                    if (!inlineSubCatParentId) {
+                      const currentParent =
+                        categories.find((c) => c.id === defaultCategoryId && !c.parentId)?.id ??
+                        modalParentCategories[0]?.id ??
+                        '';
+                      setInlineSubCatParentId(currentParent);
+                    }
+                  }}
+                  className="text-xs font-semibold text-accent-text hover:underline"
+                >
+                  {inlineSubCatOpen
+                    ? 'Cancel Sub-category'
+                    : '+ New Sub-category under Main Category'}
+                </button>
+
+                {inlineSubCatOpen ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-subtle bg-raised p-2.5">
+                    <select
+                      aria-label="Main category for new sub-category"
+                      value={inlineSubCatParentId || modalParentCategories[0]?.id || ''}
+                      onChange={(e) => setInlineSubCatParentId(e.target.value)}
+                      className="input w-auto text-xs"
+                    >
+                      {modalParentCategories.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      aria-label="New sub-category name"
+                      placeholder="Sub-category name"
+                      value={inlineSubCatName}
+                      onChange={(e) => setInlineSubCatName(e.target.value)}
+                      className="input flex-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const parentId = inlineSubCatParentId || modalParentCategories[0]?.id;
+                        if (!parentId || !inlineSubCatName.trim()) return;
+                        try {
+                          const created = await bridge.categories.create({
+                            name: inlineSubCatName.trim(),
+                            kind: effectiveModalKind,
+                            parentId,
+                          });
+                          await Promise.all([
+                            qc.invalidateQueries({ queryKey: ['categories'] }),
+                            qc.invalidateQueries({ queryKey: ['canvas'] }),
+                          ]);
+                          setTxCategoryId(created.id);
+                          setInlineSubCatName('');
+                          setInlineSubCatOpen(false);
+                          setStatusBanner(`Created sub-category "${created.name}".`);
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                      className="btn btn-secondary text-xs text-accent-text"
+                    >
+                      Add
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-2 gap-2">
               <input

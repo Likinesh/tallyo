@@ -259,6 +259,9 @@ function MobileShell() {
   const [txToAccountId, setTxToAccountId] = useState('');
   const [txCategoryId, setTxCategoryId] = useState('');
   const [txNote, setTxNote] = useState('');
+  const [inlineSubCatOpen, setInlineSubCatOpen] = useState(false);
+  const [inlineSubCatParentId, setInlineSubCatParentId] = useState('');
+  const [inlineSubCatName, setInlineSubCatName] = useState('');
 
   // Accounts form + edit state
   const [newAccountName, setNewAccountName] = useState('');
@@ -330,7 +333,29 @@ function MobileShell() {
   const defaultToAccountId =
     txToAccountId || accounts.find((a) => a.id !== defaultAccountId)?.id || '';
   const effectiveModalKind = txType === 'income' ? 'income' : 'expense';
-  const modalCategories = categories.filter((c) => c.kind === effectiveModalKind);
+  const modalParentCategories = categories.filter(
+    (c) => c.kind === effectiveModalKind && !c.parentId,
+  );
+  const modalSubcategoriesByParent = new Map<string, typeof categories>();
+  for (const cat of categories) {
+    if (cat.kind === effectiveModalKind && cat.parentId) {
+      const list = modalSubcategoriesByParent.get(cat.parentId) ?? [];
+      list.push(cat);
+      modalSubcategoriesByParent.set(cat.parentId, list);
+    }
+  }
+  const modalCategories = [
+    ...modalParentCategories.flatMap((parent) => [
+      parent,
+      ...(modalSubcategoriesByParent.get(parent.id) ?? []),
+    ]),
+    ...categories.filter(
+      (c) =>
+        c.kind === effectiveModalKind &&
+        c.parentId !== null &&
+        !modalParentCategories.some((p) => p.id === c.parentId),
+    ),
+  ];
   const defaultCategoryId = txCategoryId || modalCategories[0]?.id || categories[0]?.id || '';
 
   const effectiveBudgetCatId = budgetCatId || expenseCategories[0]?.id || '';
@@ -356,6 +381,9 @@ function MobileShell() {
     setTxToAccountId(accounts[1]?.id ?? '');
     setTxCategoryId('');
     setTxNote('');
+    setInlineSubCatOpen(false);
+    setInlineSubCatName('');
+    setInlineSubCatParentId('');
     setQuickAddOpen(true);
   }
 
@@ -372,6 +400,9 @@ function MobileShell() {
     setTxToAccountId('');
     setTxCategoryId(tx.categoryId ?? '');
     setTxNote(tx.note ?? '');
+    setInlineSubCatOpen(false);
+    setInlineSubCatName('');
+    setInlineSubCatParentId('');
     setQuickAddOpen(true);
   }
 
@@ -2001,31 +2032,46 @@ function MobileShell() {
               >
                 <View style={styles.flex1}>
                   <Text style={{ color: palette.text, fontWeight: '600' }}>
-                    {cat.name}{' '}
+                    {cat.parentId ? `↳ ${cat.name}` : cat.name}{' '}
                     <Text style={{ color: palette.textMuted, fontSize: 12 }}>({cat.kind})</Text>
                   </Text>
                   {cat.parentId ? (
                     <Text style={{ color: palette.textMuted, fontSize: 11 }}>
-                      Parent: {categoryNameById.get(cat.parentId) ?? cat.parentId}
+                      Main: {categoryNameById.get(cat.parentId) ?? cat.parentId}
                     </Text>
                   ) : null}
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={async () => {
-                    try {
-                      await bridge.categories.softDelete(cat.id, reassignTargetId || undefined);
-                      await qc.invalidateQueries({ queryKey: ['categories'] });
-                      await qc.invalidateQueries({ queryKey: ['transactions'] });
-                      await qc.invalidateQueries({ queryKey: ['budgets'] });
-                      setStatusMessage('Category deleted.');
-                    } catch (err) {
-                      reportError(err);
-                    }
-                  }}
-                >
-                  <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
-                </Pressable>
+                <View style={styles.actionLinks}>
+                  {!cat.parentId ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setNewCategoryKind(cat.kind);
+                        setNewCategoryParentId(cat.id);
+                      }}
+                    >
+                      <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                        + Sub
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      try {
+                        await bridge.categories.softDelete(cat.id, reassignTargetId || undefined);
+                        await qc.invalidateQueries({ queryKey: ['categories'] });
+                        await qc.invalidateQueries({ queryKey: ['transactions'] });
+                        await qc.invalidateQueries({ queryKey: ['budgets'] });
+                        setStatusMessage('Category deleted.');
+                      } catch (err) {
+                        reportError(err);
+                      }
+                    }}
+                  >
+                    <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
+                  </Pressable>
+                </View>
               </View>
             ))}
           </ScrollView>
@@ -2793,7 +2839,22 @@ function MobileShell() {
               </>
             ) : (
               <>
-                <Text style={{ color: palette.textMuted, fontSize: 12 }}>Category</Text>
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>Category</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setInlineSubCatOpen((prev) => !prev);
+                      if (!inlineSubCatParentId) {
+                        setInlineSubCatParentId(modalParentCategories[0]?.id ?? '');
+                      }
+                    }}
+                  >
+                    <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                      {inlineSubCatOpen ? 'Cancel Sub-category' : '+ New Sub-category'}
+                    </Text>
+                  </Pressable>
+                </View>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -2802,7 +2863,11 @@ function MobileShell() {
                   {modalCategories.map((c) => (
                     <Chip
                       key={c.id}
-                      label={c.name}
+                      label={
+                        c.parentId
+                          ? `${categoryNameById.get(c.parentId) ?? ''} › ${c.name}`
+                          : c.name
+                      }
                       selected={defaultCategoryId === c.id}
                       onPress={() => setTxCategoryId(c.id)}
                       palette={palette}
@@ -2810,6 +2875,86 @@ function MobileShell() {
                     />
                   ))}
                 </ScrollView>
+
+                {inlineSubCatOpen ? (
+                  <View
+                    style={[
+                      styles.card,
+                      {
+                        padding: 10,
+                        marginBottom: 8,
+                        backgroundColor: palette.surfaceMuted,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: palette.textMuted, fontSize: 11, marginBottom: 4 }}>
+                      Select Main Category
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.chipRow}
+                    >
+                      {modalParentCategories.map((p) => (
+                        <Chip
+                          key={p.id}
+                          label={p.name}
+                          selected={
+                            (inlineSubCatParentId || modalParentCategories[0]?.id || '') === p.id
+                          }
+                          onPress={() => setInlineSubCatParentId(p.id)}
+                          palette={palette}
+                          fontScale={fontScale}
+                        />
+                      ))}
+                    </ScrollView>
+                    <View style={[styles.inlineRow, { marginBottom: 0, marginTop: 4 }]}>
+                      <TextInput
+                        placeholder="Sub-category name"
+                        placeholderTextColor={palette.textMuted}
+                        value={inlineSubCatName}
+                        onChangeText={setInlineSubCatName}
+                        style={[
+                          styles.input,
+                          styles.flex1,
+                          { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                        ]}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={async () => {
+                          const parentId = inlineSubCatParentId || modalParentCategories[0]?.id;
+                          if (!parentId || !inlineSubCatName.trim()) return;
+                          try {
+                            const created = await bridge.categories.create({
+                              name: inlineSubCatName.trim(),
+                              kind: effectiveModalKind,
+                              parentId,
+                            });
+                            await Promise.all([
+                              qc.invalidateQueries({ queryKey: ['categories'] }),
+                              qc.invalidateQueries({ queryKey: ['canvas'] }),
+                            ]);
+                            setTxCategoryId(created.id);
+                            setInlineSubCatName('');
+                            setInlineSubCatOpen(false);
+                            setStatusMessage(`Created sub-category "${created.name}".`);
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                      >
+                        <Text
+                          style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
+                        >
+                          Add
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
               </>
             )}
 
