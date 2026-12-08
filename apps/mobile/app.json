@@ -2,6 +2,7 @@
   "expo": {
     "name": "Tallyo",
     "slug": "tallyo",
+    "owner": "likith_11",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "tallyo",
@@ -9,10 +10,16 @@
     "updates": {
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/0d2df0c0-5d9d-4e95-8c3c-8f4ffd12ec37"
     },
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "0d2df0c0-5d9d-4e95-8c3c-8f4ffd12ec37"
+      }
     },
     "android": {
       "package": "app.tallyo.mobile"
