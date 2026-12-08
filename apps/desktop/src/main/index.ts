@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
-import { autoUpdater } from 'electron-updater';
 import type { KeychainProvider } from '@tallyo/db/node';
 import { sanitizeErrorForReporting } from '@tallyo/ui';
 import { IPC_CHANNELS, ImportCsvArgsSchema, ImportCsvCustomArgsSchema } from '../shared/ipc.js';
@@ -215,7 +214,8 @@ app
     await createMainWindow();
 
     if (app.isPackaged) {
-      autoUpdater.checkForUpdatesAndNotify().catch((err) => {
+      const { default: electronUpdater } = await import('electron-updater');
+      electronUpdater.autoUpdater.checkForUpdatesAndNotify().catch((err) => {
         console.error('Auto-update check failed:', sanitizeErrorForReporting(err));
       });
     }
