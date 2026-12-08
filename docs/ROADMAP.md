@@ -38,7 +38,7 @@ what changed, and anything left undone. Do not start the next task.
 
 ## Phase 2: Sync and backup
 
-- [ ] **T2.1 Server scaffold and Neon.** Docs: ARCHITECTURE, SYNC_AND_API, QUALITY (deploy). Next.js app, Drizzle Postgres schema and migrations, `/api/health`. Implemented and verified with `next build` + PGlite integration tests, and `0001_initial` applied to the Neon `dev` branch; pending live Vercel preview deployment.
+- [x] **T2.1 Server scaffold and Neon.** Docs: ARCHITECTURE, SYNC_AND_API, QUALITY (deploy). Next.js app, Drizzle Postgres schema and migrations, `/api/health`. Done: deployed to Vercel (`https://tallyo-livid.vercel.app`), `/api/health` returns `200 OK` (`db: connected`), and `0001_initial` applied to the Neon `dev` branch.
 - [x] **T2.2 Auth.** Docs: SYNC_AND_API. Better Auth sign up, sign in, sign out, device registration, token storage in the keychain. Done: tests for invalid credentials and revoked/expired sessions.
 - [x] **T2.3 Push endpoint.** Docs: SYNC_AND_API. Validation, last-write-wins, idempotency, `server_changes`. Done: tests resend the same batch twice and get the same state.
 - [x] **T2.4 Pull and snapshot endpoints.** Docs: SYNC_AND_API. Cursor paging, excluding own device. Done: paging test over 1,200 changes.
