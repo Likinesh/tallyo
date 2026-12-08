@@ -1,0 +1,364 @@
+/*
+ * Tallyo desktop theme: Mocha (dark, default) and Latte (light).
+ * Drop-in for apps/desktop/src/renderer. Import once from the renderer entry:
+ *   import './theme.css';
+ *
+ * Fonts are bundled locally (CSP allows no remote fonts). Install:
+ *   pnpm --filter @tallyo/desktop add @fontsource-variable/inter @fontsource-variable/fraunces
+ *
+ * Switch theme with: document.documentElement.dataset.theme = 'mocha' | 'latte'
+ */
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/fraunces';
+
+/* ---------- Raw tokens ---------- */
+:root,
+[data-theme='mocha'] {
+  color-scheme: dark;
+
+  /* Mocha brown surfaces */
+  --bg-base: #1a120e; /* app background, deep espresso */
+  --bg-surface: #241812; /* cards, sidebar */
+  --bg-raised: #2e2018; /* inputs, menus, table header */
+  --bg-hover: #3a2a20; /* hover and selected rows */
+  --border: #4a362a;
+  --border-subtle: #362619;
+
+  /* Text (champagne-tinted cream) */
+  --text: #f4eadb;
+  --text-2: #c9b79c;
+  --text-muted: #9c8872;
+
+  /* Champagne gold: primary brand and interactive */
+  --gold-300: #f0ddb0;
+  --gold-400: #e4c98a;
+  --gold-500: #d4af6a;
+  --gold-600: #b8913f;
+
+  /* Burnt amber: attention and emphasis */
+  --amber-400: #e0833f;
+  --amber-500: #c8662a;
+  --amber-600: #a8501f;
+
+  /* Semantic */
+  --accent: var(--gold-500); /* fill for primary buttons, active indicators */
+  --accent-contrast: #1a120e; /* text on accent fill */
+  --accent-text: var(--gold-400); /* accent used as text or icon */
+  --warn: var(--amber-500); /* fills, bars */
+  --warn-text: var(--amber-400); /* warning text */
+  --positive: #9bb07a; /* income, on-track */
+  --danger: #d0584b; /* errors, over budget above 100% */
+  --focus: var(--gold-400);
+  --selection: rgb(212 175 106 / 0.28);
+
+  /* Charts: 8 distinguishable warm colors. Always pair with labels or patterns. */
+  --chart-1: #d4af6a;
+  --chart-2: #c8662a;
+  --chart-3: #a04a3a;
+  --chart-4: #b98a5b;
+  --chart-5: #8a9a6b;
+  --chart-6: #5f8a87;
+  --chart-7: #8e6e7c;
+  --chart-8: #cbb89a;
+
+  --elev-card: 0 1px 0 rgb(255 240 210 / 0.04) inset, 0 8px 24px rgb(0 0 0 / 0.35);
+  --elev-pop: 0 12px 40px rgb(0 0 0 / 0.5);
+}
+
+[data-theme='latte'] {
+  color-scheme: light;
+
+  --bg-base: #fbf6ee;
+  --bg-surface: #ffffff;
+  --bg-raised: #f4ebdd;
+  --bg-hover: #ecdfcb;
+  --border: #dccbb0;
+  --border-subtle: #eadfcb;
+
+  --text: #2b1d16;
+  --text-2: #5c4636;
+  --text-muted: #7d6652;
+
+  --accent: #8f6b1f;
+  --accent-contrast: #ffffff;
+  --accent-text: #7d5b14;
+  --warn: #a8501f;
+  --warn-text: #94461a;
+  --positive: #4f6b34;
+  --danger: #b3382c;
+  --focus: #8f6b1f;
+  --selection: rgb(143 107 31 / 0.2);
+
+  --chart-1: #b8913f;
+  --chart-2: #a8501f;
+  --chart-3: #8a3b2c;
+  --chart-4: #9a6c3e;
+  --chart-5: #6b7d4c;
+  --chart-6: #3f6e6b;
+  --chart-7: #755665;
+  --chart-8: #a89478;
+
+  --elev-card: 0 1px 2px rgb(60 40 20 / 0.08), 0 6px 18px rgb(60 40 20 / 0.08);
+  --elev-pop: 0 12px 32px rgb(60 40 20 / 0.18);
+}
+
+/* ---------- Tailwind utilities (bg-surface, text-ink, border-line, ...) ---------- */
+@theme inline {
+  --color-base: var(--bg-base);
+  --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-raised);
+  --color-hover: var(--bg-hover);
+  --color-line: var(--border);
+  --color-line-subtle: var(--border-subtle);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-contrast);
+  --color-accent-text: var(--accent-text);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-positive: var(--positive);
+  --color-danger: var(--danger);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces Variable', ui-serif, Georgia, serif;
+
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --shadow-card: var(--elev-card);
+  --shadow-pop: var(--elev-pop);
+}
+
+/* ---------- Base ---------- */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--bg-base);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--selection);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Thin warm scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* ---------- Reusable component classes ---------- */
+@layer components {
+  /* Numbers always align and never jitter */
+  .num {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  .card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card);
+    box-shadow: var(--elev-card);
+    padding: 20px;
+  }
+
+  .kpi-label {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .kpi-value {
+    font-family: var(--font-display);
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--text);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: var(--radius-control);
+    font-weight: 600;
+    font-size: 14px;
+    transition:
+      background 140ms ease-out,
+      border-color 140ms ease-out,
+      transform 140ms ease-out;
+    cursor: pointer;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--gold-400);
+  }
+  [data-theme='latte'] .btn-primary:hover:not(:disabled) {
+    background: #7d5b14;
+  }
+  .btn-secondary {
+    background: var(--bg-raised);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-2);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .btn-danger {
+    background: transparent;
+    color: var(--danger);
+    border: 1px solid var(--danger);
+  }
+
+  .input {
+    height: 36px;
+    width: 100%;
+    padding: 0 12px;
+    background: var(--bg-raised);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+  }
+  .input::placeholder {
+    color: var(--text-muted);
+  }
+  .input:hover {
+    border-color: var(--text-muted);
+  }
+  .input[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--bg-raised);
+    color: var(--text-2);
+    border: 1px solid var(--border-subtle);
+  }
+  .pill-gold {
+    color: var(--accent-text);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .pill-amber {
+    color: var(--warn-text);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+  }
+
+  /* Active sidebar item: gold bar + raised background */
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: var(--radius-control);
+    color: var(--text-2);
+    position: relative;
+    transition: background 140ms ease-out;
+  }
+  .nav-item:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .nav-item[aria-current='page'] {
+    background: var(--bg-raised);
+    color: var(--text);
+  }
+  .nav-item[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+
+  /* Progress bars: gold < 80%, amber 80-100%, red above 100% */
+  .bar {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--bg-raised);
+    overflow: hidden;
+  }
+  .bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 240ms ease-out;
+  }
+  .bar[data-level='warn'] > span {
+    background: var(--warn);
+  }
+  .bar[data-level='over'] > span {
+    background: var(--danger);
+  }
+}

@@ -48,7 +48,7 @@ function currentLocalMonth(): string {
 export const useUiStore = create<UiStoreState>((set) => ({
   activeTab: 'dashboard',
   selectedMonth: currentLocalMonth(),
-  theme: 'system',
+  theme: 'dark',
   fontScale: 1,
   quickAddOpen: false,
   searchQuery: '',

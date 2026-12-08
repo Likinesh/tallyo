@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   formatDate,
   formatMoney,
@@ -10,6 +10,7 @@ import {
   type Transaction,
 } from '@tallyo/core';
 import {
+  budgetLevel,
   useAccounts,
   useAuthState,
   useBudgetsProgress,
@@ -27,6 +28,7 @@ import {
   useUiStore,
   useUpdateTransaction,
   type TallyoTab,
+  type ThemeName,
 } from '@tallyo/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { CanvasView } from './CanvasView.js';
@@ -171,6 +173,40 @@ export function DesktopApp() {
   const [backupPayload, setBackupPayload] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [hideAmounts, setHideAmounts] = useState(false);
+
+  const effectiveThemeName: ThemeName =
+    theme === 'light'
+      ? 'latte'
+      : theme === 'system' &&
+          typeof window !== 'undefined' &&
+          window.matchMedia('(prefers-color-scheme: light)').matches
+        ? 'latte'
+        : 'mocha';
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = effectiveThemeName;
+  }, [effectiveThemeName]);
+
+  useEffect(() => {
+    function onKeyDown(ev: KeyboardEvent) {
+      if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'h') {
+        ev.preventDefault();
+        setHideAmounts((prev) => !prev);
+      } else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'n') {
+        ev.preventDefault();
+        setEditingTx(null);
+        setQuickAddOpen(true);
+      } else if (ev.key === 'Escape' && quickAddOpen) {
+        setQuickAddOpen(false);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quickAddOpen, setQuickAddOpen]);
+
+  const money = (minor: number, currency?: string) =>
+    hideAmounts ? '••••••' : formatMoney(minor, currency ? { currency } : undefined);
 
   const accounts = accountsQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
@@ -347,25 +383,23 @@ export function DesktopApp() {
             ? `Pending (${syncSnap.pendingCount})`
             : 'Offline Ready';
 
-  const isDark = theme === 'dark';
-
   return (
-    <div className={isDark ? 'dark' : ''} style={{ fontSize: `${Math.round(16 * fontScale)}px` }}>
-      <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div style={{ fontSize: `${Math.round(16 * fontScale)}px` }}>
+      <div className="flex min-h-screen bg-base text-ink">
         {/* Sidebar */}
         <aside
           aria-label="Primary Navigation"
-          className="w-60 shrink-0 border-r border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+          className="w-60 shrink-0 border-r border-line-subtle bg-surface p-4"
         >
-          <div className="mb-6 flex items-center justify-between">
+          <div className="mb-6 flex items-center justify-between gap-2">
             <div>
-              <h1 className="text-xl font-bold text-teal-700 dark:text-teal-400">Tallyo</h1>
-              <p className="text-xs text-slate-500">Offline-First Ledger</p>
+              <h1 className="font-display text-xl font-semibold text-accent-text">Tallyo</h1>
+              <p className="text-xs text-ink-muted">Private Ledger</p>
             </div>
             <span
               data-testid="sync-status-badge"
               title={syncSnap?.lastError ?? undefined}
-              className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
+              className="pill pill-gold"
             >
               {syncBadgeLabel}
             </span>
@@ -375,7 +409,7 @@ export function DesktopApp() {
             type="button"
             data-testid="quick-add-btn"
             onClick={openAddModal}
-            className="mb-4 w-full rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+            className="btn btn-primary mb-4 w-full"
           >
             + Add Transaction
           </button>
@@ -386,28 +420,42 @@ export function DesktopApp() {
                 key={tab.id}
                 type="button"
                 data-testid={`nav-${tab.id}`}
+                aria-current={activeTab === tab.id ? 'page' : undefined}
                 onClick={() => setActiveTab(tab.id)}
-                className={`w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
-                  activeTab === tab.id
-                    ? 'bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-300'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                }`}
+                className="nav-item w-full text-left text-sm font-medium"
               >
                 {tab.label}
               </button>
             ))}
           </nav>
 
-          <div className="mt-6 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <label className="block text-xs font-medium text-slate-500">
+          <div className="mt-6 space-y-3 border-t border-line-subtle pt-4">
+            <label className="block text-xs font-medium text-ink-muted">
               Active Month
               <input
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
+                className="input mt-1 text-sm"
               />
             </label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setHideAmounts((p) => !p)}
+                title="Toggle privacy mode (Ctrl+Shift+H)"
+                className="btn btn-secondary flex-1 text-xs"
+              >
+                {hideAmounts ? 'Show ₹' : 'Hide ₹'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme(effectiveThemeName === 'mocha' ? 'light' : 'dark')}
+                className="btn btn-secondary flex-1 text-xs"
+              >
+                {effectiveThemeName === 'mocha' ? 'Latte' : 'Mocha'}
+              </button>
+            </div>
             {authStateQuery.data?.signedIn ? (
               <button
                 type="button"
@@ -420,7 +468,7 @@ export function DesktopApp() {
                     reportError(err);
                   }
                 }}
-                className="w-full rounded border border-teal-600 px-2 py-1 text-xs font-semibold text-teal-700 dark:text-teal-400"
+                className="btn btn-secondary w-full text-xs text-accent-text"
               >
                 Sync Now
               </button>
@@ -429,17 +477,17 @@ export function DesktopApp() {
         </aside>
 
         {/* Main content */}
-        <main className="flex-1 p-6">
+        <main className="mx-auto max-w-[1200px] flex-1 p-6">
           {statusBanner ? (
             <div
               role="status"
-              className="mb-4 flex items-center justify-between rounded-lg border border-teal-200 bg-teal-50 px-4 py-2 text-sm text-teal-900 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-200"
+              className="mb-4 flex items-center justify-between rounded-lg border border-accent/40 bg-raised px-4 py-2 text-sm text-ink"
             >
               <span>{statusBanner}</span>
               <button
                 type="button"
                 onClick={() => setStatusBanner(null)}
-                className="text-xs underline"
+                className="text-xs text-accent-text underline"
               >
                 Dismiss
               </button>
@@ -448,40 +496,40 @@ export function DesktopApp() {
 
           {activeTab === 'dashboard' && (
             <section className="space-y-6" aria-label="Dashboard">
-              <h2 className="text-2xl font-bold">Dashboard ({selectedMonth})</h2>
+              <h2 className="text-lg font-semibold text-ink">Dashboard ({selectedMonth})</h2>
               <div className="grid gap-4 md:grid-cols-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="text-xs text-slate-500">Month Income</div>
-                  <div className="mt-1 text-2xl font-bold text-emerald-600">
-                    {formatMoney(dashboardQuery.data?.totals.incomeMinor ?? 0)}
+                <div className="card">
+                  <div className="kpi-label">Month Income</div>
+                  <div className="kpi-value mt-2 text-positive">
+                    +{money(dashboardQuery.data?.totals.incomeMinor ?? 0)}
                   </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="text-xs text-slate-500">Month Spend</div>
-                  <div className="mt-1 text-2xl font-bold text-rose-600">
-                    {formatMoney(dashboardQuery.data?.totals.expenseMinor ?? 0)}
+                <div className="card">
+                  <div className="kpi-label">Month Spend</div>
+                  <div className="kpi-value mt-2 text-ink">
+                    −{money(dashboardQuery.data?.totals.expenseMinor ?? 0)}
                   </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="text-xs text-slate-500">Safe to Spend Today</div>
-                  <div className="mt-1 text-2xl font-bold text-teal-700 dark:text-teal-400">
-                    {formatMoney(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
+                <div className="card">
+                  <div className="kpi-label">Safe to Spend Today</div>
+                  <div className="kpi-value mt-2 text-accent-text">
+                    {money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
                   </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                  <div className="text-xs text-slate-500">Projected Month-End Range</div>
-                  <div className="mt-1 text-sm font-semibold">
-                    {formatMoney(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)} –{' '}
-                    {formatMoney(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
+                <div className="card">
+                  <div className="kpi-label">Projected Month-End</div>
+                  <div className="num mt-2 text-sm font-semibold text-ink-2">
+                    {money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)} –{' '}
+                    {money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
                   </div>
                 </div>
               </div>
 
               <div className="grid gap-6 md:grid-cols-2">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                  <h3 className="mb-3 font-semibold">Account Balances</h3>
+                <div className="card">
+                  <h3 className="mb-3 font-semibold text-ink">Account Balances</h3>
                   {accounts.length === 0 ? (
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-ink-muted">
                       No accounts yet. Create one in Accounts.
                     </p>
                   ) : (
@@ -489,14 +537,14 @@ export function DesktopApp() {
                       {accounts.map((acc) => (
                         <li
                           key={acc.id}
-                          className="flex items-center justify-between border-b border-slate-100 pb-2 text-sm dark:border-slate-800"
+                          className="flex items-center justify-between border-b border-line-subtle pb-2 text-sm"
                         >
-                          <span>
+                          <span className="text-ink">
                             {acc.name}{' '}
-                            <span className="text-xs uppercase text-slate-400">({acc.type})</span>
+                            <span className="text-xs uppercase text-ink-muted">({acc.type})</span>
                           </span>
-                          <span className="font-semibold">
-                            {formatMoney(acc.balanceMinor, { currency: acc.currency })}
+                          <span className="num font-semibold text-ink">
+                            {money(acc.balanceMinor, acc.currency)}
                           </span>
                         </li>
                       ))}
@@ -504,33 +552,33 @@ export function DesktopApp() {
                   )}
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                  <h3 className="mb-3 font-semibold">Top Spending Categories</h3>
+                <div className="card">
+                  <h3 className="mb-3 font-semibold text-ink">Top Spending Categories</h3>
                   <ul className="space-y-2">
                     {(dashboardQuery.data?.breakdown ?? []).slice(0, 6).map((item) => (
                       <li
                         key={item.categoryName}
-                        className="flex items-center justify-between text-sm"
+                        className="flex items-center justify-between border-b border-line-subtle pb-2 text-sm"
                       >
-                        <span>{item.categoryName}</span>
-                        <span className="font-semibold">{formatMoney(item.totalMinor)}</span>
+                        <span className="text-ink-2">{item.categoryName}</span>
+                        <span className="num font-semibold text-ink">{money(item.totalMinor)}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                <h3 className="mb-3 font-semibold">6-Month Income vs Expense Trend</h3>
+              <div className="card">
+                <h3 className="mb-3 font-semibold text-ink">6-Month Income vs Expense Trend</h3>
                 <div className="grid gap-2 md:grid-cols-6">
                   {(dashboardQuery.data?.trends ?? []).map((pt) => (
                     <div
                       key={pt.month}
-                      className="rounded-lg border border-slate-100 p-2 text-xs dark:border-slate-800"
+                      className="rounded-lg border border-line-subtle bg-raised p-2.5 text-xs"
                     >
-                      <div className="font-semibold text-slate-500">{pt.month}</div>
-                      <div className="text-emerald-600">+{formatMoney(pt.incomeMinor)}</div>
-                      <div className="text-rose-600">-{formatMoney(pt.expenseMinor)}</div>
+                      <div className="font-semibold text-ink-muted">{pt.month}</div>
+                      <div className="num text-positive">+{money(pt.incomeMinor)}</div>
+                      <div className="num text-ink">−{money(pt.expenseMinor)}</div>
                     </div>
                   ))}
                 </div>
@@ -540,9 +588,9 @@ export function DesktopApp() {
               (dashboardQuery.data.anomalies.duplicates.length > 0 ||
                 dashboardQuery.data.anomalies.unusualAmounts.length > 0 ||
                 dashboardQuery.data.anomalies.subscriptions.length > 0) ? (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                <div className="card border-warn/40 bg-raised text-sm text-warn-text">
                   <h3 className="font-semibold">Detected Alerts & Subscriptions</h3>
-                  <p>
+                  <p className="mt-1 text-ink-2">
                     Duplicates: {dashboardQuery.data.anomalies.duplicates.length} | Unusual:{' '}
                     {dashboardQuery.data.anomalies.unusualAmounts.length} | Subscriptions:{' '}
                     {dashboardQuery.data.anomalies.subscriptions.length}
@@ -555,6 +603,8 @@ export function DesktopApp() {
           {activeTab === 'canvas' && (
             <CanvasView
               activeMonth={selectedMonth}
+              themeName={effectiveThemeName}
+              hideAmounts={hideAmounts}
               onAddExpense={openAddModal}
               onEditTransaction={openEditModal}
               onDeleteTransaction={(id) => deleteTx.mutate(id)}
@@ -590,15 +640,11 @@ export function DesktopApp() {
                       setCsvText(csv);
                       setStatusBanner('Exported CSV into import/export box below.');
                     }}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="btn btn-secondary text-sm"
                   >
                     Export CSV
                   </button>
-                  <button
-                    type="button"
-                    onClick={openAddModal}
-                    className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white"
-                  >
+                  <button type="button" onClick={openAddModal} className="btn btn-primary text-sm">
                     + New
                   </button>
                 </div>
@@ -613,7 +659,7 @@ export function DesktopApp() {
                     setSearchQuery(e.target.value);
                     setPageOffset(0);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="input"
                 />
                 <select
                   aria-label="Filter by account"
@@ -622,7 +668,7 @@ export function DesktopApp() {
                     setSearchAccountId(e.target.value || null);
                     setPageOffset(0);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="input"
                 >
                   <option value="">All Accounts</option>
                   {accounts.map((a) => (
@@ -638,7 +684,7 @@ export function DesktopApp() {
                     setSearchCategoryId(e.target.value || null);
                     setPageOffset(0);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="input"
                 >
                   <option value="">All Categories</option>
                   {categories.map((c) => (
@@ -658,7 +704,7 @@ export function DesktopApp() {
                     setFilterFromDate(e.target.value);
                     setPageOffset(0);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="input"
                 />
                 <input
                   type="date"
@@ -668,7 +714,7 @@ export function DesktopApp() {
                     setFilterToDate(e.target.value);
                     setPageOffset(0);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="input"
                 />
                 <input
                   type="text"
@@ -679,7 +725,7 @@ export function DesktopApp() {
                     setFilterMinRupees(e.target.value);
                     setPageOffset(0);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="input"
                 />
                 <input
                   type="text"
@@ -690,13 +736,13 @@ export function DesktopApp() {
                     setFilterMaxRupees(e.target.value);
                     setPageOffset(0);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="input"
                 />
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <div className="card overflow-x-auto p-0">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950">
+                  <thead className="border-b border-line-subtle bg-raised text-xs uppercase text-ink-muted">
                     <tr>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Merchant</th>
@@ -711,33 +757,39 @@ export function DesktopApp() {
                       <tr
                         key={tx.id}
                         data-testid={`tx-row-${tx.id}`}
-                        className="border-b border-slate-100 dark:border-slate-800"
+                        className="border-b border-line-subtle transition hover:bg-hover"
                       >
-                        <td className="px-4 py-2.5">{formatDate(tx.occurredOn)}</td>
-                        <td className="px-4 py-2.5 font-medium">{tx.merchant || tx.note || '—'}</td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-4 py-2.5 text-ink-2">{formatDate(tx.occurredOn)}</td>
+                        <td className="px-4 py-2.5 font-medium text-ink">
+                          {tx.merchant || tx.note || '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-ink-2">
                           {accountNameById.get(tx.accountId) ?? tx.accountId}
                         </td>
                         <td className="px-4 py-2.5">
-                          {tx.transferGroupId
-                            ? 'Transfer'
-                            : tx.categoryId
-                              ? (categoryNameById.get(tx.categoryId) ?? 'Uncategorized')
-                              : 'Uncategorized'}
+                          <span className="pill">
+                            {tx.transferGroupId
+                              ? 'Transfer'
+                              : tx.categoryId
+                                ? (categoryNameById.get(tx.categoryId) ?? 'Uncategorized')
+                                : 'Uncategorized'}
+                          </span>
                         </td>
                         <td
-                          className={`px-4 py-2.5 text-right font-semibold ${
-                            tx.amountMinor < 0 ? 'text-rose-600' : 'text-emerald-600'
+                          className={`num px-4 py-2.5 text-right font-semibold ${
+                            tx.amountMinor < 0 ? 'text-ink' : 'text-positive'
                           }`}
                         >
-                          {formatMoney(tx.amountMinor, { currency: tx.currency })}
+                          {hideAmounts
+                            ? '••••••'
+                            : formatMoney(tx.amountMinor, { currency: tx.currency })}
                         </td>
                         <td className="space-x-2 px-4 py-2.5 text-right">
                           {!tx.transferGroupId ? (
                             <button
                               type="button"
                               onClick={() => openEditModal(tx)}
-                              className="text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+                              className="text-xs font-medium text-accent-text hover:underline"
                             >
                               Edit
                             </button>
@@ -745,7 +797,7 @@ export function DesktopApp() {
                           <button
                             type="button"
                             onClick={() => deleteTx.mutate(tx.id)}
-                            className="text-xs font-medium text-rose-600 hover:underline"
+                            className="text-xs font-medium text-danger hover:underline"
                           >
                             Delete
                           </button>
@@ -756,14 +808,14 @@ export function DesktopApp() {
                 </table>
               </div>
 
-              <div className="flex items-center justify-between text-xs text-slate-500">
+              <div className="flex items-center justify-between text-xs text-ink-muted">
                 <span>Total matching: {searchResults.data?.totalCount ?? 0}</span>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     disabled={pageOffset === 0}
                     onClick={() => setPageOffset((p) => Math.max(0, p - pageSize))}
-                    className="rounded border border-slate-300 px-2 py-1 disabled:opacity-40 dark:border-slate-700"
+                    className="btn btn-secondary text-xs"
                   >
                     Previous
                   </button>
@@ -771,14 +823,14 @@ export function DesktopApp() {
                     type="button"
                     disabled={!searchResults.data?.hasMore}
                     onClick={() => setPageOffset((p) => p + pageSize)}
-                    className="rounded border border-slate-300 px-2 py-1 disabled:opacity-40 dark:border-slate-700"
+                    className="btn btn-secondary text-xs"
                   >
                     Next
                   </button>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="card">
                 <h3 className="mb-2 font-semibold">CSV Import / Export</h3>
                 <div className="mb-2 flex flex-wrap gap-2">
                   <select
@@ -789,7 +841,7 @@ export function DesktopApp() {
                         e.target.value as 'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi' | 'custom',
                       )
                     }
-                    className="rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   >
                     <option value="tallyo">Tallyo CSV</option>
                     <option value="hdfc">HDFC Bank</option>
@@ -831,7 +883,7 @@ export function DesktopApp() {
                         reportError(err);
                       }
                     }}
-                    className="rounded bg-teal-700 px-3 py-1 text-sm font-medium text-white"
+                    className="btn btn-primary text-sm"
                   >
                     Import CSV
                   </button>
@@ -845,7 +897,7 @@ export function DesktopApp() {
                       placeholder="Date column"
                       value={customDateCol}
                       onChange={(e) => setCustomDateCol(e.target.value)}
-                      className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      className="input text-xs"
                     />
                     <select
                       aria-label="Date format"
@@ -853,7 +905,7 @@ export function DesktopApp() {
                       onChange={(e) =>
                         setCustomDateFmt(e.target.value as CsvColumnMapping['dateFormat'])
                       }
-                      className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      className="input text-xs"
                     >
                       <option value="YYYY-MM-DD">YYYY-MM-DD</option>
                       <option value="DD/MM/YYYY">DD/MM/YYYY</option>
@@ -866,7 +918,7 @@ export function DesktopApp() {
                       placeholder="Merchant column"
                       value={customMerchantCol}
                       onChange={(e) => setCustomMerchantCol(e.target.value)}
-                      className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      className="input text-xs"
                     />
                     <input
                       type="text"
@@ -874,7 +926,7 @@ export function DesktopApp() {
                       placeholder="Amount column (or leave blank)"
                       value={customAmountCol}
                       onChange={(e) => setCustomAmountCol(e.target.value)}
-                      className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      className="input text-xs"
                     />
                     <input
                       type="text"
@@ -882,7 +934,7 @@ export function DesktopApp() {
                       placeholder="Debit column (optional)"
                       value={customDebitCol}
                       onChange={(e) => setCustomDebitCol(e.target.value)}
-                      className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      className="input text-xs"
                     />
                     <input
                       type="text"
@@ -890,7 +942,7 @@ export function DesktopApp() {
                       placeholder="Credit column (optional)"
                       value={customCreditCol}
                       onChange={(e) => setCustomCreditCol(e.target.value)}
-                      className="rounded border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+                      className="input text-xs"
                     />
                   </div>
                 ) : null}
@@ -900,7 +952,7 @@ export function DesktopApp() {
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
                   placeholder="Paste CSV content here..."
-                  className="w-full rounded border border-slate-300 bg-transparent p-2 font-mono text-xs dark:border-slate-700"
+                  className="w-full w-full rounded-lg border border-line bg-raised p-2 font-mono text-xs text-ink"
                 />
               </div>
             </section>
@@ -925,7 +977,7 @@ export function DesktopApp() {
                     reportError(err);
                   }
                 }}
-                className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                className="flex flex-wrap gap-2 card"
               >
                 <input
                   type="text"
@@ -933,13 +985,13 @@ export function DesktopApp() {
                   placeholder="Account name (e.g. HDFC Savings)"
                   value={newAccName}
                   onChange={(e) => setNewAccName(e.target.value)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                  className="input w-auto"
                 />
                 <select
                   aria-label="Account type"
                   value={newAccType}
                   onChange={(e) => setNewAccType(e.target.value as AccountType)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                  className="input w-auto"
                 >
                   <option value="bank">Bank</option>
                   <option value="cash">Cash</option>
@@ -953,26 +1005,20 @@ export function DesktopApp() {
                   placeholder="Opening balance (INR)"
                   value={newAccOpening}
                   onChange={(e) => setNewAccOpening(e.target.value)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                  className="input w-auto"
                 />
-                <button
-                  type="submit"
-                  className="rounded bg-teal-700 px-4 py-1.5 text-sm font-semibold text-white"
-                >
+                <button type="submit" className="btn btn-primary text-sm">
                   Create Account
                 </button>
               </form>
 
               <div className="grid gap-3 md:grid-cols-3">
                 {accounts.map((acc) => (
-                  <div
-                    key={acc.id}
-                    className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-                  >
-                    <div className="text-xs uppercase text-slate-400">{acc.type}</div>
-                    <div className="text-lg font-bold">{acc.name}</div>
-                    <div className="mt-2 text-xl font-semibold text-teal-700 dark:text-teal-400">
-                      {formatMoney(acc.balanceMinor, { currency: acc.currency })}
+                  <div key={acc.id} className="card">
+                    <div className="kpi-label">{acc.type}</div>
+                    <div className="mt-1 text-lg font-bold text-ink">{acc.name}</div>
+                    <div className="kpi-value mt-2 text-2xl text-accent-text">
+                      {money(acc.balanceMinor, acc.currency)}
                     </div>
                   </div>
                 ))}
@@ -1003,13 +1049,13 @@ export function DesktopApp() {
                       reportError(err);
                     }
                   }}
-                  className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                  className="flex flex-wrap items-center gap-2 card"
                 >
                   <select
                     aria-label="Budget category"
                     value={budgetCatId || expenseCategories[0]?.id || ''}
                     onChange={(e) => setBudgetCatId(e.target.value)}
-                    className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   >
                     {expenseCategories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1023,7 +1069,7 @@ export function DesktopApp() {
                     placeholder="Monthly limit (INR)"
                     value={budgetLimit}
                     onChange={(e) => setBudgetLimit(e.target.value)}
-                    className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   />
                   <label className="flex items-center gap-1 text-sm">
                     <input
@@ -1033,33 +1079,36 @@ export function DesktopApp() {
                     />
                     Rollover
                   </label>
-                  <button
-                    type="submit"
-                    className="rounded bg-teal-700 px-4 py-1.5 text-sm font-semibold text-white"
-                  >
+                  <button type="submit" className="btn btn-primary text-sm">
                     Save Budget
                   </button>
                 </form>
 
                 <div className="space-y-3">
-                  {(budgetsQuery.data ?? []).map((b) => (
-                    <div
-                      key={b.budgetId}
-                      className={`rounded-xl border p-4 ${
-                        b.isOverBudget
-                          ? 'border-rose-400 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30'
-                          : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
-                      }`}
-                    >
-                      <div className="flex justify-between font-semibold">
-                        <span>{categoryNameById.get(b.categoryId) ?? b.categoryId}</span>
-                        <span>
-                          {formatMoney(b.spentMinor)} / {formatMoney(b.effectiveLimitMinor)}
-                          {b.isOverBudget ? ' (OVER BUDGET)' : ''}
-                        </span>
+                  {(budgetsQuery.data ?? []).map((b) => {
+                    const level = budgetLevel(b.spentMinor, b.effectiveLimitMinor);
+                    const pct =
+                      b.effectiveLimitMinor > 0
+                        ? Math.min(100, Math.round((b.spentMinor / b.effectiveLimitMinor) * 100))
+                        : 0;
+                    return (
+                      <div
+                        key={b.budgetId}
+                        className={`card ${level === 'over' ? 'border-danger' : ''}`}
+                      >
+                        <div className="flex justify-between font-semibold text-ink">
+                          <span>{categoryNameById.get(b.categoryId) ?? b.categoryId}</span>
+                          <span className="num">
+                            {money(b.spentMinor)} / {money(b.effectiveLimitMinor)}
+                            {b.isOverBudget ? ' (OVER BUDGET)' : ''}
+                          </span>
+                        </div>
+                        <div className="bar mt-2" data-level={level}>
+                          <span style={{ width: `${pct}%` }} />
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1075,7 +1124,7 @@ export function DesktopApp() {
                         `Generated ${generated.length} due recurring transaction(s).`,
                       );
                     }}
-                    className="rounded border border-teal-600 px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-400"
+                    className="btn btn-secondary text-xs text-accent-text"
                   >
                     Generate Due Today
                   </button>
@@ -1109,7 +1158,7 @@ export function DesktopApp() {
                       reportError(err);
                     }
                   }}
-                  className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                  className="flex flex-wrap gap-2 card"
                 >
                   <input
                     type="text"
@@ -1117,7 +1166,7 @@ export function DesktopApp() {
                     placeholder="Merchant / label (e.g. Rent)"
                     value={recMerchant}
                     onChange={(e) => setRecMerchant(e.target.value)}
-                    className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   />
                   <input
                     type="text"
@@ -1125,13 +1174,13 @@ export function DesktopApp() {
                     placeholder="Amount (INR)"
                     value={recAmount}
                     onChange={(e) => setRecAmount(e.target.value)}
-                    className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   />
                   <select
                     aria-label="Recurring frequency"
                     value={recFreq}
                     onChange={(e) => setRecFreq(e.target.value as RecurringFrequency)}
-                    className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   >
                     <option value="daily">Daily</option>
                     <option value="weekly">Weekly</option>
@@ -1143,12 +1192,9 @@ export function DesktopApp() {
                     aria-label="Next due date"
                     value={recNextDueOn}
                     onChange={(e) => setRecNextDueOn(e.target.value)}
-                    className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   />
-                  <button
-                    type="submit"
-                    className="rounded bg-teal-700 px-4 py-1.5 text-sm font-semibold text-white"
-                  >
+                  <button type="submit" className="btn btn-primary text-sm">
                     Add Rule
                   </button>
                 </form>
@@ -1156,7 +1202,7 @@ export function DesktopApp() {
                 {(recurringQuery.data ?? []).map((rule) => (
                   <div
                     key={rule.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm dark:border-slate-800 dark:bg-slate-900"
+                    className="flex items-center justify-between rounded-lg border border-line-subtle bg-surface px-4 py-2 text-sm text-ink"
                   >
                     <span>
                       {rule.template.merchant ?? 'Recurring'} ({rule.frequency}) — Next:{' '}
@@ -1172,7 +1218,7 @@ export function DesktopApp() {
                           await bridge.recurring.softDelete(rule.id);
                           await qc.invalidateQueries({ queryKey: ['recurring'] });
                         }}
-                        className="text-xs text-rose-600 hover:underline"
+                        className="text-xs text-danger hover:underline"
                       >
                         Delete
                       </button>
@@ -1201,7 +1247,7 @@ export function DesktopApp() {
                     reportError(err);
                   }
                 }}
-                className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                className="flex flex-wrap gap-2 card"
               >
                 <input
                   type="text"
@@ -1209,32 +1255,29 @@ export function DesktopApp() {
                   placeholder="New category name"
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                  className="input w-auto"
                 />
                 <select
                   aria-label="Category kind"
                   value={newCategoryKind}
                   onChange={(e) => setNewCategoryKind(e.target.value as 'expense' | 'income')}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                  className="input w-auto"
                 >
                   <option value="expense">Expense</option>
                   <option value="income">Income</option>
                 </select>
-                <button
-                  type="submit"
-                  className="rounded bg-teal-700 px-4 py-1.5 text-sm font-semibold text-white"
-                >
+                <button type="submit" className="btn btn-primary text-sm">
                   Add Category
                 </button>
               </form>
 
               <div className="mb-2">
-                <label className="text-xs text-slate-500">
+                <label className="text-xs text-ink-muted">
                   Reassign transactions to (when deleting a category):
                   <select
                     value={reassignTargetId}
                     onChange={(e) => setReassignTargetId(e.target.value)}
-                    className="ml-2 rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
+                    className="ml-2 input w-auto"
                   >
                     <option value="">None</option>
                     {categories.map((c) => (
@@ -1249,10 +1292,10 @@ export function DesktopApp() {
                 {categories.map((cat) => (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900"
+                    className="flex items-center justify-between rounded-lg border border-line-subtle bg-surface px-3 py-2 text-sm text-ink"
                   >
                     <span>
-                      {cat.name} <span className="text-xs text-slate-400">({cat.kind})</span>
+                      {cat.name} <span className="text-xs text-ink-muted">({cat.kind})</span>
                     </span>
                     <button
                       type="button"
@@ -1264,7 +1307,7 @@ export function DesktopApp() {
                           reportError(err);
                         }
                       }}
-                      className="text-xs text-rose-600 hover:underline"
+                      className="text-xs text-danger hover:underline"
                     >
                       Delete
                     </button>
@@ -1292,7 +1335,7 @@ export function DesktopApp() {
                     reportError(err);
                   }
                 }}
-                className="flex gap-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                className="flex gap-2 card"
               >
                 <input
                   type="text"
@@ -1300,7 +1343,7 @@ export function DesktopApp() {
                   placeholder="Goal name"
                   value={goalName}
                   onChange={(e) => setGoalName(e.target.value)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                  className="input w-auto"
                 />
                 <input
                   type="text"
@@ -1308,24 +1351,18 @@ export function DesktopApp() {
                   placeholder="Target amount (INR)"
                   value={goalTarget}
                   onChange={(e) => setGoalTarget(e.target.value)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                  className="input w-auto"
                 />
-                <button
-                  type="submit"
-                  className="rounded bg-teal-700 px-4 py-1.5 text-sm font-semibold text-white"
-                >
+                <button type="submit" className="btn btn-primary text-sm">
                   Add Goal
                 </button>
               </form>
               <div className="space-y-3">
                 {(goalsQuery.data ?? []).map((g) => (
-                  <div
-                    key={g.goalId}
-                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-                  >
+                  <div key={g.goalId} className="flex items-center justify-between card">
                     <div>
                       <div className="font-bold">{g.name}</div>
-                      <div className="text-sm text-slate-500">
+                      <div className="text-sm text-ink-muted">
                         {formatMoney(g.savedMinor)} / {formatMoney(g.targetMinor)} (
                         {g.percentComplete}
                         %)
@@ -1337,7 +1374,7 @@ export function DesktopApp() {
                         await bridge.goals.contribute(g.goalId, 100000);
                         await qc.invalidateQueries({ queryKey: ['goals'] });
                       }}
-                      className="rounded border border-teal-600 px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-400"
+                      className="btn btn-secondary text-xs text-accent-text"
                     >
                       + ₹1,000
                     </button>
@@ -1345,16 +1382,16 @@ export function DesktopApp() {
                 ))}
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="card">
                 <h3 className="mb-3 font-semibold">Net Worth Timeline (6 Months)</h3>
                 <div className="grid gap-2 md:grid-cols-6">
                   {(dashboardQuery.data?.netWorthTimeline ?? []).map((pt) => (
                     <div
                       key={pt.month}
-                      className="rounded-lg border border-slate-100 p-2 text-xs dark:border-slate-800"
+                      className="rounded-lg border border-line-subtle bg-raised p-2 text-xs"
                     >
-                      <div className="font-semibold text-slate-500">{pt.month}</div>
-                      <div className="font-bold text-teal-700 dark:text-teal-400">
+                      <div className="font-semibold text-ink-muted">{pt.month}</div>
+                      <div className="font-bold text-accent-text">
                         {formatMoney(pt.netWorthMinor)}
                       </div>
                     </div>
@@ -1366,7 +1403,7 @@ export function DesktopApp() {
 
           {activeTab === 'insights' && (
             <section className="space-y-6" aria-label="Insights and Chat">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="card">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xl font-bold">Monthly Summary ({selectedMonth})</h2>
                   <button
@@ -1375,7 +1412,7 @@ export function DesktopApp() {
                       const res = await bridge.ai.generateMonthlySummary(selectedMonth);
                       setSummaryText(res.text);
                     }}
-                    className="rounded bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white"
+                    className="btn btn-primary text-sm"
                   >
                     Generate Summary
                   </button>
@@ -1387,7 +1424,7 @@ export function DesktopApp() {
                 ) : null}
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="card">
                 <h2 className="mb-2 text-xl font-bold">Chat with Your Finances</h2>
                 <form
                   onSubmit={async (e) => {
@@ -1403,12 +1440,9 @@ export function DesktopApp() {
                     placeholder="Ask e.g. What are my account balances or top merchants?"
                     value={chatQuestion}
                     onChange={(e) => setChatQuestion(e.target.value)}
-                    className="flex-1 rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                    className="flex-1 input"
                   />
-                  <button
-                    type="submit"
-                    className="rounded bg-teal-700 px-4 py-2 text-sm font-semibold text-white"
-                  >
+                  <button type="submit" className="btn btn-primary text-sm">
                     Ask
                   </button>
                 </form>
@@ -1420,17 +1454,17 @@ export function DesktopApp() {
           {activeTab === 'settings' && (
             <section className="space-y-4" aria-label="Settings">
               <h2 className="text-2xl font-bold">Settings, Sync & Backup</h2>
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="space-y-3 card">
                 <div className="flex items-center justify-between">
                   <span>Appearance Theme</span>
                   <select
                     aria-label="Theme"
                     value={theme}
                     onChange={(e) => setTheme(e.target.value as 'light' | 'dark' | 'system')}
-                    className="rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   >
-                    <option value="light">Light</option>
-                    <option value="dark">Dark</option>
+                    <option value="light">Latte (Light)</option>
+                    <option value="dark">Mocha (Dark)</option>
                     <option value="system">System</option>
                   </select>
                 </div>
@@ -1440,7 +1474,7 @@ export function DesktopApp() {
                     aria-label="Text Size"
                     value={String(fontScale)}
                     onChange={(e) => setFontScale(Number(e.target.value) as 1 | 1.15 | 1.3)}
-                    className="rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   >
                     <option value="1">Default (100%)</option>
                     <option value="1.15">Large (115%)</option>
@@ -1464,7 +1498,7 @@ export function DesktopApp() {
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="space-y-3 card">
                 <h3 className="font-semibold">Cloud Sync Account</h3>
                 {authStateQuery.data?.signedIn ? (
                   <div className="flex items-center justify-between text-sm">
@@ -1481,7 +1515,7 @@ export function DesktopApp() {
                             reportError(err);
                           }
                         }}
-                        className="rounded bg-teal-700 px-3 py-1 text-xs font-semibold text-white"
+                        className="btn btn-primary text-xs"
                       >
                         Sync Now
                       </button>
@@ -1492,7 +1526,7 @@ export function DesktopApp() {
                           await qc.invalidateQueries({ queryKey: ['auth-state'] });
                           setStatusBanner('Signed out.');
                         }}
-                        className="rounded border border-slate-300 px-3 py-1 text-xs dark:border-slate-700"
+                        className="btn btn-secondary text-xs"
                       >
                         Sign Out
                       </button>
@@ -1505,14 +1539,14 @@ export function DesktopApp() {
                       placeholder="Email"
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
-                      className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                      className="input w-auto"
                     />
                     <input
                       type="password"
                       placeholder="Password (min 8 chars)"
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
-                      className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                      className="input w-auto"
                     />
                     <button
                       type="button"
@@ -1525,7 +1559,7 @@ export function DesktopApp() {
                           reportError(err);
                         }
                       }}
-                      className="rounded bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white"
+                      className="btn btn-primary text-sm"
                     >
                       Sign In
                     </button>
@@ -1540,7 +1574,7 @@ export function DesktopApp() {
                           reportError(err);
                         }
                       }}
-                      className="rounded border border-teal-600 px-3 py-1.5 text-sm font-semibold text-teal-700 dark:text-teal-400"
+                      className="btn btn-secondary text-sm text-accent-text"
                     >
                       Sign Up
                     </button>
@@ -1548,7 +1582,7 @@ export function DesktopApp() {
                 )}
               </div>
 
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="space-y-3 card">
                 <h3 className="font-semibold">Encrypted Backup & Restore</h3>
                 <div className="flex flex-wrap gap-2">
                   <input
@@ -1557,7 +1591,7 @@ export function DesktopApp() {
                     placeholder="Passphrase (min 6 chars)"
                     value={backupPassphrase}
                     onChange={(e) => setBackupPassphrase(e.target.value)}
-                    className="rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="input w-auto"
                   />
                   <button
                     type="button"
@@ -1570,7 +1604,7 @@ export function DesktopApp() {
                         reportError(err);
                       }
                     }}
-                    className="rounded bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white"
+                    className="btn btn-primary text-sm"
                   >
                     Export Encrypted Backup
                   </button>
@@ -1590,7 +1624,7 @@ export function DesktopApp() {
                         reportError(err);
                       }
                     }}
-                    className="rounded border border-teal-600 px-3 py-1.5 text-sm font-semibold text-teal-700 dark:text-teal-400"
+                    className="btn btn-secondary text-sm text-accent-text"
                   >
                     Restore Backup
                   </button>
@@ -1601,7 +1635,7 @@ export function DesktopApp() {
                   placeholder="Encrypted backup payload (base64)..."
                   value={backupPayload}
                   onChange={(e) => setBackupPayload(e.target.value)}
-                  className="w-full rounded border border-slate-300 bg-transparent p-2 font-mono text-xs dark:border-slate-700"
+                  className="w-full w-full rounded-lg border border-line bg-raised p-2 font-mono text-xs text-ink"
                 />
               </div>
             </section>
@@ -1619,16 +1653,16 @@ export function DesktopApp() {
         >
           <form
             onSubmit={handleSaveTransaction}
-            className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-6 shadow-xl dark:bg-slate-900"
+            className="w-full max-w-lg space-y-3 rounded-2xl border border-line bg-surface p-6 text-ink shadow-pop"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">
+              <h3 className="text-lg font-bold text-ink">
                 {editingTx ? 'Edit Transaction' : 'Quick Add Transaction'}
               </h3>
               <button
                 type="button"
                 onClick={() => setQuickAddOpen(false)}
-                className="text-sm text-slate-500"
+                className="text-sm text-ink-muted hover:text-ink"
               >
                 Close
               </button>
@@ -1642,18 +1676,18 @@ export function DesktopApp() {
                     placeholder='NL entry e.g. "spent 450 on Swiggy yesterday"'
                     value={nlPhrase}
                     onChange={(e) => setNlPhrase(e.target.value)}
-                    className="flex-1 rounded border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                    className="flex-1 input w-auto"
                   />
                   <button
                     type="button"
                     onClick={handleParseNaturalLanguage}
-                    className="rounded border border-teal-600 px-3 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400"
+                    className="btn btn-secondary text-xs text-accent-text"
                   >
                     Parse
                   </button>
                 </div>
                 {bridge.ai.ocrReceipt ? (
-                  <label className="block text-xs text-slate-500">
+                  <label className="block text-xs text-ink-muted">
                     Scan Receipt Image (on-device OCR):
                     <input
                       type="file"
@@ -1671,7 +1705,7 @@ export function DesktopApp() {
                 aria-label="Transaction Type"
                 value={txType}
                 onChange={(e) => setTxType(e.target.value as 'expense' | 'income' | 'transfer')}
-                className="rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                className="input"
               >
                 <option value="expense">Expense</option>
                 <option value="income">Income</option>
@@ -1684,7 +1718,7 @@ export function DesktopApp() {
                 placeholder="Amount (e.g. 450.00)"
                 value={txAmount}
                 onChange={(e) => setTxAmount(e.target.value)}
-                className="rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                className="input"
               />
             </div>
 
@@ -1696,12 +1730,12 @@ export function DesktopApp() {
                   placeholder="Merchant (e.g. Swiggy)"
                   value={txMerchant}
                   onChange={(e) => setTxMerchant(e.target.value)}
-                  className="flex-1 rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                  className="flex-1 input"
                 />
                 <button
                   type="button"
                   onClick={handleSuggestCategory}
-                  className="rounded border border-slate-300 px-3 py-2 text-xs dark:border-slate-700"
+                  className="btn btn-secondary text-xs"
                 >
                   Suggest Category
                 </button>
@@ -1713,7 +1747,7 @@ export function DesktopApp() {
                 aria-label={txType === 'transfer' ? 'From Account' : 'Account'}
                 value={defaultAccountId}
                 onChange={(e) => setTxAccountId(e.target.value)}
-                className="rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                className="input"
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -1726,7 +1760,7 @@ export function DesktopApp() {
                   aria-label="To Account"
                   value={defaultToAccountId}
                   onChange={(e) => setTxToAccountId(e.target.value)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                  className="input"
                 >
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -1739,7 +1773,7 @@ export function DesktopApp() {
                   aria-label="Category"
                   value={defaultCategoryId}
                   onChange={(e) => setTxCategoryId(e.target.value)}
-                  className="rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                  className="input"
                 >
                   {categories
                     .filter((c) => c.kind === effectiveModalKind)
@@ -1759,7 +1793,7 @@ export function DesktopApp() {
                 aria-label="Date"
                 value={txDate}
                 onChange={(e) => setTxDate(e.target.value)}
-                className="rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                className="input"
               />
               <input
                 type="text"
@@ -1767,15 +1801,11 @@ export function DesktopApp() {
                 placeholder="Note (optional)"
                 value={txNote}
                 onChange={(e) => setTxNote(e.target.value)}
-                className="rounded border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+                className="input"
               />
             </div>
 
-            <button
-              type="submit"
-              data-testid="save-tx-btn"
-              className="w-full rounded-lg bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
-            >
+            <button type="submit" data-testid="save-tx-btn" className="btn btn-primary w-full">
               {editingTx ? 'Update Transaction' : 'Save Transaction'}
             </button>
           </form>

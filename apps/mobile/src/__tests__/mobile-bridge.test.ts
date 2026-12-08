@@ -201,6 +201,11 @@ describe('@tallyo/mobile bridge', () => {
       const dash = await bridge.reports.getDashboard('2026-12');
       expect(dash.netWorthTimeline.length).toBe(6);
 
+      const canvas = await bridge.reports.getCanvas('ALL');
+      expect(canvas.availableMonths).toEqual(['2026-12']);
+      expect(canvas.kpis.totalSpentMinor).toBe(84900);
+      expect(canvas.ledgerRows).toHaveLength(3);
+
       // Settings getAll / set
       await bridge.settings.set('ai_cloud_enabled', 'true');
       const settings = await bridge.settings.getAll();

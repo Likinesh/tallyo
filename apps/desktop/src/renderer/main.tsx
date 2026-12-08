@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TallyoBridgeProvider } from '@tallyo/ui';
 import { DesktopApp } from './App.js';
 import { resolveDesktopBridge } from './bridge.js';
-import './styles.css';
+import './theme.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

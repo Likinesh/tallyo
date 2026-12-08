@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   TALLYO_TOKENS,
+  budgetLevel,
+  getChartColors,
+  getPalette,
   sanitizeErrorForReporting,
   sanitizeTelemetryPayload,
   useSyncStore,
@@ -8,9 +11,15 @@ import {
 } from '../index.js';
 
 describe('@tallyo/ui shared tokens, stores, and privacy telemetry', () => {
-  it('provides light/dark tokens and Zustand UI/sync stores', () => {
-    expect(TALLYO_TOKENS.light.primary).toBeTruthy();
-    expect(TALLYO_TOKENS.dark.bg).toBeTruthy();
+  it('provides light/dark Mocha/Latte tokens and Zustand UI/sync stores', () => {
+    expect(TALLYO_TOKENS.light.primary).toBe('#8f6b1f');
+    expect(TALLYO_TOKENS.dark.bg).toBe('#1a120e');
+    expect(getPalette('mocha').accent).toBe('#d4af6a');
+    expect(getPalette('latte').bgBase).toBe('#fbf6ee');
+    expect(getChartColors('mocha')).toHaveLength(8);
+    expect(budgetLevel(500, 1000)).toBe('ok');
+    expect(budgetLevel(850, 1000)).toBe('warn');
+    expect(budgetLevel(1100, 1000)).toBe('over');
 
     useUiStore.getState().setSelectedMonth('2026-11');
     useUiStore.getState().setFontScale(1.15);

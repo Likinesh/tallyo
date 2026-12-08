@@ -11,6 +11,7 @@ import {
   type Category,
   type Transaction,
 } from '@tallyo/core';
+import { budgetLevel, getChartColors, getPalette, radius, type ThemeName } from '@tallyo/ui/tokens';
 
 interface DashboardData {
   month: string;
@@ -51,15 +52,10 @@ function formatMonthPill(monthKey: string): string {
   return `${label} '${(yearStr ?? '').slice(-2)}`;
 }
 
-const cardStyle = {
-  background: '#111827',
-  border: '1px solid #1E293B',
-  borderRadius: 12,
-  padding: 16,
-} as const;
-
-/** Read-only PWA companion dashboard & Expense Canvas for Tallyo. */
+/** Read-only PWA companion dashboard & Expense Canvas for Tallyo (Mocha & Latte theme). */
 export default function CompanionDashboardPage() {
+  const [themeName, setThemeName] = useState<ThemeName>('mocha');
+  const [hideAmounts, setHideAmounts] = useState(false);
   const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -77,6 +73,51 @@ export default function CompanionDashboardPage() {
   const [ledgerPage, setLedgerPage] = useState(0);
   const [budgetTargetDrafts, setBudgetTargetDrafts] = useState<Record<string, string>>({});
   const [budgetOverridesMinor, setBudgetOverridesMinor] = useState<Record<string, number>>({});
+
+  const p = getPalette(themeName);
+  const chartColors = getChartColors(themeName);
+  const money = (minor: number, currency?: string) =>
+    hideAmounts ? '••••••' : formatMoney(minor, currency ? { currency } : undefined);
+
+  const cardStyle = {
+    background: p.bgSurface,
+    border: `1px solid ${p.borderSubtle}`,
+    borderRadius: radius.card,
+    padding: 18,
+  } as const;
+
+  const inputStyle = {
+    padding: '8px 12px',
+    borderRadius: radius.control,
+    border: `1px solid ${p.border}`,
+    background: p.bgRaised,
+    color: p.text,
+    fontSize: 13,
+  } as const;
+
+  const kpiLabelStyle = {
+    color: p.textMuted,
+    fontSize: 11,
+    fontWeight: 600,
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase' as const,
+  };
+
+  const kpiValueStyle = {
+    fontFamily: 'Georgia, serif',
+    fontVariantNumeric: 'tabular-nums' as const,
+    fontSize: 28,
+    fontWeight: 600,
+    lineHeight: 1.15,
+    marginTop: 6,
+  };
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.body.style.backgroundColor = p.bgBase;
+      document.body.style.color = p.text;
+    }
+  }, [p.bgBase, p.text]);
 
   async function loadDashboard(bearer: string) {
     const res = await fetch('/api/dashboard', {
@@ -169,6 +210,16 @@ export default function CompanionDashboardPage() {
     ? Math.max(1, ...canvasAnalytics.monthlyComparison.map((c) => c.totalSpentMinor))
     : 1;
 
+  const categoryColorMap = useMemo(() => {
+    if (!canvasAnalytics) return new Map<string, string>();
+    return new Map(
+      canvasAnalytics.categoryShares.map((c, idx) => [
+        c.categoryName,
+        chartColors[idx % chartColors.length] ?? c.color,
+      ]),
+    );
+  }, [canvasAnalytics, chartColors]);
+
   const searchLower = ledgerSearch.trim().toLowerCase();
   const filteredLedger = canvasAnalytics
     ? canvasAnalytics.ledgerRows.filter((row) => {
@@ -190,7 +241,7 @@ export default function CompanionDashboardPage() {
     : [];
 
   return (
-    <main style={{ maxWidth: 1120, margin: '0 auto', padding: 24 }}>
+    <main style={{ maxWidth: 1160, margin: '0 auto', padding: 24, color: p.text }}>
       <header
         style={{
           display: 'flex',
@@ -198,82 +249,131 @@ export default function CompanionDashboardPage() {
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: 12,
+          paddingBottom: 16,
+          borderBottom: `1px solid ${p.borderSubtle}`,
         }}
       >
         <div>
-          <h1 style={{ margin: 0, fontSize: 28 }}>Tallyo Companion</h1>
-          <p style={{ color: '#94A3B8', marginTop: 4 }}>
-            Monthly Expense Tracker Canvas & Synced Overview
+          <h1
+            style={{
+              margin: 0,
+              fontSize: 28,
+              fontFamily: 'Georgia, serif',
+              color: p.accentText,
+            }}
+          >
+            Tallyo Companion
+          </h1>
+          <p style={{ color: p.textMuted, marginTop: 4, marginBottom: 0, fontSize: 13 }}>
+            Monthly Expense Tracker Canvas & Private Ledger Overview
           </p>
         </div>
-        {token ? (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {data?.canvas ? (
-              <div
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => setHideAmounts((prev) => !prev)}
+            style={{
+              padding: '7px 12px',
+              borderRadius: radius.control,
+              border: `1px solid ${p.border}`,
+              background: p.bgRaised,
+              color: p.text2,
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {hideAmounts ? 'Show ₹' : 'Hide ₹'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setThemeName((prev) => (prev === 'mocha' ? 'latte' : 'mocha'))}
+            style={{
+              padding: '7px 12px',
+              borderRadius: radius.control,
+              border: `1px solid ${p.border}`,
+              background: p.bgRaised,
+              color: p.accentText,
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {themeName === 'mocha' ? 'Latte' : 'Mocha'}
+          </button>
+
+          {token ? (
+            <>
+              {data?.canvas ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    background: p.bgSurface,
+                    border: `1px solid ${p.borderSubtle}`,
+                    borderRadius: radius.control,
+                    padding: 3,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setMainView('canvas')}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 6,
+                      border: 'none',
+                      background: mainView === 'canvas' ? p.accent : 'transparent',
+                      color: mainView === 'canvas' ? p.accentContrast : p.text2,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Expense Canvas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMainView('overview')}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 6,
+                      border: 'none',
+                      background: mainView === 'overview' ? p.accent : 'transparent',
+                      color: mainView === 'overview' ? p.accentContrast : p.text2,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Overview
+                  </button>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined') {
+                    window.sessionStorage.removeItem('tallyo_companion_token');
+                  }
+                  setToken(null);
+                  setData(null);
+                }}
                 style={{
-                  display: 'flex',
-                  background: '#111827',
-                  border: '1px solid #1E293B',
-                  borderRadius: 8,
-                  padding: 3,
+                  padding: '8px 14px',
+                  borderRadius: radius.control,
+                  border: `1px solid ${p.border}`,
+                  background: p.bgRaised,
+                  color: p.text,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
                 }}
               >
-                <button
-                  type="button"
-                  onClick={() => setMainView('canvas')}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 6,
-                    border: 'none',
-                    background: mainView === 'canvas' ? '#4F46E5' : 'transparent',
-                    color: '#F8FAFC',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Expense Canvas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMainView('overview')}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 6,
-                    border: 'none',
-                    background: mainView === 'overview' ? '#4F46E5' : 'transparent',
-                    color: '#F8FAFC',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Overview
-                </button>
-              </div>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== 'undefined') {
-                  window.sessionStorage.removeItem('tallyo_companion_token');
-                }
-                setToken(null);
-                setData(null);
-              }}
-              style={{
-                padding: '8px 14px',
-                borderRadius: 8,
-                border: '1px solid #334155',
-                background: '#1E293B',
-                color: '#F8FAFC',
-                cursor: 'pointer',
-              }}
-            >
-              Sign out
-            </button>
-          </div>
-        ) : null}
+                Sign out
+              </button>
+            </>
+          ) : null}
+        </div>
       </header>
 
       {!token ? (
@@ -282,8 +382,8 @@ export default function CompanionDashboardPage() {
           aria-label="Sign in to read-only companion"
           style={{
             ...cardStyle,
-            marginTop: 24,
-            padding: 20,
+            marginTop: 28,
+            padding: 22,
             display: 'grid',
             gap: 12,
             maxWidth: 420,
@@ -299,10 +399,10 @@ export default function CompanionDashboardPage() {
               style={{
                 flex: 1,
                 padding: '8px 12px',
-                borderRadius: 8,
-                border: '1px solid #334155',
-                background: authMode === 'sign-in' ? '#1E293B' : 'transparent',
-                color: '#F8FAFC',
+                borderRadius: radius.control,
+                border: `1px solid ${authMode === 'sign-in' ? p.accent : p.border}`,
+                background: authMode === 'sign-in' ? p.bgRaised : 'transparent',
+                color: authMode === 'sign-in' ? p.accentText : p.text2,
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
@@ -318,10 +418,10 @@ export default function CompanionDashboardPage() {
               style={{
                 flex: 1,
                 padding: '8px 12px',
-                borderRadius: 8,
-                border: '1px solid #334155',
-                background: authMode === 'sign-up' ? '#1E293B' : 'transparent',
-                color: '#F8FAFC',
+                borderRadius: radius.control,
+                border: `1px solid ${authMode === 'sign-up' ? p.accent : p.border}`,
+                background: authMode === 'sign-up' ? p.bgRaised : 'transparent',
+                color: authMode === 'sign-up' ? p.accentText : p.text2,
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
@@ -331,58 +431,40 @@ export default function CompanionDashboardPage() {
           </div>
 
           {authMode === 'sign-up' ? (
-            <label style={{ display: 'grid', gap: 4 }}>
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, color: p.text2 }}>
               <span>Name</span>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Your name"
-                style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  border: '1px solid #334155',
-                  background: '#0B1120',
-                  color: '#F8FAFC',
-                }}
+                style={inputStyle}
               />
             </label>
           ) : null}
 
-          <label style={{ display: 'grid', gap: 4 }}>
+          <label style={{ display: 'grid', gap: 4, fontSize: 13, color: p.text2 }}>
             <span>Email</span>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              style={{
-                padding: 10,
-                borderRadius: 8,
-                border: '1px solid #334155',
-                background: '#0B1120',
-                color: '#F8FAFC',
-              }}
+              style={inputStyle}
             />
           </label>
-          <label style={{ display: 'grid', gap: 4 }}>
+          <label style={{ display: 'grid', gap: 4, fontSize: 13, color: p.text2 }}>
             <span>Password</span>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              style={{
-                padding: 10,
-                borderRadius: 8,
-                border: '1px solid #334155',
-                background: '#0B1120',
-                color: '#F8FAFC',
-              }}
+              style={inputStyle}
             />
           </label>
           {error ? (
-            <p role="alert" style={{ color: '#F87171', margin: 0 }}>
+            <p role="alert" style={{ color: p.danger, margin: 0, fontSize: 13 }}>
               {error}
             </p>
           ) : null}
@@ -390,10 +472,10 @@ export default function CompanionDashboardPage() {
             type="submit"
             style={{
               padding: 12,
-              borderRadius: 8,
+              borderRadius: radius.control,
               border: 'none',
-              background: '#14B8A6',
-              color: '#042F2E',
+              background: p.accent,
+              color: p.accentContrast,
               fontWeight: 700,
               cursor: 'pointer',
             }}
@@ -414,10 +496,10 @@ export default function CompanionDashboardPage() {
                 }}
                 style={{
                   padding: '6px 14px',
-                  borderRadius: 999,
-                  border: '1px solid #334155',
-                  background: scopeMonth === 'ALL' ? '#4F46E5' : '#111827',
-                  color: '#F8FAFC',
+                  borderRadius: radius.pill,
+                  border: `1px solid ${scopeMonth === 'ALL' ? p.accent : p.borderSubtle}`,
+                  background: scopeMonth === 'ALL' ? p.accent : p.bgRaised,
+                  color: scopeMonth === 'ALL' ? p.accentContrast : p.text2,
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -435,10 +517,10 @@ export default function CompanionDashboardPage() {
                   }}
                   style={{
                     padding: '6px 14px',
-                    borderRadius: 999,
-                    border: '1px solid #334155',
-                    background: scopeMonth === m ? '#4F46E5' : '#111827',
-                    color: '#F8FAFC',
+                    borderRadius: radius.pill,
+                    border: `1px solid ${scopeMonth === m ? p.accent : p.borderSubtle}`,
+                    background: scopeMonth === m ? p.accent : p.bgRaised,
+                    color: scopeMonth === m ? p.accentContrast : p.text2,
                     fontSize: 12,
                     fontWeight: 600,
                     cursor: 'pointer',
@@ -447,7 +529,7 @@ export default function CompanionDashboardPage() {
                   {formatMonthPill(m)}
                 </button>
               ))}
-              <span style={{ marginLeft: 'auto', fontSize: 12, color: '#94A3B8' }}>
+              <span style={{ marginLeft: 'auto', fontSize: 12, color: p.textMuted }}>
                 {canvasAnalytics.kpis.transactionCount} entries
                 {canvasAnalytics.kpis.startDate && canvasAnalytics.kpis.endDate
                   ? ` · ${formatDate(canvasAnalytics.kpis.startDate)} – ${formatDate(canvasAnalytics.kpis.endDate)}`
@@ -464,49 +546,44 @@ export default function CompanionDashboardPage() {
               }}
             >
               <div style={cardStyle}>
-                <div style={{ color: '#94A3B8', fontSize: 12 }}>Total Spent</div>
-                <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
-                  {formatMoney(canvasAnalytics.kpis.totalSpentMinor)}
-                </div>
-                <div style={{ color: '#94A3B8', fontSize: 12, marginTop: 4 }}>
-                  Net Routine (Excl. Rent):{' '}
-                  {formatMoney(canvasAnalytics.kpis.routineLivingSpentMinor)}
+                <div style={kpiLabelStyle}>Total Spent</div>
+                <div style={kpiValueStyle}>{money(canvasAnalytics.kpis.totalSpentMinor)}</div>
+                <div style={{ color: p.text2, fontSize: 12, marginTop: 6 }}>
+                  Net Routine (Excl. Rent): {money(canvasAnalytics.kpis.routineLivingSpentMinor)}
                 </div>
               </div>
 
               <div style={cardStyle}>
-                <div style={{ color: '#94A3B8', fontSize: 12 }}>
-                  Daily Average (Excl. 1RK & PG Rent)
+                <div style={kpiLabelStyle}>Daily Average (Excl. Rent)</div>
+                <div style={{ ...kpiValueStyle, color: p.accentText }}>
+                  {money(canvasAnalytics.kpis.dailyAverageExclRentMinor)}
                 </div>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#818CF8', marginTop: 4 }}>
-                  {formatMoney(canvasAnalytics.kpis.dailyAverageExclRentMinor)}
-                </div>
-                <div style={{ color: '#94A3B8', fontSize: 12, marginTop: 4 }}>
+                <div style={{ color: p.text2, fontSize: 12, marginTop: 6 }}>
                   {canvasAnalytics.kpis.calendarDays} calendar days (
                   {canvasAnalytics.kpis.loggedDatesCount} logged)
                 </div>
               </div>
 
               <div style={cardStyle}>
-                <div style={{ color: '#94A3B8', fontSize: 12 }}>Highest Spend Category</div>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#FBBF24', marginTop: 4 }}>
+                <div style={kpiLabelStyle}>Highest Spend Category</div>
+                <div style={{ ...kpiValueStyle, fontSize: 24 }}>
                   {canvasAnalytics.kpis.highestCategory?.categoryName ?? '—'}
                 </div>
-                <div style={{ color: '#94A3B8', fontSize: 12, marginTop: 4 }}>
+                <div style={{ color: p.accentText, fontSize: 12, marginTop: 6 }}>
                   {canvasAnalytics.kpis.highestCategory
-                    ? `${canvasAnalytics.kpis.highestCategory.sharePercent}% share · ${formatMoney(canvasAnalytics.kpis.highestCategory.spentMinor)}`
+                    ? `${canvasAnalytics.kpis.highestCategory.sharePercent}% share · ${money(canvasAnalytics.kpis.highestCategory.spentMinor)}`
                     : 'No category spend'}
                 </div>
               </div>
 
               <div style={cardStyle}>
-                <div style={{ color: '#94A3B8', fontSize: 12 }}>Peak Expense Day</div>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#F87171', marginTop: 4 }}>
+                <div style={kpiLabelStyle}>Peak Expense Day</div>
+                <div style={{ ...kpiValueStyle, color: p.warnText }}>
                   {canvasAnalytics.kpis.peakDay
-                    ? formatMoney(canvasAnalytics.kpis.peakDay.spentMinor)
+                    ? money(canvasAnalytics.kpis.peakDay.spentMinor)
                     : '—'}
                 </div>
-                <div style={{ color: '#94A3B8', fontSize: 12, marginTop: 4 }}>
+                <div style={{ color: p.text2, fontSize: 12, marginTop: 6 }}>
                   {canvasAnalytics.kpis.peakDay
                     ? formatDate(canvasAnalytics.kpis.peakDay.occurredOn)
                     : 'No expenses'}
@@ -520,7 +597,7 @@ export default function CompanionDashboardPage() {
                 display: 'flex',
                 flexWrap: 'wrap',
                 gap: 8,
-                borderBottom: '1px solid #1E293B',
+                borderBottom: `1px solid ${p.borderSubtle}`,
                 paddingBottom: 10,
               }}
             >
@@ -538,10 +615,10 @@ export default function CompanionDashboardPage() {
                   onClick={() => setSubTab(tab.id)}
                   style={{
                     padding: '7px 14px',
-                    borderRadius: 8,
-                    border: 'none',
-                    background: subTab === tab.id ? '#F8FAFC' : '#111827',
-                    color: subTab === tab.id ? '#0F172A' : '#CBD5E1',
+                    borderRadius: radius.control,
+                    border: `1px solid ${subTab === tab.id ? p.accent : 'transparent'}`,
+                    background: subTab === tab.id ? p.bgRaised : 'transparent',
+                    color: subTab === tab.id ? p.accentText : p.text2,
                     fontSize: 13,
                     fontWeight: 600,
                     cursor: 'pointer',
@@ -574,7 +651,7 @@ export default function CompanionDashboardPage() {
                           key={card.month}
                           style={{
                             ...cardStyle,
-                            borderColor: scopeMonth === card.month ? '#6366F1' : '#1E293B',
+                            borderColor: scopeMonth === card.month ? p.accent : p.borderSubtle,
                           }}
                         >
                           <div
@@ -594,7 +671,7 @@ export default function CompanionDashboardPage() {
                               style={{
                                 background: 'none',
                                 border: 'none',
-                                color: '#818CF8',
+                                color: p.accentText,
                                 fontSize: 12,
                                 fontWeight: 600,
                                 cursor: 'pointer',
@@ -604,26 +681,27 @@ export default function CompanionDashboardPage() {
                             </button>
                           </div>
 
-                          <div style={{ marginTop: 10, fontSize: 12, display: 'grid', gap: 8 }}>
+                          <div style={{ marginTop: 12, fontSize: 12, display: 'grid', gap: 8 }}>
                             <div>
                               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                <span style={{ color: '#94A3B8' }}>Total Outflow</span>
-                                <strong>{formatMoney(card.totalSpentMinor)}</strong>
+                                <span style={{ color: p.text2 }}>Total Outflow</span>
+                                <strong>{money(card.totalSpentMinor)}</strong>
                               </div>
                               <div
                                 style={{
-                                  height: 6,
-                                  background: '#1E293B',
-                                  borderRadius: 999,
+                                  height: 8,
+                                  background: p.bgRaised,
+                                  borderRadius: radius.pill,
                                   marginTop: 4,
+                                  overflow: 'hidden',
                                 }}
                               >
                                 <div
                                   style={{
-                                    height: 6,
+                                    height: 8,
                                     width: `${Math.min(100, totalPct)}%`,
-                                    background: '#6366F1',
-                                    borderRadius: 999,
+                                    background: p.accent,
+                                    borderRadius: radius.pill,
                                   }}
                                 />
                               </div>
@@ -631,23 +709,26 @@ export default function CompanionDashboardPage() {
 
                             <div>
                               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                <span style={{ color: '#94A3B8' }}>Living Routine</span>
-                                <strong>{formatMoney(card.livingRoutineMinor)}</strong>
+                                <span style={{ color: p.text2 }}>Living Routine</span>
+                                <strong style={{ color: p.positive }}>
+                                  {money(card.livingRoutineMinor)}
+                                </strong>
                               </div>
                               <div
                                 style={{
-                                  height: 6,
-                                  background: '#1E293B',
-                                  borderRadius: 999,
+                                  height: 8,
+                                  background: p.bgRaised,
+                                  borderRadius: radius.pill,
                                   marginTop: 4,
+                                  overflow: 'hidden',
                                 }}
                               >
                                 <div
                                   style={{
-                                    height: 6,
+                                    height: 8,
                                     width: `${Math.min(100, routinePct)}%`,
-                                    background: '#10B981',
-                                    borderRadius: 999,
+                                    background: p.positive,
+                                    borderRadius: radius.pill,
                                   }}
                                 />
                               </div>
@@ -658,7 +739,7 @@ export default function CompanionDashboardPage() {
                             style={{
                               marginTop: 12,
                               paddingTop: 10,
-                              borderTop: '1px solid #1E293B',
+                              borderTop: `1px solid ${p.borderSubtle}`,
                               display: 'grid',
                               gridTemplateColumns: '1fr 1fr',
                               gap: 8,
@@ -666,20 +747,22 @@ export default function CompanionDashboardPage() {
                             }}
                           >
                             <div>
-                              <div style={{ color: '#94A3B8' }}>Daily Avg (Excl. Rent)</div>
-                              <strong>{formatMoney(card.dailyAvgExclRentMinor)}</strong>
+                              <div style={{ color: p.textMuted }}>Daily Avg (Excl. Rent)</div>
+                              <strong>{money(card.dailyAvgExclRentMinor)}</strong>
                             </div>
                             <div>
-                              <div style={{ color: '#94A3B8' }}>Rent Subtracted</div>
-                              <strong>{formatMoney(card.housingSpentMinor)}</strong>
+                              <div style={{ color: p.textMuted }}>Rent Subtracted</div>
+                              <strong>{money(card.housingSpentMinor)}</strong>
                             </div>
                             <div>
-                              <div style={{ color: '#94A3B8' }}>Transactions</div>
+                              <div style={{ color: p.textMuted }}>Transactions</div>
                               <strong>{card.transactionCount}</strong>
                             </div>
                             <div>
-                              <div style={{ color: '#94A3B8' }}>Highest Category</div>
-                              <strong>{card.highestCategoryName ?? '—'}</strong>
+                              <div style={{ color: p.textMuted }}>Highest Category</div>
+                              <strong style={{ color: p.accentText }}>
+                                {card.highestCategoryName ?? '—'}
+                              </strong>
                             </div>
                           </div>
                         </div>
@@ -698,38 +781,42 @@ export default function CompanionDashboardPage() {
                   <div style={cardStyle}>
                     <h3 style={{ margin: '0 0 12px', fontSize: 16 }}>Category Totals & Share</h3>
                     <div style={{ display: 'grid', gap: 10 }}>
-                      {canvasAnalytics.categoryShares.map((cat) => (
-                        <div key={cat.categoryName} style={{ fontSize: 13 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span>
-                              {cat.categoryName}
-                              {DEFAULT_HOUSING_CATEGORY_NAMES.includes(cat.categoryName)
-                                ? ' · Housing'
-                                : ''}
-                            </span>
-                            <strong>
-                              {formatMoney(cat.spentMinor)} ({cat.sharePercent}%)
-                            </strong>
-                          </div>
-                          <div
-                            style={{
-                              height: 6,
-                              background: '#1E293B',
-                              borderRadius: 999,
-                              marginTop: 4,
-                            }}
-                          >
+                      {canvasAnalytics.categoryShares.map((cat, idx) => {
+                        const barColor = chartColors[idx % chartColors.length] ?? cat.color;
+                        return (
+                          <div key={cat.categoryName} style={{ fontSize: 13 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                              <span>
+                                {cat.categoryName}
+                                {DEFAULT_HOUSING_CATEGORY_NAMES.includes(cat.categoryName)
+                                  ? ' · Housing'
+                                  : ''}
+                              </span>
+                              <strong>
+                                {money(cat.spentMinor)} ({cat.sharePercent}%)
+                              </strong>
+                            </div>
                             <div
                               style={{
-                                height: 6,
-                                width: `${Math.min(100, cat.sharePercent)}%`,
-                                background: cat.color,
-                                borderRadius: 999,
+                                height: 8,
+                                background: p.bgRaised,
+                                borderRadius: radius.pill,
+                                marginTop: 4,
+                                overflow: 'hidden',
                               }}
-                            />
+                            >
+                              <div
+                                style={{
+                                  height: 8,
+                                  width: `${Math.min(100, cat.sharePercent)}%`,
+                                  background: barColor,
+                                  borderRadius: radius.pill,
+                                }}
+                              />
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -740,42 +827,33 @@ export default function CompanionDashboardPage() {
                         display: 'grid',
                         gridTemplateColumns: 'repeat(3, 1fr)',
                         gap: 8,
-                        background: '#0B1120',
+                        background: p.bgRaised,
                         padding: 12,
-                        borderRadius: 8,
+                        borderRadius: radius.control,
                         fontSize: 12,
                       }}
                     >
                       <div>
-                        <div style={{ color: '#94A3B8' }}>Total Days</div>
+                        <div style={{ color: p.textMuted }}>Total Days</div>
                         <strong style={{ fontSize: 16 }}>
                           {canvasAnalytics.kpis.calendarDays}
                         </strong>
                       </div>
                       <div>
-                        <div style={{ color: '#94A3B8' }}>Rent Subtracted</div>
+                        <div style={{ color: p.textMuted }}>Rent Subtracted</div>
                         <strong style={{ fontSize: 14 }}>
-                          {formatMoney(canvasAnalytics.kpis.housingSpentMinor)}
+                          {money(canvasAnalytics.kpis.housingSpentMinor)}
                         </strong>
                       </div>
                       <div>
-                        <div style={{ color: '#94A3B8' }}>Routine Remaining</div>
-                        <strong style={{ fontSize: 14, color: '#4ADE80' }}>
-                          {formatMoney(canvasAnalytics.kpis.routineLivingSpentMinor)}
+                        <div style={{ color: p.textMuted }}>Routine Remaining</div>
+                        <strong style={{ fontSize: 14, color: p.positive }}>
+                          {money(canvasAnalytics.kpis.routineLivingSpentMinor)}
                         </strong>
                       </div>
                     </div>
 
-                    <div
-                      style={{
-                        marginTop: 14,
-                        fontSize: 11,
-                        textTransform: 'uppercase',
-                        color: '#94A3B8',
-                      }}
-                    >
-                      Top 5 Daily Spends
-                    </div>
+                    <div style={{ ...kpiLabelStyle, marginTop: 14 }}>Top 5 Daily Spends</div>
                     <div style={{ marginTop: 8, display: 'grid', gap: 8, fontSize: 13 }}>
                       {canvasAnalytics.topDailySpends.slice(0, 5).map((d) => (
                         <div
@@ -783,12 +861,12 @@ export default function CompanionDashboardPage() {
                           style={{
                             display: 'flex',
                             justifyContent: 'space-between',
-                            borderBottom: '1px solid #1E293B',
+                            borderBottom: `1px solid ${p.borderSubtle}`,
                             paddingBottom: 6,
                           }}
                         >
-                          <span>{formatDate(d.occurredOn)}</span>
-                          <strong style={{ color: '#F87171' }}>{formatMoney(d.spentMinor)}</strong>
+                          <span style={{ color: p.text2 }}>{formatDate(d.occurredOn)}</span>
+                          <strong style={{ color: p.warnText }}>−{money(d.spentMinor)}</strong>
                         </div>
                       ))}
                     </div>
@@ -810,15 +888,7 @@ export default function CompanionDashboardPage() {
                       setLedgerSearch(e.target.value);
                       setLedgerPage(0);
                     }}
-                    style={{
-                      flex: 1,
-                      minWidth: 220,
-                      padding: 9,
-                      borderRadius: 8,
-                      border: '1px solid #334155',
-                      background: '#111827',
-                      color: '#F8FAFC',
-                    }}
+                    style={{ ...inputStyle, flex: 1, minWidth: 220 }}
                   />
                   <select
                     aria-label="Filter ledger by category"
@@ -827,13 +897,7 @@ export default function CompanionDashboardPage() {
                       setLedgerCategory(e.target.value);
                       setLedgerPage(0);
                     }}
-                    style={{
-                      padding: 9,
-                      borderRadius: 8,
-                      border: '1px solid #334155',
-                      background: '#111827',
-                      color: '#F8FAFC',
-                    }}
+                    style={inputStyle}
                   >
                     <option value="">All Categories</option>
                     {ledgerCategories.map((c) => (
@@ -842,7 +906,7 @@ export default function CompanionDashboardPage() {
                       </option>
                     ))}
                   </select>
-                  <span style={{ fontSize: 12, color: '#94A3B8' }}>
+                  <span style={{ fontSize: 12, color: p.textMuted }}>
                     {filteredLedger.length} entries
                   </span>
                 </div>
@@ -850,7 +914,7 @@ export default function CompanionDashboardPage() {
                 <div style={{ ...cardStyle, padding: 0, overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ background: '#0F172A', color: '#94A3B8', textAlign: 'left' }}>
+                      <tr style={{ background: p.bgRaised, color: p.textMuted, textAlign: 'left' }}>
                         <th style={{ padding: '10px 14px' }}>Date</th>
                         <th style={{ padding: '10px 14px' }}>Category</th>
                         <th style={{ padding: '10px 14px' }}>Description</th>
@@ -860,8 +924,13 @@ export default function CompanionDashboardPage() {
                     </thead>
                     <tbody>
                       {pagedLedger.map((row) => (
-                        <tr key={row.transaction.id} style={{ borderTop: '1px solid #1E293B' }}>
-                          <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
+                        <tr
+                          key={row.transaction.id}
+                          style={{ borderTop: `1px solid ${p.borderSubtle}` }}
+                        >
+                          <td
+                            style={{ padding: '10px 14px', whiteSpace: 'nowrap', color: p.text2 }}
+                          >
                             {formatDate(row.occurredOn)}
                             {row.isSameDayContinuation ? (
                               <span
@@ -869,9 +938,10 @@ export default function CompanionDashboardPage() {
                                   marginLeft: 8,
                                   fontSize: 10,
                                   padding: '2px 6px',
-                                  borderRadius: 999,
-                                  background: '#1E293B',
-                                  color: '#CBD5E1',
+                                  borderRadius: radius.pill,
+                                  background: p.bgRaised,
+                                  color: p.text2,
+                                  border: `1px solid ${p.borderSubtle}`,
                                 }}
                               >
                                 same day
@@ -884,8 +954,9 @@ export default function CompanionDashboardPage() {
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: 6,
-                                border: '1px solid #334155',
-                                borderRadius: 999,
+                                border: `1px solid ${p.borderSubtle}`,
+                                background: p.bgRaised,
+                                borderRadius: radius.pill,
                                 padding: '2px 8px',
                                 fontSize: 12,
                               }}
@@ -894,8 +965,9 @@ export default function CompanionDashboardPage() {
                                 style={{
                                   width: 8,
                                   height: 8,
-                                  borderRadius: 999,
-                                  background: row.categoryColor,
+                                  borderRadius: radius.pill,
+                                  background:
+                                    categoryColorMap.get(row.categoryName) ?? row.categoryColor,
                                 }}
                               />
                               {row.categoryName}
@@ -908,23 +980,23 @@ export default function CompanionDashboardPage() {
                             style={{
                               padding: '10px 14px',
                               textAlign: 'right',
-                              color: '#F87171',
+                              color: p.text,
                               fontWeight: 600,
+                              fontVariantNumeric: 'tabular-nums',
                             }}
                           >
-                            {formatMoney(row.amountSpentMinor, {
-                              currency: row.transaction.currency,
-                            })}
+                            −{money(row.amountSpentMinor, row.transaction.currency)}
                           </td>
                           <td
                             style={{
                               padding: '10px 14px',
                               textAlign: 'right',
-                              color: '#CBD5E1',
+                              color: p.accentText,
                               fontWeight: 600,
+                              fontVariantNumeric: 'tabular-nums',
                             }}
                           >
-                            {row.dayTotalMinor !== null ? formatMoney(row.dayTotalMinor) : '—'}
+                            {row.dayTotalMinor !== null ? money(row.dayTotalMinor) : '—'}
                           </td>
                         </tr>
                       ))}
@@ -938,7 +1010,7 @@ export default function CompanionDashboardPage() {
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     fontSize: 12,
-                    color: '#94A3B8',
+                    color: p.textMuted,
                   }}
                 >
                   <span>
@@ -948,13 +1020,13 @@ export default function CompanionDashboardPage() {
                     <button
                       type="button"
                       disabled={safePage === 0}
-                      onClick={() => setLedgerPage((p) => Math.max(0, p - 1))}
+                      onClick={() => setLedgerPage((prev) => Math.max(0, prev - 1))}
                       style={{
                         padding: '6px 12px',
-                        borderRadius: 6,
-                        border: '1px solid #334155',
-                        background: '#111827',
-                        color: '#F8FAFC',
+                        borderRadius: radius.control,
+                        border: `1px solid ${p.border}`,
+                        background: p.bgRaised,
+                        color: p.text,
                         cursor: safePage === 0 ? 'not-allowed' : 'pointer',
                       }}
                     >
@@ -963,13 +1035,13 @@ export default function CompanionDashboardPage() {
                     <button
                       type="button"
                       disabled={safePage + 1 >= totalPages}
-                      onClick={() => setLedgerPage((p) => Math.min(totalPages - 1, p + 1))}
+                      onClick={() => setLedgerPage((prev) => Math.min(totalPages - 1, prev + 1))}
                       style={{
                         padding: '6px 12px',
-                        borderRadius: 6,
-                        border: '1px solid #334155',
-                        background: '#111827',
-                        color: '#F8FAFC',
+                        borderRadius: radius.control,
+                        border: `1px solid ${p.border}`,
+                        background: p.bgRaised,
+                        color: p.text,
                         cursor: safePage + 1 >= totalPages ? 'not-allowed' : 'pointer',
                       }}
                     >
@@ -983,8 +1055,8 @@ export default function CompanionDashboardPage() {
             {/* Sub-tab 3: Budget vs Actuals */}
             {subTab === 'budgets' && (
               <div style={{ display: 'grid', gap: 12 }}>
-                <div style={{ fontSize: 12, color: '#94A3B8' }}>
-                  Simulate monthly targets interactively below (synced budget edits happen in
+                <div style={{ fontSize: 12, color: p.textMuted }}>
+                  Simulate monthly targets interactively below (synced budget edits save from
                   Desktop & Mobile).
                 </div>
                 <div
@@ -998,18 +1070,16 @@ export default function CompanionDashboardPage() {
                     const draft =
                       budgetTargetDrafts[row.categoryId] ??
                       (row.targetMinor > 0 ? String(row.targetMinor / 100) : '');
-                    const isOver = row.targetMinor > 0 && row.actualSpentMinor > row.targetMinor;
+                    const level = budgetLevel(row.actualSpentMinor, row.targetMinor);
+                    const levelColor =
+                      level === 'over' ? p.danger : level === 'warn' ? p.warn : p.accent;
+                    const levelTextColor =
+                      level === 'over' ? p.danger : level === 'warn' ? p.warnText : p.accentText;
                     return (
                       <div key={row.categoryId} style={cardStyle}>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <strong>{row.categoryName}</strong>
-                          <span
-                            style={{
-                              fontSize: 12,
-                              color: isOver ? '#F87171' : '#4ADE80',
-                              fontWeight: 600,
-                            }}
-                          >
+                          <span style={{ fontSize: 12, color: levelTextColor, fontWeight: 600 }}>
                             {row.percentUsed !== null ? `${row.percentUsed}% used` : 'No target'}
                           </span>
                         </div>
@@ -1023,41 +1093,42 @@ export default function CompanionDashboardPage() {
                           }}
                         >
                           <div>
-                            <div style={{ color: '#94A3B8' }}>Actual</div>
-                            <strong>{formatMoney(row.actualSpentMinor)}</strong>
+                            <div style={{ color: p.textMuted }}>Actual</div>
+                            <strong>{money(row.actualSpentMinor)}</strong>
                           </div>
                           <div>
-                            <div style={{ color: '#94A3B8' }}>Target</div>
+                            <div style={{ color: p.textMuted }}>Target</div>
                             <strong>
-                              {row.targetMinor > 0 ? formatMoney(row.targetMinor) : 'Not set'}
+                              {row.targetMinor > 0 ? money(row.targetMinor) : 'Not set'}
                             </strong>
                           </div>
                           <div>
-                            <div style={{ color: '#94A3B8' }}>
+                            <div style={{ color: p.textMuted }}>
                               {row.varianceMinor >= 0 ? 'Surplus' : 'Deficit'}
                             </div>
                             <strong
-                              style={{ color: row.varianceMinor >= 0 ? '#4ADE80' : '#F87171' }}
+                              style={{ color: row.varianceMinor >= 0 ? p.positive : p.danger }}
                             >
-                              {formatMoney(Math.abs(row.varianceMinor))}
+                              {money(Math.abs(row.varianceMinor))}
                             </strong>
                           </div>
                         </div>
 
                         <div
                           style={{
-                            height: 6,
-                            background: '#1E293B',
-                            borderRadius: 999,
+                            height: 8,
+                            background: p.bgRaised,
+                            borderRadius: radius.pill,
                             marginTop: 10,
+                            overflow: 'hidden',
                           }}
                         >
                           <div
                             style={{
-                              height: 6,
+                              height: 8,
                               width: `${Math.min(100, row.percentUsed ?? 0)}%`,
-                              background: isOver ? '#EF4444' : '#6366F1',
-                              borderRadius: 999,
+                              background: levelColor,
+                              borderRadius: radius.pill,
                             }}
                           />
                         </div>
@@ -1081,15 +1152,7 @@ export default function CompanionDashboardPage() {
                                 // Ignore partial typing until valid numeric amount
                               }
                             }}
-                            style={{
-                              flex: 1,
-                              padding: '6px 10px',
-                              borderRadius: 6,
-                              border: '1px solid #334155',
-                              background: '#0B1120',
-                              color: '#F8FAFC',
-                              fontSize: 12,
-                            }}
+                            style={{ ...inputStyle, flex: 1, fontSize: 12 }}
                           />
                         </div>
                       </div>
@@ -1110,19 +1173,15 @@ export default function CompanionDashboardPage() {
                   }}
                 >
                   <div style={cardStyle}>
-                    <div style={{ color: '#94A3B8', fontSize: 12 }}>
-                      Total Subtracted (1RK GGN & Noida PG)
-                    </div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#818CF8', marginTop: 4 }}>
-                      {formatMoney(canvasAnalytics.totalHousingMinor)}
+                    <div style={kpiLabelStyle}>Total Subtracted (1RK GGN & Noida PG)</div>
+                    <div style={{ ...kpiValueStyle, color: p.accentText }}>
+                      {money(canvasAnalytics.totalHousingMinor)}
                     </div>
                   </div>
                   <div style={cardStyle}>
-                    <div style={{ color: '#94A3B8', fontSize: 12 }}>
-                      Net Routine Living Spend Remaining
-                    </div>
-                    <div style={{ fontSize: 24, fontWeight: 700, color: '#4ADE80', marginTop: 4 }}>
-                      {formatMoney(canvasAnalytics.kpis.routineLivingSpentMinor)}
+                    <div style={kpiLabelStyle}>Net Routine Living Spend Remaining</div>
+                    <div style={{ ...kpiValueStyle, color: p.positive }}>
+                      {money(canvasAnalytics.kpis.routineLivingSpentMinor)}
                     </div>
                   </div>
                 </div>
@@ -1130,7 +1189,7 @@ export default function CompanionDashboardPage() {
                 <div style={{ ...cardStyle, padding: 0, overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ background: '#0F172A', color: '#94A3B8', textAlign: 'left' }}>
+                      <tr style={{ background: p.bgRaised, color: p.textMuted, textAlign: 'left' }}>
                         <th style={{ padding: '10px 14px' }}>Date</th>
                         <th style={{ padding: '10px 14px' }}>Lease / Category</th>
                         <th style={{ padding: '10px 14px' }}>Description</th>
@@ -1139,19 +1198,25 @@ export default function CompanionDashboardPage() {
                     </thead>
                     <tbody>
                       {canvasAnalytics.housingPayments.map((hp) => (
-                        <tr key={hp.transaction.id} style={{ borderTop: '1px solid #1E293B' }}>
-                          <td style={{ padding: '10px 14px' }}>{formatDate(hp.occurredOn)}</td>
+                        <tr
+                          key={hp.transaction.id}
+                          style={{ borderTop: `1px solid ${p.borderSubtle}` }}
+                        >
+                          <td style={{ padding: '10px 14px', color: p.text2 }}>
+                            {formatDate(hp.occurredOn)}
+                          </td>
                           <td style={{ padding: '10px 14px' }}>{hp.residenceName}</td>
-                          <td style={{ padding: '10px 14px' }}>{hp.description}</td>
+                          <td style={{ padding: '10px 14px', color: p.text2 }}>{hp.description}</td>
                           <td
                             style={{
                               padding: '10px 14px',
                               textAlign: 'right',
-                              color: '#818CF8',
+                              color: p.accentText,
                               fontWeight: 600,
+                              fontVariantNumeric: 'tabular-nums',
                             }}
                           >
-                            {formatMoney(hp.amountSpentMinor)}
+                            −{money(hp.amountSpentMinor)}
                           </td>
                         </tr>
                       ))}
@@ -1171,22 +1236,18 @@ export default function CompanionDashboardPage() {
               }}
             >
               <div style={cardStyle}>
-                <div style={{ color: '#94A3B8', fontSize: 13 }}>Net Worth</div>
-                <div style={{ fontSize: 24, fontWeight: 700 }}>
-                  {formatMoney(data.netWorthMinor)}
+                <div style={kpiLabelStyle}>Net Worth</div>
+                <div style={kpiValueStyle}>{money(data.netWorthMinor)}</div>
+              </div>
+              <div style={cardStyle}>
+                <div style={kpiLabelStyle}>Month Income ({data.month})</div>
+                <div style={{ ...kpiValueStyle, color: p.positive }}>
+                  +{money(data.monthIncomeMinor)}
                 </div>
               </div>
               <div style={cardStyle}>
-                <div style={{ color: '#94A3B8', fontSize: 13 }}>Month Income ({data.month})</div>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#4ADE80' }}>
-                  {formatMoney(data.monthIncomeMinor)}
-                </div>
-              </div>
-              <div style={cardStyle}>
-                <div style={{ color: '#94A3B8', fontSize: 13 }}>Month Spend ({data.month})</div>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#F87171' }}>
-                  {formatMoney(data.monthExpenseMinor)}
-                </div>
+                <div style={kpiLabelStyle}>Month Spend ({data.month})</div>
+                <div style={kpiValueStyle}>−{money(data.monthExpenseMinor)}</div>
               </div>
             </div>
 
@@ -1199,13 +1260,13 @@ export default function CompanionDashboardPage() {
                     display: 'flex',
                     justifyContent: 'space-between',
                     padding: '8px 0',
-                    borderBottom: '1px solid #1E293B',
+                    borderBottom: `1px solid ${p.borderSubtle}`,
                   }}
                 >
                   <span>
-                    {acc.name} ({acc.type})
+                    {acc.name} <span style={{ color: p.textMuted }}>({acc.type})</span>
                   </span>
-                  <strong>{formatMoney(acc.balanceMinor, { currency: acc.currency })}</strong>
+                  <strong>{money(acc.balanceMinor, acc.currency)}</strong>
                 </div>
               ))}
             </div>
@@ -1219,18 +1280,18 @@ export default function CompanionDashboardPage() {
                     display: 'flex',
                     justifyContent: 'space-between',
                     padding: '8px 0',
-                    borderBottom: '1px solid #1E293B',
+                    borderBottom: `1px solid ${p.borderSubtle}`,
                   }}
                 >
-                  <span>{cat.categoryName}</span>
-                  <strong>{formatMoney(cat.spentMinor)}</strong>
+                  <span style={{ color: p.text2 }}>{cat.categoryName}</span>
+                  <strong>{money(cat.spentMinor)}</strong>
                 </div>
               ))}
             </div>
           </section>
         )
       ) : (
-        <p style={{ marginTop: 24 }}>Loading dashboard...</p>
+        <p style={{ marginTop: 24, color: p.textMuted }}>Loading dashboard...</p>
       )}
     </main>
   );

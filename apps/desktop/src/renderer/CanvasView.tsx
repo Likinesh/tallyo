@@ -6,12 +6,14 @@ import {
   parseMoney,
   type Transaction,
 } from '@tallyo/core';
-import { useExpenseCanvas } from '@tallyo/ui';
+import { budgetLevel, getChartColors, useExpenseCanvas, type ThemeName } from '@tallyo/ui';
 
 type CanvasSubTab = 'summary' | 'ledger' | 'budgets' | 'housing';
 
 interface CanvasViewProps {
   activeMonth: string;
+  themeName: ThemeName;
+  hideAmounts?: boolean;
   onAddExpense: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
@@ -47,9 +49,11 @@ function formatMonthPill(monthKey: string): string {
   return `${label} '${(yearStr ?? '').slice(-2)}`;
 }
 
-/** Interactive Monthly Expense Tracker Canvas view for Tallyo Desktop. */
+/** Interactive Monthly Expense Tracker Canvas view for Tallyo Desktop (Mocha & Latte theme). */
 export function CanvasView({
   activeMonth,
+  themeName,
+  hideAmounts = false,
   onAddExpense,
   onEditTransaction,
   onDeleteTransaction,
@@ -65,10 +69,14 @@ export function CanvasView({
 
   const canvasQuery = useExpenseCanvas(scopeMonth);
   const canvas = canvasQuery.data;
+  const chartColors = getChartColors(themeName);
+
+  const money = (minor: number, currency?: string) =>
+    hideAmounts ? '••••••' : formatMoney(minor, currency ? { currency } : undefined);
 
   if (canvasQuery.isLoading && !canvas) {
     return (
-      <section aria-label="Expense Canvas" className="p-6 text-sm text-slate-500">
+      <section aria-label="Expense Canvas" className="p-6 text-sm text-ink-muted">
         Loading Monthly Expense Tracker Canvas...
       </section>
     );
@@ -76,7 +84,7 @@ export function CanvasView({
 
   if (!canvas) {
     return (
-      <section aria-label="Expense Canvas" className="p-6 text-sm text-rose-600">
+      <section aria-label="Expense Canvas" className="p-6 text-sm text-danger">
         Unable to load Expense Canvas data.
       </section>
     );
@@ -107,24 +115,27 @@ export function CanvasView({
   );
   const ledgerCategories = Array.from(new Set(canvas.ledgerRows.map((r) => r.categoryName))).sort();
 
+  const categoryColorMap = new Map(
+    canvas.categoryShares.map((c, idx) => [
+      c.categoryName,
+      chartColors[idx % chartColors.length] ?? c.color,
+    ]),
+  );
+
   return (
     <section aria-label="Expense Canvas" className="space-y-6">
       {/* Header & Month Scope Pills */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">Monthly Expense Tracker</h2>
-          <p className="text-xs text-slate-500">
-            Canvas analytics over {kpis.transactionCount} expenses ·{' '}
+          <h2 className="text-lg font-semibold tracking-tight text-ink">Monthly Expense Tracker</h2>
+          <p className="text-xs text-ink-muted">
+            Private ledger canvas · {kpis.transactionCount} expenses ·{' '}
             {kpis.startDate && kpis.endDate
               ? `${formatDate(kpis.startDate)} – ${formatDate(kpis.endDate)}`
               : 'No date range'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onAddExpense}
-          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-        >
+        <button type="button" onClick={onAddExpense} className="btn btn-primary">
           + Add Expense
         </button>
       </div>
@@ -137,11 +148,12 @@ export function CanvasView({
             setScopeMonth('ALL');
             setLedgerPage(0);
           }}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+          className={
             scopeMonth === 'ALL'
-              ? 'bg-indigo-600 text-white'
-              : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-          }`}
+              ? 'pill pill-gold cursor-pointer px-3.5 py-1.5'
+              : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover'
+          }
+          style={{ height: 30 }}
         >
           All Months
         </button>
@@ -153,11 +165,12 @@ export function CanvasView({
               setScopeMonth(m);
               setLedgerPage(0);
             }}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={
               scopeMonth === m
-                ? 'bg-indigo-600 text-white'
-                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-            }`}
+                ? 'pill pill-gold cursor-pointer px-3.5 py-1.5'
+                : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover'
+            }
+            style={{ height: 30 }}
           >
             {formatMonthPill(m)}
           </button>
@@ -166,63 +179,55 @@ export function CanvasView({
 
       {/* 4 Persistent KPI Cards */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500">Total Spent</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-50">
-            {formatMoney(kpis.totalSpentMinor)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            Net Routine (Excl. Rent): {formatMoney(kpis.routineLivingSpentMinor)}
+        <div className="card">
+          <div className="kpi-label">Total Spent</div>
+          <div className="kpi-value mt-2">{money(kpis.totalSpentMinor)}</div>
+          <div className="num mt-2 text-xs text-ink-2">
+            Net Routine (Excl. Rent): {money(kpis.routineLivingSpentMinor)}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500">
-            Daily Average (Excl. 1RK & PG Rent)
+        <div className="card">
+          <div className="kpi-label">Daily Average (Excl. Rent)</div>
+          <div className="kpi-value mt-2 text-accent-text">
+            {money(kpis.dailyAverageExclRentMinor)}
           </div>
-          <div className="mt-1 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
-            {formatMoney(kpis.dailyAverageExclRentMinor)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {kpis.calendarDays} calendar days ({kpis.loggedDatesCount} logged dates)
+          <div className="num mt-2 text-xs text-ink-2">
+            {kpis.calendarDays} calendar days ({kpis.loggedDatesCount} logged)
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500">Highest Spend Category</div>
-          <div className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
+        <div className="card">
+          <div className="kpi-label">Highest Spend Category</div>
+          <div className="kpi-value mt-2 truncate text-2xl">
             {kpis.highestCategory?.categoryName ?? '—'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="num mt-2 text-xs text-accent-text">
             {kpis.highestCategory
-              ? `${kpis.highestCategory.sharePercent}% share · ${formatMoney(kpis.highestCategory.spentMinor)}`
+              ? `${kpis.highestCategory.sharePercent}% share · ${money(kpis.highestCategory.spentMinor)}`
               : 'No category spend'}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500">Peak Expense Day</div>
-          <div className="mt-1 text-2xl font-bold text-rose-600 dark:text-rose-400">
-            {kpis.peakDay ? formatMoney(kpis.peakDay.spentMinor) : '—'}
+        <div className="card">
+          <div className="kpi-label">Peak Expense Day</div>
+          <div className="kpi-value mt-2 text-warn-text">
+            {kpis.peakDay ? money(kpis.peakDay.spentMinor) : '—'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-2 text-xs text-ink-2">
             {kpis.peakDay ? formatDate(kpis.peakDay.occurredOn) : 'No expenses'}
           </div>
         </div>
       </div>
 
       {/* 4 Sub-Tab Bar */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+      <div className="flex flex-wrap gap-2 border-b border-line-subtle pb-3">
         {SUB_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-              subTab === t.id
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-            }`}
+            className={`btn text-xs ${subTab === t.id ? 'btn-secondary border-accent text-accent-text' : 'btn-ghost'}`}
           >
             {t.label}
           </button>
@@ -233,7 +238,7 @@ export function CanvasView({
       {subTab === 'summary' && (
         <div className="space-y-6">
           <div>
-            <h3 className="mb-3 text-base font-semibold">Monthly Expense Comparison</h3>
+            <h3 className="mb-3 text-base font-semibold text-ink">Monthly Expense Comparison</h3>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {canvas.monthlyComparison.map((card) => {
                 const totalPct = Math.round((card.totalSpentMinor / maxMonthTotal) * 100);
@@ -241,74 +246,73 @@ export function CanvasView({
                 return (
                   <div
                     key={card.month}
-                    className={`rounded-xl border p-4 ${
-                      scopeMonth === card.month
-                        ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20'
-                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
-                    }`}
+                    className={`card ${scopeMonth === card.month ? 'border-accent' : ''}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-base font-bold">{card.shortLabel}</span>
+                      <span className="text-base font-semibold text-ink">{card.shortLabel}</span>
                       <button
                         type="button"
                         onClick={() => {
                           setScopeMonth(card.month);
                           setLedgerPage(0);
                         }}
-                        className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                        className="text-xs font-semibold text-accent-text hover:underline"
                       >
                         Focus Month →
                       </button>
                     </div>
 
-                    <div className="mt-3 space-y-2 text-xs">
+                    <div className="mt-3 space-y-2.5 text-xs">
                       <div>
                         <div className="flex justify-between">
-                          <span className="text-slate-500">Total Outflow</span>
-                          <span className="font-semibold">{formatMoney(card.totalSpentMinor)}</span>
+                          <span className="text-ink-2">Total Outflow</span>
+                          <span className="num font-semibold text-ink">
+                            {money(card.totalSpentMinor)}
+                          </span>
                         </div>
-                        <div className="mt-1 h-2 w-full rounded bg-slate-100 dark:bg-slate-800">
-                          <div
-                            className="h-2 rounded bg-indigo-600"
-                            style={{ width: `${Math.min(100, totalPct)}%` }}
-                          />
+                        <div className="bar mt-1">
+                          <span style={{ width: `${Math.min(100, totalPct)}%` }} />
                         </div>
                       </div>
 
                       <div>
                         <div className="flex justify-between">
-                          <span className="text-slate-500">Living Routine</span>
-                          <span className="font-semibold">
-                            {formatMoney(card.livingRoutineMinor)}
+                          <span className="text-ink-2">Living Routine</span>
+                          <span className="num font-semibold text-positive">
+                            {money(card.livingRoutineMinor)}
                           </span>
                         </div>
-                        <div className="mt-1 h-2 w-full rounded bg-slate-100 dark:bg-slate-800">
-                          <div
-                            className="h-2 rounded bg-emerald-500"
-                            style={{ width: `${Math.min(100, routinePct)}%` }}
+                        <div className="bar mt-1">
+                          <span
+                            style={{
+                              width: `${Math.min(100, routinePct)}%`,
+                              backgroundColor: 'var(--positive)',
+                            }}
                           />
                         </div>
                       </div>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-xs dark:border-slate-800">
+                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line-subtle pt-3 text-xs">
                       <div>
-                        <span className="text-slate-500">Daily Avg (Excl. Rent)</span>
-                        <div className="font-semibold">
-                          {formatMoney(card.dailyAvgExclRentMinor)}
+                        <span className="text-ink-muted">Daily Avg (Excl. Rent)</span>
+                        <div className="num font-semibold text-ink">
+                          {money(card.dailyAvgExclRentMinor)}
                         </div>
                       </div>
                       <div>
-                        <span className="text-slate-500">Rent Subtracted</span>
-                        <div className="font-semibold">{formatMoney(card.housingSpentMinor)}</div>
+                        <span className="text-ink-muted">Rent Subtracted</span>
+                        <div className="num font-semibold text-ink">
+                          {money(card.housingSpentMinor)}
+                        </div>
                       </div>
                       <div>
-                        <span className="text-slate-500">Transactions</span>
-                        <div className="font-semibold">{card.transactionCount}</div>
+                        <span className="text-ink-muted">Transactions</span>
+                        <div className="num font-semibold text-ink">{card.transactionCount}</div>
                       </div>
                       <div>
-                        <span className="text-slate-500">Highest Category</span>
-                        <div className="truncate font-semibold">
+                        <span className="text-ink-muted">Highest Category</span>
+                        <div className="truncate font-semibold text-accent-text">
                           {card.highestCategoryName ?? '—'}
                         </div>
                       </div>
@@ -321,79 +325,77 @@ export function CanvasView({
 
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Category Totals & Share */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <h3 className="mb-3 text-base font-semibold">Category Totals & Share</h3>
+            <div className="card">
+              <h3 className="mb-3 text-base font-semibold text-ink">Category Totals & Share</h3>
               <div className="space-y-3">
-                {canvas.categoryShares.map((cat) => (
-                  <div key={cat.categoryName} className="space-y-1 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 font-medium">
-                        <span
-                          className="inline-block h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: cat.color }}
-                        />
-                        {cat.categoryName}
-                        {DEFAULT_HOUSING_CATEGORY_NAMES.includes(cat.categoryName) ? (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            Housing
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="font-semibold">
-                        {formatMoney(cat.spentMinor)}{' '}
-                        <span className="text-xs font-normal text-slate-500">
-                          ({cat.sharePercent}%)
+                {canvas.categoryShares.map((cat, idx) => {
+                  const barColor = chartColors[idx % chartColors.length] ?? cat.color;
+                  return (
+                    <div key={cat.categoryName} className="space-y-1 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-2 font-medium text-ink">
+                          <span
+                            className="inline-block h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: barColor }}
+                          />
+                          {cat.categoryName}
+                          {DEFAULT_HOUSING_CATEGORY_NAMES.includes(cat.categoryName) ? (
+                            <span className="pill pill-gold">Housing</span>
+                          ) : null}
                         </span>
-                      </span>
+                        <span className="num font-semibold text-ink">
+                          {money(cat.spentMinor)}{' '}
+                          <span className="text-xs font-normal text-ink-muted">
+                            ({cat.sharePercent}%)
+                          </span>
+                        </span>
+                      </div>
+                      <div className="bar">
+                        <span
+                          style={{
+                            width: `${Math.min(100, cat.sharePercent)}%`,
+                            backgroundColor: barColor,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-2 w-full rounded bg-slate-100 dark:bg-slate-800">
-                      <div
-                        className="h-2 rounded"
-                        style={{
-                          width: `${Math.min(100, cat.sharePercent)}%`,
-                          backgroundColor: cat.color,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
             {/* Daily Spending & Burn Rate */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <h3 className="mb-3 text-base font-semibold">Daily Spending & Burn Rate</h3>
-              <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-950">
+            <div className="card">
+              <h3 className="mb-3 text-base font-semibold text-ink">Daily Spending & Burn Rate</h3>
+              <div className="grid grid-cols-3 gap-2 rounded-lg bg-raised p-3 text-xs">
                 <div>
-                  <div className="text-slate-500">Total Days</div>
-                  <div className="mt-0.5 text-base font-bold">{kpis.calendarDays}</div>
+                  <div className="text-ink-muted">Total Days</div>
+                  <div className="num mt-0.5 text-base font-bold text-ink">{kpis.calendarDays}</div>
                 </div>
                 <div>
-                  <div className="text-slate-500">Rent Subtracted</div>
-                  <div className="mt-0.5 text-base font-bold text-slate-700 dark:text-slate-200">
-                    {formatMoney(kpis.housingSpentMinor)}
+                  <div className="text-ink-muted">Rent Subtracted</div>
+                  <div className="num mt-0.5 text-base font-bold text-ink-2">
+                    {money(kpis.housingSpentMinor)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500">Routine Remaining</div>
-                  <div className="mt-0.5 text-base font-bold text-emerald-600">
-                    {formatMoney(kpis.routineLivingSpentMinor)}
+                  <div className="text-ink-muted">Routine Remaining</div>
+                  <div className="num mt-0.5 text-base font-bold text-positive">
+                    {money(kpis.routineLivingSpentMinor)}
                   </div>
                 </div>
               </div>
 
-              <h4 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Top 5 Daily Spends
-              </h4>
+              <h4 className="kpi-label mb-2 mt-4">Top 5 Daily Spends</h4>
               <ul className="space-y-2 text-sm">
                 {canvas.topDailySpends.slice(0, 5).map((day) => (
                   <li
                     key={day.occurredOn}
-                    className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800"
+                    className="flex items-center justify-between border-b border-line-subtle pb-2"
                   >
-                    <span>{formatDate(day.occurredOn)}</span>
-                    <span className="font-semibold text-rose-600">
-                      {formatMoney(day.spentMinor)}
+                    <span className="text-ink-2">{formatDate(day.occurredOn)}</span>
+                    <span className="num font-semibold text-warn-text">
+                      −{money(day.spentMinor)}
                     </span>
                   </li>
                 ))}
@@ -416,7 +418,7 @@ export function CanvasView({
                 setLedgerSearch(e.target.value);
                 setLedgerPage(0);
               }}
-              className="min-w-[240px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="input min-w-[240px] flex-1"
             />
             <select
               aria-label="Filter ledger by category"
@@ -425,7 +427,7 @@ export function CanvasView({
                 setLedgerCategory(e.target.value);
                 setLedgerPage(0);
               }}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="input w-auto"
             >
               <option value="">All Categories</option>
               {ledgerCategories.map((name) => (
@@ -434,12 +436,12 @@ export function CanvasView({
                 </option>
               ))}
             </select>
-            <span className="text-xs text-slate-500">{filteredLedger.length} entries</span>
+            <span className="num text-xs text-ink-muted">{filteredLedger.length} entries</span>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="card overflow-x-auto p-0">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950">
+              <thead className="border-b border-line-subtle bg-raised text-xs uppercase tracking-wider text-ink-muted">
                 <tr>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Category</th>
@@ -453,46 +455,47 @@ export function CanvasView({
                 {pagedLedger.map((row) => (
                   <tr
                     key={row.transaction.id}
-                    className="border-b border-slate-100 dark:border-slate-800"
+                    className="border-b border-line-subtle transition hover:bg-hover"
                   >
-                    <td className="whitespace-nowrap px-4 py-2.5">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-ink-2">
                       <span>{formatDate(row.transaction.occurredOn)}</span>
                       {row.isSameDayContinuation ? (
-                        <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                          same day
-                        </span>
+                        <span className="pill ml-2">same day</span>
                       ) : null}
                     </td>
                     <td className="px-4 py-2.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-0.5 text-xs font-medium dark:border-slate-700">
+                      <span className="pill gap-1.5">
                         <span
                           className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: row.categoryColor }}
+                          style={{
+                            backgroundColor:
+                              categoryColorMap.get(row.categoryName) ?? row.categoryColor,
+                          }}
                         />
                         {row.categoryName}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 font-medium">
+                    <td className="px-4 py-2.5 font-medium text-ink">
                       {row.transaction.merchant || row.transaction.note || '—'}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-semibold text-rose-600">
-                      {formatMoney(row.amountSpentMinor, { currency: row.transaction.currency })}
+                    <td className="num px-4 py-2.5 text-right font-semibold text-ink">
+                      −{money(row.amountSpentMinor, row.transaction.currency)}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      {row.dayTotalMinor !== null ? formatMoney(row.dayTotalMinor) : '—'}
+                    <td className="num px-4 py-2.5 text-right text-xs font-semibold text-accent-text">
+                      {row.dayTotalMinor !== null ? money(row.dayTotalMinor) : '—'}
                     </td>
                     <td className="space-x-2 whitespace-nowrap px-4 py-2.5 text-right">
                       <button
                         type="button"
                         onClick={() => onEditTransaction(row.transaction)}
-                        className="text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+                        className="text-xs font-medium text-accent-text hover:underline"
                       >
                         Edit
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteTransaction(row.transaction.id)}
-                        className="text-xs font-medium text-rose-600 hover:underline"
+                        className="text-xs font-medium text-danger hover:underline"
                       >
                         Delete
                       </button>
@@ -503,8 +506,8 @@ export function CanvasView({
             </table>
           </div>
 
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>
+          <div className="flex items-center justify-between text-xs text-ink-muted">
+            <span className="num">
               Page {safePage + 1} of {totalPages}
             </span>
             <div className="flex gap-2">
@@ -512,7 +515,7 @@ export function CanvasView({
                 type="button"
                 disabled={safePage === 0}
                 onClick={() => setLedgerPage((p) => Math.max(0, p - 1))}
-                className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40 dark:border-slate-700"
+                className="btn btn-secondary text-xs"
               >
                 Previous
               </button>
@@ -520,7 +523,7 @@ export function CanvasView({
                 type="button"
                 disabled={safePage + 1 >= totalPages}
                 onClick={() => setLedgerPage((p) => Math.min(totalPages - 1, p + 1))}
-                className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40 dark:border-slate-700"
+                className="btn btn-secondary text-xs"
               >
                 Next
               </button>
@@ -532,7 +535,7 @@ export function CanvasView({
       {/* Sub-Tab 3: Budget vs Actuals */}
       {subTab === 'budgets' && (
         <div className="space-y-4">
-          <div className="text-xs text-slate-500">
+          <div className="text-xs text-ink-muted">
             {scopeMonth === 'ALL'
               ? `Viewing combined All Months spend · Editing monthly budget targets for ${targetBudgetMonth}`
               : `Viewing & editing monthly budget targets for ${targetBudgetMonth}`}
@@ -543,61 +546,59 @@ export function CanvasView({
                 budgetDrafts[row.categoryId] ??
                 (row.targetMinor > 0 ? String(row.targetMinor / 100) : '');
               const pct = row.percentUsed ?? 0;
-              const isOver = row.targetMinor > 0 && row.actualSpentMinor > row.targetMinor;
+              const level = budgetLevel(row.actualSpentMinor, row.targetMinor);
+              const badgeClass =
+                level === 'over'
+                  ? 'pill border-danger text-danger'
+                  : level === 'warn'
+                    ? 'pill pill-amber'
+                    : 'pill pill-gold';
               return (
-                <div
-                  key={row.categoryId}
-                  className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-                >
+                <div key={row.categoryId} className="card">
                   <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 font-semibold">
+                    <span className="flex items-center gap-2 font-semibold text-ink">
                       <span
                         className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: row.color }}
+                        style={{
+                          backgroundColor: categoryColorMap.get(row.categoryName) ?? row.color,
+                        }}
                       />
                       {row.categoryName}
                     </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        isOver
-                          ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                          : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                      }`}
-                    >
+                    <span className={badgeClass}>
                       {row.percentUsed !== null ? `${row.percentUsed}% used` : 'No target'}
                     </span>
                   </div>
 
                   <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
                     <div>
-                      <div className="text-slate-500">Actual Spent</div>
-                      <div className="font-semibold">{formatMoney(row.actualSpentMinor)}</div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500">Budget Target</div>
-                      <div className="font-semibold">
-                        {row.targetMinor > 0 ? formatMoney(row.targetMinor) : 'Not set'}
+                      <div className="text-ink-muted">Actual Spent</div>
+                      <div className="num font-semibold text-ink">
+                        {money(row.actualSpentMinor)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-500">
+                      <div className="text-ink-muted">Budget Target</div>
+                      <div className="num font-semibold text-ink">
+                        {row.targetMinor > 0 ? money(row.targetMinor) : 'Not set'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-ink-muted">
                         {row.varianceMinor >= 0 ? 'Surplus' : 'Deficit'}
                       </div>
                       <div
-                        className={`font-semibold ${
-                          row.varianceMinor >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                        className={`num font-semibold ${
+                          row.varianceMinor >= 0 ? 'text-positive' : 'text-danger'
                         }`}
                       >
-                        {formatMoney(Math.abs(row.varianceMinor))}
+                        {money(Math.abs(row.varianceMinor))}
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-2 h-2 w-full rounded bg-slate-100 dark:bg-slate-800">
-                    <div
-                      className={`h-2 rounded ${isOver ? 'bg-rose-500' : 'bg-indigo-600'}`}
-                      style={{ width: `${Math.min(100, pct)}%` }}
-                    />
+                  <div className="bar mt-3" data-level={level}>
+                    <span style={{ width: `${Math.min(100, pct)}%` }} />
                   </div>
 
                   <form
@@ -622,12 +623,12 @@ export function CanvasView({
                       onChange={(e) =>
                         setBudgetDrafts((prev) => ({ ...prev, [row.categoryId]: e.target.value }))
                       }
-                      className="flex-1 rounded border border-slate-300 bg-transparent px-2.5 py-1 text-xs dark:border-slate-700"
+                      className="input flex-1 text-xs"
                     />
                     <button
                       type="submit"
                       disabled={savingCategoryId === row.categoryId}
-                      className="rounded bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="btn btn-primary text-xs"
                     >
                       {savingCategoryId === row.categoryId ? 'Saving...' : 'Save'}
                     </button>
@@ -643,25 +644,23 @@ export function CanvasView({
       {subTab === 'housing' && (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs text-slate-500">
-                Total Subtracted Housing (1RK GGN & Noida PG)
-              </div>
-              <div className="mt-1 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
-                {formatMoney(canvas.totalHousingMinor)}
+            <div className="card">
+              <div className="kpi-label">Total Subtracted Housing (1RK GGN & Noida PG)</div>
+              <div className="kpi-value mt-2 text-accent-text">
+                {money(canvas.totalHousingMinor)}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs text-slate-500">Net Routine Living Spend Remaining</div>
-              <div className="mt-1 text-2xl font-bold text-emerald-600">
-                {formatMoney(kpis.routineLivingSpentMinor)}
+            <div className="card">
+              <div className="kpi-label">Net Routine Living Spend Remaining</div>
+              <div className="kpi-value mt-2 text-positive">
+                {money(kpis.routineLivingSpentMinor)}
               </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="card overflow-x-auto p-0">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950">
+              <thead className="border-b border-line-subtle bg-raised text-xs uppercase tracking-wider text-ink-muted">
                 <tr>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Property / Lease</th>
@@ -673,19 +672,19 @@ export function CanvasView({
                 {canvas.housingPayments.map((hp) => (
                   <tr
                     key={hp.transaction.id}
-                    className="border-b border-slate-100 dark:border-slate-800"
+                    className="border-b border-line-subtle transition hover:bg-hover"
                   >
-                    <td className="px-4 py-2.5">{formatDate(hp.occurredOn)}</td>
-                    <td className="px-4 py-2.5 font-medium">{hp.residenceName}</td>
-                    <td className="px-4 py-2.5">{hp.description}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold text-indigo-600 dark:text-indigo-400">
-                      {formatMoney(hp.amountSpentMinor)}
+                    <td className="px-4 py-2.5 text-ink-2">{formatDate(hp.occurredOn)}</td>
+                    <td className="px-4 py-2.5 font-medium text-ink">{hp.residenceName}</td>
+                    <td className="px-4 py-2.5 text-ink-2">{hp.description}</td>
+                    <td className="num px-4 py-2.5 text-right font-semibold text-accent-text">
+                      −{money(hp.amountSpentMinor)}
                     </td>
                   </tr>
                 ))}
                 {canvas.housingPayments.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={4} className="px-4 py-6 text-center text-ink-muted">
                       No housing or lease entries in this scope.
                     </td>
                   </tr>

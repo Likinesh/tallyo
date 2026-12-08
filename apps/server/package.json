@@ -17,6 +17,7 @@
     "@tallyo/core": "workspace:*",
     "@tallyo/db": "workspace:*",
     "@tallyo/sync": "workspace:*",
+    "@tallyo/ui": "workspace:*",
     "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "next": "^16.2.1",

@@ -29,6 +29,7 @@ import { createSqliteConnection, type AccountWithBalance } from '@tallyo/db';
 import {
   TALLYO_TOKENS,
   TallyoBridgeProvider,
+  budgetLevel,
   sanitizeErrorForReporting,
   useAccounts,
   useAuthState,
@@ -50,7 +51,9 @@ import {
   type TallyoClientBridge,
   type TallyoTab,
   type ThemeMode,
+  type ThemeName,
 } from '@tallyo/ui';
+import { MobileCanvasView } from './MobileCanvasView.js';
 import { createExpoSqliteExecutor, mobileSecureKeychain } from './db/expo-sqlite-executor.js';
 import { createMobileBridge } from './services/mobile-bridge.js';
 
@@ -202,10 +205,10 @@ function MobileShell() {
   } = useUiStore();
 
   const systemScheme = useColorScheme();
-  const palette =
-    theme === 'dark' || (theme === 'system' && systemScheme === 'dark')
-      ? TALLYO_TOKENS.dark
-      : TALLYO_TOKENS.light;
+  const effectiveThemeName: ThemeName =
+    theme === 'light' || (theme === 'system' && systemScheme === 'light') ? 'latte' : 'mocha';
+  const palette = effectiveThemeName === 'latte' ? TALLYO_TOKENS.light : TALLYO_TOKENS.dark;
+  const [hideAmounts, setHideAmounts] = useState(false);
 
   const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -739,6 +742,7 @@ function MobileShell() {
 
   const tabs: { id: TallyoTab; label: string }[] = [
     { id: 'dashboard', label: 'Home' },
+    { id: 'canvas', label: 'Canvas' },
     { id: 'transactions', label: 'Transactions' },
     { id: 'accounts', label: 'Accounts' },
     { id: 'budgets', label: 'Budgets' },
@@ -762,15 +766,34 @@ function MobileShell() {
           </Text>
           <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>{syncLabel}</Text>
         </View>
-        <Pressable
-          testID="mobile-quick-add-btn"
-          accessibilityRole="button"
-          accessibilityLabel="Quick add transaction"
-          onPress={openAddModal}
-          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
-        >
-          <Text style={{ color: palette.primaryText, fontWeight: '700' }}>+ Add</Text>
-        </Pressable>
+        <View style={styles.actionLinks}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Toggle privacy mode"
+            onPress={() => setHideAmounts((prev) => !prev)}
+            style={[
+              styles.chip,
+              {
+                marginRight: 0,
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <Text style={{ color: palette.text, fontSize: 12 * fontScale, fontWeight: '600' }}>
+              {hideAmounts ? 'Show ₹' : 'Hide ₹'}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="mobile-quick-add-btn"
+            accessibilityRole="button"
+            accessibilityLabel="Quick add transaction"
+            onPress={openAddModal}
+            style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+          >
+            <Text style={{ color: palette.primaryText, fontWeight: '700' }}>+ Add</Text>
+          </Pressable>
+        </View>
       </View>
 
       {statusMessage ? (
@@ -968,6 +991,34 @@ function MobileShell() {
               </View>
             ) : null}
           </ScrollView>
+        )}
+
+        {activeTab === 'canvas' && (
+          <MobileCanvasView
+            activeMonth={selectedMonth}
+            themeName={effectiveThemeName}
+            fontScale={fontScale}
+            hideAmounts={hideAmounts}
+            onEditTransaction={openEditModal}
+            onDeleteTransaction={(id) => deleteTx.mutate(id)}
+            onSaveBudgetTarget={async (categoryId, month, limitMinor) => {
+              try {
+                await bridge.budgets.upsert({
+                  categoryId,
+                  month,
+                  limitMinor,
+                  rollover: false,
+                });
+                await Promise.all([
+                  qc.invalidateQueries({ queryKey: ['budgets'] }),
+                  qc.invalidateQueries({ queryKey: ['canvas'] }),
+                ]);
+                setStatusMessage('Budget target saved.');
+              } catch (err) {
+                reportError(err);
+              }
+            }}
+          />
         )}
 
         {activeTab === 'transactions' && (
@@ -1557,50 +1608,73 @@ function MobileShell() {
               </Pressable>
             </View>
 
-            {(budgetsQuery.data ?? []).map((b) => (
-              <View
-                key={b.budgetId}
-                style={[
-                  styles.rowCard,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: b.isOverBudget ? palette.expense : palette.border,
-                  },
-                ]}
-              >
-                <View style={styles.flex1}>
-                  <Text style={{ color: palette.text, fontWeight: '600' }}>
-                    {categoryNameById.get(b.categoryId) ?? b.categoryId}
-                  </Text>
-                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-                    {b.rolloverMinor !== 0
-                      ? `Rollover: ${formatMoney(b.rolloverMinor)}`
-                      : 'Monthly budget'}
-                    {b.isOverBudget ? ' · OVER BUDGET' : ''}
-                  </Text>
+            {(budgetsQuery.data ?? []).map((b) => {
+              const level = budgetLevel(b.spentMinor, b.effectiveLimitMinor);
+              const pct =
+                b.effectiveLimitMinor > 0
+                  ? Math.min(100, Math.round((b.spentMinor / b.effectiveLimitMinor) * 100))
+                  : 0;
+              const barColor =
+                level === 'over'
+                  ? palette.expense
+                  : level === 'warn'
+                    ? palette.warning
+                    : palette.primary;
+              return (
+                <View
+                  key={b.budgetId}
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: palette.surface,
+                      borderColor: level === 'over' ? palette.expense : palette.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.rowBetween}>
+                    <View style={styles.flex1}>
+                      <Text style={{ color: palette.text, fontWeight: '600' }}>
+                        {categoryNameById.get(b.categoryId) ?? b.categoryId}
+                      </Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                        {b.rolloverMinor !== 0
+                          ? `Rollover: ${formatMoney(b.rolloverMinor)}`
+                          : 'Monthly budget'}
+                        {b.isOverBudget ? ' · OVER BUDGET' : ''}
+                      </Text>
+                    </View>
+                    <View style={styles.rowRight}>
+                      <Text
+                        style={{
+                          color: b.isOverBudget ? palette.expense : palette.text,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {formatMoney(b.spentMinor)} / {formatMoney(b.effectiveLimitMinor)}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setBudgetCatId(b.categoryId);
+                          setBudgetLimit(String(b.limitMinor / 100));
+                          setBudgetRollover(b.rolloverMinor !== 0);
+                        }}
+                      >
+                        <Text style={{ color: palette.primary, fontSize: 12 }}>Edit</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  <View style={[styles.progressTrack, { backgroundColor: palette.surfaceMuted }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${pct}%` as `${number}%`, backgroundColor: barColor },
+                      ]}
+                    />
+                  </View>
                 </View>
-                <View style={styles.rowRight}>
-                  <Text
-                    style={{
-                      color: b.isOverBudget ? palette.expense : palette.text,
-                      fontWeight: '700',
-                    }}
-                  >
-                    {formatMoney(b.spentMinor)} / {formatMoney(b.effectiveLimitMinor)}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setBudgetCatId(b.categoryId);
-                      setBudgetLimit(String(b.limitMinor / 100));
-                      setBudgetRollover(b.rolloverMinor !== 0);
-                    }}
-                  >
-                    <Text style={{ color: palette.primary, fontSize: 12 }}>Edit</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ))}
+              );
+            })}
 
             <View
               style={[
@@ -2280,7 +2354,7 @@ function MobileShell() {
                 {(['light', 'dark', 'system'] as ThemeMode[]).map((m) => (
                   <Chip
                     key={m}
-                    label={m.toUpperCase()}
+                    label={m === 'light' ? 'LATTE' : m === 'dark' ? 'MOCHA' : 'SYSTEM'}
                     selected={theme === m}
                     onPress={() => setTheme(m)}
                     palette={palette}
@@ -2820,8 +2894,8 @@ export function MobileApp() {
 
   if (!bridge) {
     return (
-      <SafeAreaView style={styles.loading}>
-        <Text>Initializing Tallyo...</Text>
+      <SafeAreaView style={[styles.loading, { backgroundColor: '#1a120e' }]}>
+        <Text style={{ color: '#f4eadb' }}>Initializing Tallyo...</Text>
       </SafeAreaView>
     );
   }
