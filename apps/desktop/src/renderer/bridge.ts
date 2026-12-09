@@ -2,9 +2,21 @@ import type { TallyoClientBridge } from '@tallyo/ui';
 
 declare global {
   interface Window {
-    tallyoApi?: TallyoClientBridge;
+    tallyoApi?: TallyoClientBridge & {
+      ui?: {
+        onOpenQuickAdd?: (callback: () => void) => () => void;
+      };
+    };
     __TALLYO_RPC_URL__?: string;
   }
+}
+
+/** Subscribe to main-process Quick Add requests (global hotkey or tray menu). */
+export function subscribeDesktopQuickAdd(callback: () => void): () => void {
+  if (typeof window !== 'undefined' && window.tallyoApi?.ui?.onOpenQuickAdd) {
+    return window.tallyoApi.ui.onOpenQuickAdd(callback);
+  }
+  return () => undefined;
 }
 
 function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {

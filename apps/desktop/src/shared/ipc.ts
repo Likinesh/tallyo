@@ -43,6 +43,7 @@ export const IPC_CHANNELS = {
   AUTH_SIGN_UP: 'tallyo:auth:signUp',
   AUTH_SIGN_IN: 'tallyo:auth:signIn',
   AUTH_SIGN_OUT: 'tallyo:auth:signOut',
+  ON_OPEN_QUICK_ADD: 'tallyo:ui:openQuickAdd',
 } as const;
 
 /** Zod schema validating CSV import IPC arguments. */

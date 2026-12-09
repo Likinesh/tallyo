@@ -32,6 +32,7 @@ import {
   type ThemeName,
 } from '@tallyo/ui';
 import { useQueryClient } from '@tanstack/react-query';
+import { subscribeDesktopQuickAdd } from './bridge.js';
 import { CanvasView } from './CanvasView.js';
 
 const TABS: readonly { id: TallyoTab; label: string }[] = [
@@ -200,6 +201,19 @@ export function DesktopApp() {
   useEffect(() => {
     document.documentElement.dataset.theme = effectiveThemeName;
   }, [effectiveThemeName]);
+
+  useEffect(() => {
+    return subscribeDesktopQuickAdd(() => {
+      setEditingTx(null);
+      setTxType('expense');
+      setTxAmount('');
+      setTxMerchant('');
+      setTxDate(getLocalToday());
+      setTxNote('');
+      setInlineSubCatOpen(false);
+      setQuickAddOpen(true);
+    });
+  }, [setQuickAddOpen]);
 
   useEffect(() => {
     function onKeyDown(ev: KeyboardEvent) {

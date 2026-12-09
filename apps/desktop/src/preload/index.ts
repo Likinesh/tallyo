@@ -84,4 +84,13 @@ contextBridge.exposeInMainWorld('tallyoApi', {
       ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_IN, email, password),
     signOut: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_OUT),
   },
+  ui: {
+    onOpenQuickAdd: (callback: () => void) => {
+      const handler = () => callback();
+      ipcRenderer.on(IPC_CHANNELS.ON_OPEN_QUICK_ADD, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.ON_OPEN_QUICK_ADD, handler);
+      };
+    },
+  },
 });

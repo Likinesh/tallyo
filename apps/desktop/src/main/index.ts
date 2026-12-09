@@ -1,7 +1,17 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  safeStorage,
+  session,
+  Tray,
+} from 'electron';
 import type { KeychainProvider } from '@tallyo/db/node';
 import { sanitizeErrorForReporting } from '@tallyo/ui';
 import { IPC_CHANNELS, ImportCsvArgsSchema, ImportCsvCustomArgsSchema } from '../shared/ipc.js';
@@ -143,7 +153,7 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   ipcMain.handle(IPC_CHANNELS.AUTH_SIGN_OUT, () => service.auth.signOut());
 }
 
-async function createMainWindow(): Promise<void> {
+async function createMainWindow(): Promise<BrowserWindow> {
   // Enforce strict Content Security Policy (CLAUDE.md security rule)
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -162,6 +172,7 @@ async function createMainWindow(): Promise<void> {
     minWidth: 960,
     minHeight: 640,
     title: 'Tallyo',
+    backgroundColor: '#1a120e',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -184,9 +195,43 @@ async function createMainWindow(): Promise<void> {
   } else {
     await win.loadFile(join(__dirname, '../../dist/index.html'));
   }
+
+  return win;
+}
+
+function createTallyoTrayIcon() {
+  const size = 16;
+  const buf = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const inGoldMark = x >= 4 && x <= 11 && y >= 4 && y <= 11;
+      // BGRA byte order expected by Electron nativeImage.createFromBitmap on Windows
+      buf[idx] = inGoldMark ? 0x6a : 0x0e;
+      buf[idx + 1] = inGoldMark ? 0xaf : 0x12;
+      buf[idx + 2] = inGoldMark ? 0xd4 : 0x1a;
+      buf[idx + 3] = 0xff;
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
 }
 
 let activeService: DesktopBackendService | null = null;
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+
+async function showWindowAndQuickAdd(): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = await createMainWindow();
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+    });
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  mainWindow.webContents.send(IPC_CHANNELS.ON_OPEN_QUICK_ADD);
+}
 
 app
   .whenReady()
@@ -214,7 +259,35 @@ app
       serverBaseUrl: process.env.TALLYO_API_URL ?? 'https://tallyo-livid.vercel.app',
     });
     registerIpcHandlers(activeService);
-    await createMainWindow();
+    mainWindow = await createMainWindow();
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+    });
+
+    tray = new Tray(createTallyoTrayIcon());
+    tray.setToolTip('Tallyo — Ctrl+Alt+N to Quick Add');
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Quick Add Expense (Ctrl+Alt+N)', click: () => void showWindowAndQuickAdd() },
+        {
+          label: 'Show Tallyo',
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              if (mainWindow.isMinimized()) mainWindow.restore();
+              mainWindow.show();
+              mainWindow.focus();
+            }
+          },
+        },
+        { type: 'separator' },
+        { label: 'Quit Tallyo', click: () => app.quit() },
+      ]),
+    );
+    tray.on('double-click', () => void showWindowAndQuickAdd());
+
+    globalShortcut.register('CommandOrControl+Alt+N', () => {
+      void showWindowAndQuickAdd();
+    });
 
     if (app.isPackaged) {
       const { default: electronUpdater } = await import('electron-updater');
@@ -227,6 +300,14 @@ app
     console.error('Desktop startup failed:', sanitizeErrorForReporting(err));
     app.quit();
   });
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
