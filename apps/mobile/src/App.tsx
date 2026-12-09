@@ -2,39 +2,55 @@ import { useEffect, useState } from 'react';
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
+  RefreshControl,
   SafeAreaView,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
+  Vibration,
   View,
   useColorScheme,
 } from 'react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import * as Updates from 'expo-updates';
 import {
+  DEFAULT_SAVED_VIEWS,
   addDays,
   buildMerchantAutocompleteIndex,
   buildNoteAutocompleteIndex,
+  buildOnboardingChecklist,
   buildRepeatLastDraft,
+  buildSyntheticDemoDataset,
   filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
+  parseImportBatchesJson,
   parseMoney,
   parseMoneyExpression,
   parseQuickTemplatesJson,
+  parseSavedViewsJson,
+  prependImportBatch,
+  removeImportBatch,
   removeQuickTemplate,
+  removeSavedView,
+  serializeImportBatchesJson,
   serializeQuickTemplatesJson,
+  serializeSavedViewsJson,
   shiftMonthKey,
   toLocalDateString,
   upsertQuickTemplate,
+  upsertSavedView,
   type AccountType,
   type AutocompleteSuggestion,
   type CsvColumnMapping,
+  type CsvImportPreview,
   type QuickTemplate,
   type RecurringFrequency,
+  type SavedFilterView,
   type Transaction,
 } from '@tallyo/core';
 import { createSqliteConnection, type AccountWithBalance } from '@tallyo/db';
@@ -52,11 +68,13 @@ import {
   useDashboardReport,
   useDeleteTransaction,
   useGoals,
+  useRecentActivity,
   useRecurringRules,
   useSettings,
   useSyncStatus,
   useTallyoBridge,
   useTransactionsSearch,
+  useTrashTransactions,
   useUiStore,
   useUpdateTransaction,
   type FontScale,
@@ -65,7 +83,9 @@ import {
   type ThemeMode,
   type ThemeName,
 } from '@tallyo/ui';
+import { MerchantRulesSection } from './MerchantRulesSection.js';
 import { MobileCanvasView } from './MobileCanvasView.js';
+import { SwipeableTxRow } from './SwipeableTxRow.js';
 import { createExpoSqliteExecutor, mobileSecureKeychain } from './db/expo-sqlite-executor.js';
 import { createMobileBridge } from './services/mobile-bridge.js';
 
@@ -241,6 +261,16 @@ function MobileShell() {
   const [filterToDate, setFilterToDate] = useState('');
   const [filterMinRupees, setFilterMinRupees] = useState('');
   const [filterMaxRupees, setFilterMaxRupees] = useState('');
+  const [filterAbsMinRupees, setFilterAbsMinRupees] = useState('');
+  const [filterUncategorizedOnly, setFilterUncategorizedOnly] = useState(false);
+  const [activeSavedViewId, setActiveSavedViewId] = useState<string>('all');
+  const [txSubView, setTxSubView] = useState<'ledger' | 'trash' | 'activity'>('ledger');
+  const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
+  const [bulkCategoryId, setBulkCategoryId] = useState('');
+  const [customViewName, setCustomViewName] = useState('');
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [pageOffset, setPageOffset] = useState(0);
   const pageSize = 50;
 
@@ -254,6 +284,8 @@ function MobileShell() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const trashQuery = useTrashTransactions(100);
+  const activityQuery = useRecentActivity(30);
   const recentHistoryQuery = useTransactionsSearch({ limit: 200, offset: 0 });
   const txQuery = useTransactionsSearch({
     text: searchQuery || undefined,
@@ -263,6 +295,8 @@ function MobileShell() {
     toDate: filterToDate || undefined,
     minAmountMinor: parseOptionalMinor(filterMinRupees),
     maxAmountMinor: parseOptionalMinor(filterMaxRupees),
+    absMinAmountMinor: parseOptionalMinor(filterAbsMinRupees),
+    uncategorizedOnly: filterUncategorizedOnly || undefined,
     limit: pageSize,
     offset: pageOffset,
   });
@@ -363,6 +397,16 @@ function MobileShell() {
       ? rawLastAccountId
       : (accounts[0]?.id ?? '');
   const quickTemplates = parseQuickTemplatesJson(settingsQuery.data?.quick_add_templates);
+  const customSavedViews = parseSavedViewsJson(settingsQuery.data?.saved_filter_views);
+  const allSavedViews: SavedFilterView[] = [...DEFAULT_SAVED_VIEWS, ...customSavedViews];
+  const importBatches = parseImportBatchesJson(settingsQuery.data?.import_batches);
+  const onboardingDismissed = settingsQuery.data?.dismiss_onboarding_checklist === 'true';
+  const onboardingChecklist = buildOnboardingChecklist({
+    accountsCount: allAccounts.length,
+    transactionsCount: recentHistoryQuery.data?.totalCount ?? 0,
+    budgetsCount: (budgetsQuery.data ?? []).length,
+    lastBackupAt: settingsQuery.data?.last_backup_exported_at,
+  });
   const recentHistoryItems = recentHistoryQuery.data?.items ?? [];
   const merchantAutocompleteIndex = buildMerchantAutocompleteIndex(recentHistoryItems);
   const noteAutocompleteIndex = buildNoteAutocompleteIndex(recentHistoryItems);
@@ -710,6 +754,131 @@ function MobileShell() {
     }
   }
 
+  function triggerHaptic() {
+    if (Platform.OS !== 'web') {
+      Vibration.vibrate(12);
+    }
+  }
+
+  async function handlePullSync() {
+    setIsRefreshing(true);
+    triggerHaptic();
+    try {
+      if (authStateQuery.data?.signedIn) {
+        const res = await bridge.sync.syncNow();
+        setStatusMessage(`Synced: ${res.pushed} pushed, ${res.pulled} pulled.`);
+      }
+      await qc.invalidateQueries();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }
+
+  function applySavedFilterView(view: SavedFilterView | null) {
+    if (!view) {
+      setActiveSavedViewId('all');
+      setSearchQuery('');
+      setSearchAccountId(null);
+      setSearchCategoryId(null);
+      setFilterFromDate('');
+      setFilterToDate('');
+      setFilterMinRupees('');
+      setFilterMaxRupees('');
+      setFilterAbsMinRupees('');
+      setFilterUncategorizedOnly(false);
+      setPageOffset(0);
+      return;
+    }
+    setActiveSavedViewId(view.id);
+    setSearchQuery(view.text ?? '');
+    setSearchAccountId(view.accountId ?? null);
+    setSearchCategoryId(view.categoryId ?? null);
+    setFilterUncategorizedOnly(Boolean(view.uncategorizedOnly));
+    setFilterAbsMinRupees(
+      view.absMinAmountMinor !== undefined ? String(view.absMinAmountMinor / 100) : '',
+    );
+    setFilterMinRupees('');
+    setFilterMaxRupees('');
+    if (view.daysWindow) {
+      const today = getLocalToday();
+      setFilterFromDate(addDays(today, -(view.daysWindow - 1)));
+      setFilterToDate(today);
+    } else {
+      setFilterFromDate('');
+      setFilterToDate('');
+    }
+    setPageOffset(0);
+  }
+
+  async function handleSaveCustomView() {
+    const trimmed = customViewName.trim();
+    if (!trimmed) return;
+    try {
+      const view: SavedFilterView = {
+        id: `view-${Date.now().toString(36)}`,
+        name: trimmed.slice(0, 40),
+        text: searchQuery || undefined,
+        uncategorizedOnly: filterUncategorizedOnly || undefined,
+        absMinAmountMinor: parseOptionalMinor(filterAbsMinRupees),
+        accountId: searchAccountId || undefined,
+        categoryId: searchCategoryId || undefined,
+      };
+      const next = upsertSavedView(customSavedViews, view);
+      await bridge.settings.set('saved_filter_views', serializeSavedViewsJson(next));
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      setCustomViewName('');
+      setActiveSavedViewId(view.id);
+      setStatusMessage(`Saved view "${view.name}".`);
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleLoadDemoData() {
+    try {
+      const demo = buildSyntheticDemoDataset(getLocalToday());
+      const createdAccountIds: string[] = [];
+      for (const acc of demo.accounts) {
+        const created = await bridge.accounts.create(acc);
+        createdAccountIds.push(created.id);
+      }
+      const catIdByName = new Map(categories.map((c) => [c.name.toLowerCase(), c.id]));
+      for (const tx of demo.transactions) {
+        const accId = createdAccountIds[tx.accountIndex] ?? createdAccountIds[0];
+        if (!accId) continue;
+        await bridge.transactions.create({
+          accountId: accId,
+          categoryId: catIdByName.get(tx.categoryName.toLowerCase()) ?? null,
+          amountMinor: tx.amountMinor,
+          occurredOn: tx.occurredOn,
+          merchant: tx.merchant,
+          note: tx.note,
+        });
+      }
+      for (const b of demo.budgets) {
+        const catId = catIdByName.get(b.categoryName.toLowerCase());
+        if (catId) {
+          await bridge.budgets.upsert({
+            categoryId: catId,
+            month: b.month,
+            limitMinor: b.limitMinor,
+            rollover: false,
+          });
+        }
+      }
+      for (const g of demo.goals) {
+        await bridge.goals.create(g);
+      }
+      triggerHaptic();
+      await qc.invalidateQueries();
+      setStatusMessage('Loaded synthetic demo data.');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
   async function handleQuickSave() {
     if (!amountInput.trim()) return;
     try {
@@ -790,6 +959,7 @@ function MobileShell() {
       });
       await bridge.settings.set('last_used_account_id', accountId);
       await qc.invalidateQueries({ queryKey: ['settings'] });
+      triggerHaptic();
       setNlPhrase('');
       setReceiptText('');
       setAmountInput('');
@@ -844,10 +1014,48 @@ function MobileShell() {
               targetAccountId,
             )
           : await bridge.transactions.importCsv(csvText, csvPreset, targetAccountId);
+      if (res.insertedIds.length > 0) {
+        const nextBatches = prependImportBatch(importBatches, {
+          batchId: `imp-${Date.now().toString(36)}`,
+          presetName: csvPreset,
+          accountName: accountNameById.get(targetAccountId) ?? targetAccountId,
+          createdAt: Date.now(),
+          insertedIds: res.insertedIds,
+          duplicatesCount: res.duplicatesCount,
+        });
+        await bridge.settings.set('import_batches', serializeImportBatchesJson(nextBatches));
+      }
+      setCsvPreview(null);
       await qc.invalidateQueries();
       setStatusMessage(
         `Imported ${res.insertedCount} transactions (${res.duplicatesCount} duplicates skipped).`,
       );
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handlePreviewCsv() {
+    if (!csvText.trim()) return;
+    const targetAccountId = effectiveCsvAccountId || accounts[0]?.id || 'preview';
+    try {
+      const preview =
+        csvPreset === 'custom'
+          ? await bridge.transactions.previewCsvCustom(
+              csvText,
+              {
+                name: 'Custom Mapping',
+                dateColumn: customDateCol,
+                dateFormat: customDateFmt,
+                amountColumn: customAmountCol || undefined,
+                debitColumn: customDebitCol || undefined,
+                creditColumn: customCreditCol || undefined,
+                merchantColumn: customMerchantCol || undefined,
+              },
+              targetAccountId,
+            )
+          : await bridge.transactions.previewCsv(csvText, csvPreset, targetAccountId);
+      setCsvPreview(preview);
     } catch (err) {
       reportError(err);
     }
@@ -988,15 +1196,116 @@ function MobileShell() {
             { borderColor: palette.border, color: palette.text },
           ]}
         />
-        <Pressable
-          accessibilityRole="button"
-          onPress={handleImportCsv}
-          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
-        >
-          <Text style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}>
-            Import CSV
-          </Text>
-        </Pressable>
+        <View style={styles.inlineRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={handlePreviewCsv}
+            style={[
+              styles.tabPill,
+              styles.flex1,
+              {
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+                borderWidth: 1,
+                marginRight: 0,
+              },
+            ]}
+          >
+            <Text style={{ color: palette.primary, textAlign: 'center', fontWeight: '700' }}>
+              Preview Import
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleImportCsv}
+            style={[styles.primaryBtn, styles.flex1, { backgroundColor: palette.primary }]}
+          >
+            <Text style={{ color: palette.primaryText, textAlign: 'center', fontWeight: '700' }}>
+              Import CSV
+            </Text>
+          </Pressable>
+        </View>
+
+        {csvPreview ? (
+          <View
+            style={[
+              styles.card,
+              {
+                padding: 10,
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+                marginTop: 4,
+              },
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <Text style={{ color: palette.text, fontWeight: '700', fontSize: 12 }}>
+                Preview: {csvPreview.totalRows} rows · {csvPreview.newCount} new ·{' '}
+                {csvPreview.duplicatesCount} dupes
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => setCsvPreview(null)}>
+                <Text style={{ color: palette.textMuted, fontSize: 11 }}>Hide</Text>
+              </Pressable>
+            </View>
+            {csvPreview.sampleRows.map((row, idx) => (
+              <View key={idx} style={[styles.rowBetween, { marginTop: 4 }]}>
+                <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                  {row.occurredOn} · {row.merchant ?? '—'} {row.isDuplicate ? '(Dupe)' : '(New)'}
+                </Text>
+                <Text style={{ color: palette.text, fontSize: 11 }}>
+                  {formatMoney(row.amountMinor)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {importBatches.length > 0 ? (
+          <View style={{ marginTop: 8 }}>
+            <Text style={{ color: palette.text, fontWeight: '700', fontSize: 12, marginBottom: 4 }}>
+              Recent Import Batches
+            </Text>
+            {importBatches.map((batch) => (
+              <View
+                key={batch.batchId}
+                style={[
+                  styles.rowBetween,
+                  {
+                    paddingVertical: 6,
+                    borderBottomWidth: 1,
+                    borderBottomColor: palette.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: palette.textMuted, fontSize: 11, flex: 1 }}>
+                  {batch.presetName.toUpperCase()} ({batch.accountName}) ·{' '}
+                  {batch.insertedIds.length} added
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    try {
+                      const del = await bridge.transactions.bulkSoftDelete(batch.insertedIds);
+                      const nextBatches = removeImportBatch(importBatches, batch.batchId);
+                      await bridge.settings.set(
+                        'import_batches',
+                        serializeImportBatchesJson(nextBatches),
+                      );
+                      await qc.invalidateQueries();
+                      setStatusMessage(`Undid import (${del.deletedCount} moved to Trash).`);
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                >
+                  <Text style={{ color: palette.expense, fontWeight: '700', fontSize: 12 }}>
+                    Undo Import
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -1041,6 +1350,23 @@ function MobileShell() {
           <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>{syncLabel}</Text>
         </View>
         <View style={styles.actionLinks}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Quick actions and shortcuts"
+            onPress={() => setHelpModalOpen(true)}
+            style={[
+              styles.chip,
+              {
+                marginRight: 0,
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <Text style={{ color: palette.text, fontSize: 12 * fontScale, fontWeight: '700' }}>
+              ?
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Toggle privacy mode"
@@ -1117,13 +1443,58 @@ function MobileShell() {
 
       <View style={styles.body}>
         {activeTab === 'dashboard' && (
-          <ScrollView>
+          <ScrollView
+            refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handlePullSync} />}
+          >
             <MonthSwitcher
               month={selectedMonth}
               onChange={setSelectedMonth}
               palette={palette}
               fontScale={fontScale}
             />
+            {!onboardingDismissed && !onboardingChecklist.allComplete ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.primary },
+                ]}
+              >
+                <View style={[styles.rowBetween, { marginBottom: 6 }]}>
+                  <Text style={{ color: palette.text, fontWeight: '700', fontSize: 13 }}>
+                    Getting Started ({onboardingChecklist.completedCount}/
+                    {onboardingChecklist.totalCount})
+                  </Text>
+                  <View style={styles.actionLinks}>
+                    <Pressable accessibilityRole="button" onPress={handleLoadDemoData}>
+                      <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '700' }}>
+                        Load Demo
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={async () => {
+                        await bridge.settings.set('dismiss_onboarding_checklist', 'true');
+                        await qc.invalidateQueries({ queryKey: ['settings'] });
+                      }}
+                    >
+                      <Text style={{ color: palette.textMuted, fontSize: 12 }}>Dismiss</Text>
+                    </Pressable>
+                  </View>
+                </View>
+                {onboardingChecklist.items.map((item) => (
+                  <Text
+                    key={item.id}
+                    style={{
+                      color: item.done ? palette.income : palette.textMuted,
+                      fontSize: 12,
+                      marginBottom: 2,
+                    }}
+                  >
+                    {item.done ? '✓' : '○'} {item.label}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
             <View
               style={[
                 styles.card,
@@ -1297,295 +1668,587 @@ function MobileShell() {
 
         {activeTab === 'transactions' && (
           <View style={styles.flex1}>
-            <View style={styles.inlineRow}>
-              <TextInput
-                accessibilityLabel="Search transactions"
-                placeholder="Search merchant or note..."
-                placeholderTextColor={palette.textMuted}
-                value={searchQuery}
-                onChangeText={(text) => {
-                  setSearchQuery(text);
-                  setPageOffset(0);
-                }}
-                style={[
-                  styles.input,
-                  styles.flex1,
-                  {
-                    borderColor: palette.border,
-                    color: palette.text,
-                    backgroundColor: palette.surface,
-                    marginBottom: 0,
-                  },
-                ]}
+            <View style={[styles.chipRow, { flexDirection: 'row', gap: 6, marginBottom: 8 }]}>
+              <Chip
+                label="Ledger"
+                selected={txSubView === 'ledger'}
+                onPress={() => setTxSubView('ledger')}
+                palette={palette}
+                fontScale={fontScale}
               />
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setFiltersOpen((prev) => !prev)}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: filtersOpen ? palette.primary : palette.surfaceMuted,
-                    borderColor: palette.border,
-                  },
-                ]}
-              >
-                <Text style={{ color: filtersOpen ? palette.primaryText : palette.text }}>
-                  Filters
-                </Text>
-              </Pressable>
+              <Chip
+                label={`Trash (${(trashQuery.data ?? []).length})`}
+                selected={txSubView === 'trash'}
+                onPress={() => setTxSubView('trash')}
+                palette={palette}
+                fontScale={fontScale}
+              />
+              <Chip
+                label="Activity (30d)"
+                selected={txSubView === 'activity'}
+                onPress={() => setTxSubView('activity')}
+                palette={palette}
+                fontScale={fontScale}
+              />
             </View>
 
-            {filtersOpen ? (
-              <View
-                style={[
-                  styles.card,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}
-              >
-                <Text style={{ color: palette.textMuted, fontSize: 12 }}>Account Filter</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.chipRow}
-                >
-                  <Chip
-                    label="All Accounts"
-                    selected={!searchAccountId}
-                    onPress={() => {
-                      setSearchAccountId(null);
-                      setPageOffset(0);
-                    }}
-                    palette={palette}
-                    fontScale={fontScale}
-                  />
-                  {allAccounts.map((a) => (
-                    <Chip
-                      key={a.id}
-                      label={a.name}
-                      selected={searchAccountId === a.id}
-                      onPress={() => {
-                        setSearchAccountId(a.id);
-                        setPageOffset(0);
-                      }}
-                      palette={palette}
-                      fontScale={fontScale}
-                    />
-                  ))}
-                </ScrollView>
-                <Text style={{ color: palette.textMuted, fontSize: 12 }}>Category Filter</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.chipRow}
-                >
-                  <Chip
-                    label="All Categories"
-                    selected={!searchCategoryId}
-                    onPress={() => {
-                      setSearchCategoryId(null);
-                      setPageOffset(0);
-                    }}
-                    palette={palette}
-                    fontScale={fontScale}
-                  />
-                  {categories.map((c) => (
-                    <Chip
-                      key={c.id}
-                      label={c.name}
-                      selected={searchCategoryId === c.id}
-                      onPress={() => {
-                        setSearchCategoryId(c.id);
-                        setPageOffset(0);
-                      }}
-                      palette={palette}
-                      fontScale={fontScale}
-                    />
-                  ))}
-                </ScrollView>
-                <View style={styles.inlineRow}>
-                  <TextInput
-                    placeholder="From YYYY-MM-DD"
-                    placeholderTextColor={palette.textMuted}
-                    value={filterFromDate}
-                    onChangeText={(v) => {
-                      setFilterFromDate(v);
-                      setPageOffset(0);
-                    }}
-                    style={[
-                      styles.input,
-                      styles.flex1,
-                      { borderColor: palette.border, color: palette.text },
-                    ]}
-                  />
-                  <TextInput
-                    placeholder="To YYYY-MM-DD"
-                    placeholderTextColor={palette.textMuted}
-                    value={filterToDate}
-                    onChangeText={(v) => {
-                      setFilterToDate(v);
-                      setPageOffset(0);
-                    }}
-                    style={[
-                      styles.input,
-                      styles.flex1,
-                      { borderColor: palette.border, color: palette.text },
-                    ]}
-                  />
-                </View>
-                <View style={styles.inlineRow}>
-                  <TextInput
-                    placeholder="Min signed (e.g. -500)"
-                    placeholderTextColor={palette.textMuted}
-                    value={filterMinRupees}
-                    onChangeText={(v) => {
-                      setFilterMinRupees(v);
-                      setPageOffset(0);
-                    }}
-                    style={[
-                      styles.input,
-                      styles.flex1,
-                      { borderColor: palette.border, color: palette.text },
-                    ]}
-                  />
-                  <TextInput
-                    placeholder="Max signed (e.g. 5000)"
-                    placeholderTextColor={palette.textMuted}
-                    value={filterMaxRupees}
-                    onChangeText={(v) => {
-                      setFilterMaxRupees(v);
-                      setPageOffset(0);
-                    }}
-                    style={[
-                      styles.input,
-                      styles.flex1,
-                      { borderColor: palette.border, color: palette.text },
-                    ]}
-                  />
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setSearchQuery('');
-                    setSearchAccountId(null);
-                    setSearchCategoryId(null);
-                    setFilterFromDate('');
-                    setFilterToDate('');
-                    setFilterMinRupees('');
-                    setFilterMaxRupees('');
-                    setPageOffset(0);
-                  }}
-                >
-                  <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
-                    Clear Filters
+            {txSubView === 'trash' ? (
+              <ScrollView>
+                {(trashQuery.data ?? []).length === 0 ? (
+                  <Text style={{ color: palette.textMuted, textAlign: 'center', marginTop: 20 }}>
+                    Trash is empty.
                   </Text>
-                </Pressable>
-              </View>
-            ) : null}
-
-            <FlatList
-              data={txItems}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => (
-                <View
-                  style={[
-                    styles.rowCard,
-                    { backgroundColor: palette.surface, borderColor: palette.border },
-                  ]}
-                >
-                  <View style={styles.flex1}>
-                    <Text style={{ color: palette.text, fontWeight: '600' }}>
-                      {item.merchant || item.note || 'Transaction'}
+                ) : (
+                  (trashQuery.data ?? []).map((tx) => (
+                    <View
+                      key={tx.id}
+                      style={[
+                        styles.rowCard,
+                        { backgroundColor: palette.surface, borderColor: palette.border },
+                      ]}
+                    >
+                      <View style={styles.flex1}>
+                        <Text style={{ color: palette.text, fontWeight: '600' }}>
+                          {tx.merchant || tx.note || 'Transaction'}
+                        </Text>
+                        <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                          {formatDate(tx.occurredOn)} · {formatMoney(tx.amountMinor)}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={async () => {
+                          try {
+                            await bridge.transactions.restore(tx.id);
+                            triggerHaptic();
+                            await qc.invalidateQueries();
+                            setStatusMessage('Transaction restored from Trash.');
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                      >
+                        <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                          Restore
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+            ) : txSubView === 'activity' ? (
+              <ScrollView>
+                {(activityQuery.data ?? []).map((entry) => (
+                  <View
+                    key={entry.seq}
+                    style={[
+                      styles.rowCard,
+                      { backgroundColor: palette.surface, borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                      {entry.op.toUpperCase()} · {entry.tableName}
                     </Text>
-                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-                      {formatDate(item.occurredOn)} ·{' '}
-                      {accountNameById.get(item.accountId) ?? item.accountId} ·{' '}
-                      {item.transferGroupId
-                        ? 'Transfer'
-                        : item.categoryId
-                          ? (categoryNameById.get(item.categoryId) ?? 'Uncategorized')
-                          : 'Uncategorized'}
+                    <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                      {new Date(entry.createdAt).toLocaleString()}
                     </Text>
                   </View>
-                  <View style={styles.rowRight}>
-                    <Text
-                      style={{
-                        color: item.amountMinor < 0 ? palette.expense : palette.income,
-                        fontWeight: '700',
+                ))}
+              </ScrollView>
+            ) : (
+              <View style={styles.flex1}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={[styles.chipRow, { maxHeight: 40, marginBottom: 6 }]}
+                >
+                  <Chip
+                    label="All"
+                    selected={activeSavedViewId === 'all'}
+                    onPress={() => applySavedFilterView(null)}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                  {allSavedViews.map((v) => {
+                    const isCustom = !DEFAULT_SAVED_VIEWS.some((d) => d.id === v.id);
+                    return (
+                      <View
+                        key={v.id}
+                        style={{ flexDirection: 'row', alignItems: 'center', marginRight: 6 }}
+                      >
+                        <Chip
+                          label={v.name}
+                          selected={activeSavedViewId === v.id}
+                          onPress={() => applySavedFilterView(v)}
+                          palette={palette}
+                          fontScale={fontScale}
+                        />
+                        {isCustom ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove saved view ${v.name}`}
+                            onPress={async () => {
+                              const next = removeSavedView(customSavedViews, v.id);
+                              await bridge.settings.set(
+                                'saved_filter_views',
+                                serializeSavedViewsJson(next),
+                              );
+                              await qc.invalidateQueries({ queryKey: ['settings'] });
+                              if (activeSavedViewId === v.id) applySavedFilterView(null);
+                            }}
+                          >
+                            <Text style={{ color: palette.textMuted, fontSize: 13 }}>×</Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.inlineRow}>
+                  <TextInput
+                    accessibilityLabel="Search transactions"
+                    placeholder="Search merchant or note..."
+                    placeholderTextColor={palette.textMuted}
+                    value={searchQuery}
+                    onChangeText={(text) => {
+                      setSearchQuery(text);
+                      setPageOffset(0);
+                    }}
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      {
+                        borderColor: palette.border,
+                        color: palette.text,
+                        backgroundColor: palette.surface,
+                        marginBottom: 0,
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setFiltersOpen((prev) => !prev)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: filtersOpen ? palette.primary : palette.surfaceMuted,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: filtersOpen ? palette.primaryText : palette.text }}>
+                      Filters
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {filtersOpen ? (
+                  <View
+                    style={[
+                      styles.card,
+                      { backgroundColor: palette.surface, borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>Account Filter</Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.chipRow}
+                    >
+                      <Chip
+                        label="All Accounts"
+                        selected={!searchAccountId}
+                        onPress={() => {
+                          setSearchAccountId(null);
+                          setPageOffset(0);
+                        }}
+                        palette={palette}
+                        fontScale={fontScale}
+                      />
+                      {allAccounts.map((a) => (
+                        <Chip
+                          key={a.id}
+                          label={a.name}
+                          selected={searchAccountId === a.id}
+                          onPress={() => {
+                            setSearchAccountId(a.id);
+                            setPageOffset(0);
+                          }}
+                          palette={palette}
+                          fontScale={fontScale}
+                        />
+                      ))}
+                    </ScrollView>
+                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>Category Filter</Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.chipRow}
+                    >
+                      <Chip
+                        label="All Categories"
+                        selected={!searchCategoryId}
+                        onPress={() => {
+                          setSearchCategoryId(null);
+                          setPageOffset(0);
+                        }}
+                        palette={palette}
+                        fontScale={fontScale}
+                      />
+                      {categories.map((c) => (
+                        <Chip
+                          key={c.id}
+                          label={c.name}
+                          selected={searchCategoryId === c.id}
+                          onPress={() => {
+                            setSearchCategoryId(c.id);
+                            setPageOffset(0);
+                          }}
+                          palette={palette}
+                          fontScale={fontScale}
+                        />
+                      ))}
+                    </ScrollView>
+                    <View style={styles.inlineRow}>
+                      <TextInput
+                        placeholder="From YYYY-MM-DD"
+                        placeholderTextColor={palette.textMuted}
+                        value={filterFromDate}
+                        onChangeText={(v) => {
+                          setFilterFromDate(v);
+                          setPageOffset(0);
+                        }}
+                        style={[
+                          styles.input,
+                          styles.flex1,
+                          { borderColor: palette.border, color: palette.text },
+                        ]}
+                      />
+                      <TextInput
+                        placeholder="To YYYY-MM-DD"
+                        placeholderTextColor={palette.textMuted}
+                        value={filterToDate}
+                        onChangeText={(v) => {
+                          setFilterToDate(v);
+                          setPageOffset(0);
+                        }}
+                        style={[
+                          styles.input,
+                          styles.flex1,
+                          { borderColor: palette.border, color: palette.text },
+                        ]}
+                      />
+                    </View>
+                    <View style={styles.inlineRow}>
+                      <TextInput
+                        placeholder="Min signed (e.g. -500)"
+                        placeholderTextColor={palette.textMuted}
+                        value={filterMinRupees}
+                        onChangeText={(v) => {
+                          setFilterMinRupees(v);
+                          setPageOffset(0);
+                        }}
+                        style={[
+                          styles.input,
+                          styles.flex1,
+                          { borderColor: palette.border, color: palette.text },
+                        ]}
+                      />
+                      <TextInput
+                        placeholder="Max signed (e.g. 5000)"
+                        placeholderTextColor={palette.textMuted}
+                        value={filterMaxRupees}
+                        onChangeText={(v) => {
+                          setFilterMaxRupees(v);
+                          setPageOffset(0);
+                        }}
+                        style={[
+                          styles.input,
+                          styles.flex1,
+                          { borderColor: palette.border, color: palette.text },
+                        ]}
+                      />
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setSearchQuery('');
+                        setSearchAccountId(null);
+                        setSearchCategoryId(null);
+                        setFilterFromDate('');
+                        setFilterToDate('');
+                        setFilterMinRupees('');
+                        setFilterMaxRupees('');
+                        setFilterAbsMinRupees('');
+                        setFilterUncategorizedOnly(false);
+                        setActiveSavedViewId('all');
+                        setPageOffset(0);
                       }}
                     >
-                      {formatMoney(item.amountMinor, { currency: item.currency })}
-                    </Text>
-                    <View style={styles.actionLinks}>
-                      {!item.transferGroupId ? (
+                      <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                        Clear Filters
+                      </Text>
+                    </Pressable>
+                    <View style={[styles.inlineRow, { marginTop: 8, marginBottom: 0 }]}>
+                      <TextInput
+                        placeholder="Save filter view as..."
+                        placeholderTextColor={palette.textMuted}
+                        value={customViewName}
+                        onChangeText={setCustomViewName}
+                        style={[
+                          styles.input,
+                          styles.flex1,
+                          { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                        ]}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={handleSaveCustomView}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: palette.surfaceMuted,
+                            borderColor: palette.primary,
+                            marginRight: 0,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '700' }}>
+                          Save View
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
+
+                {selectedTxIds.length > 0 ? (
+                  <View
+                    style={[
+                      styles.card,
+                      {
+                        padding: 10,
+                        backgroundColor: palette.surfaceMuted,
+                        borderColor: palette.primary,
+                        marginBottom: 8,
+                      },
+                    ]}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: palette.text, fontWeight: '700', fontSize: 12 }}>
+                        {selectedTxIds.length} selected
+                      </Text>
+                      <View style={styles.actionLinks}>
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Edit ${item.merchant ?? 'transaction'}`}
-                          onPress={() => openEditModal(item)}
+                          onPress={async () => {
+                            const targetCat = bulkCategoryId || categories[0]?.id || null;
+                            const res = await bridge.transactions.bulkUpdateCategory(
+                              selectedTxIds,
+                              targetCat,
+                            );
+                            setSelectedTxIds([]);
+                            triggerHaptic();
+                            await qc.invalidateQueries();
+                            setStatusMessage(`Recategorized ${res.updatedCount} items.`);
+                          }}
                         >
-                          <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
-                            Edit
+                          <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                            Apply Category
                           </Text>
                         </Pressable>
-                      ) : null}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Delete ${item.merchant ?? 'transaction'}`}
-                        onPress={() => deleteTx.mutate(item.id)}
-                      >
-                        <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
-                      </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={async () => {
+                            const res = await bridge.transactions.bulkSoftDelete(selectedTxIds);
+                            setSelectedTxIds([]);
+                            triggerHaptic();
+                            await qc.invalidateQueries();
+                            setStatusMessage(`Moved ${res.deletedCount} items to Trash.`);
+                          }}
+                        >
+                          <Text style={{ color: palette.expense, fontWeight: '700', fontSize: 12 }}>
+                            Delete Selected
+                          </Text>
+                        </Pressable>
+                        <Pressable accessibilityRole="button" onPress={() => setSelectedTxIds([])}>
+                          <Text style={{ color: palette.textMuted, fontSize: 12 }}>Clear</Text>
+                        </Pressable>
+                      </View>
                     </View>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={{ marginTop: 6 }}
+                    >
+                      {categories.map((c) => (
+                        <Chip
+                          key={c.id}
+                          label={c.name}
+                          selected={(bulkCategoryId || categories[0]?.id || '') === c.id}
+                          onPress={() => setBulkCategoryId(c.id)}
+                          palette={palette}
+                          fontScale={fontScale}
+                        />
+                      ))}
+                    </ScrollView>
                   </View>
-                </View>
-              )}
-              ListEmptyComponent={
-                <Text style={{ color: palette.textMuted, textAlign: 'center', marginVertical: 16 }}>
-                  No matching transactions.
-                </Text>
-              }
-              ListFooterComponent={
-                <View>
-                  <View style={[styles.rowBetween, { marginVertical: 8 }]}>
-                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-                      Total matching: {txQuery.data?.totalCount ?? 0}
+                ) : null}
+
+                <FlatList
+                  data={txItems}
+                  keyExtractor={(item) => item.id}
+                  refreshControl={
+                    <RefreshControl refreshing={isRefreshing} onRefresh={handlePullSync} />
+                  }
+                  renderItem={({ item }) => {
+                    const isSelected = selectedTxIds.includes(item.id);
+                    return (
+                      <SwipeableTxRow
+                        canEdit={!item.transferGroupId}
+                        onSwipeEdit={() => openEditModal(item)}
+                        onSwipeDelete={() => deleteTx.mutate(item.id)}
+                        onTriggerHaptic={triggerHaptic}
+                      >
+                        <View
+                          style={[
+                            styles.rowCard,
+                            {
+                              backgroundColor: palette.surface,
+                              borderColor: isSelected ? palette.primary : palette.border,
+                            },
+                          ]}
+                        >
+                          <Pressable
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: isSelected }}
+                            accessibilityLabel={`Select ${item.merchant ?? 'transaction'}`}
+                            onPress={() =>
+                              setSelectedTxIds((prev) =>
+                                isSelected
+                                  ? prev.filter((id) => id !== item.id)
+                                  : [...prev, item.id],
+                              )
+                            }
+                            style={{ paddingRight: 10, paddingVertical: 4 }}
+                          >
+                            <Text
+                              style={{ color: palette.primary, fontWeight: '700', fontSize: 16 }}
+                            >
+                              {isSelected ? '☑' : '☐'}
+                            </Text>
+                          </Pressable>
+                          <View style={styles.flex1}>
+                            <Text style={{ color: palette.text, fontWeight: '600' }}>
+                              {item.merchant || item.note || 'Transaction'}
+                            </Text>
+                            <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                              {formatDate(item.occurredOn)} ·{' '}
+                              {accountNameById.get(item.accountId) ?? item.accountId} ·{' '}
+                              {item.transferGroupId
+                                ? 'Transfer'
+                                : item.categoryId
+                                  ? (categoryNameById.get(item.categoryId) ?? 'Uncategorized')
+                                  : 'Uncategorized'}
+                            </Text>
+                          </View>
+                          <View style={styles.rowRight}>
+                            <Text
+                              style={{
+                                color: item.amountMinor < 0 ? palette.expense : palette.income,
+                                fontWeight: '700',
+                              }}
+                            >
+                              {hideAmounts
+                                ? '••••••'
+                                : formatMoney(item.amountMinor, { currency: item.currency })}
+                            </Text>
+                            <View style={styles.actionLinks}>
+                              {!item.transferGroupId ? (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Edit ${item.merchant ?? 'transaction'}`}
+                                  onPress={() => openEditModal(item)}
+                                >
+                                  <Text
+                                    style={{
+                                      color: palette.primary,
+                                      fontSize: 12,
+                                      fontWeight: '600',
+                                    }}
+                                  >
+                                    Edit
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Delete ${item.merchant ?? 'transaction'}`}
+                                onPress={() => {
+                                  triggerHaptic();
+                                  deleteTx.mutate(item.id);
+                                }}
+                              >
+                                <Text style={{ color: palette.expense, fontSize: 12 }}>Delete</Text>
+                              </Pressable>
+                            </View>
+                          </View>
+                        </View>
+                      </SwipeableTxRow>
+                    );
+                  }}
+                  ListEmptyComponent={
+                    <Text
+                      style={{ color: palette.textMuted, textAlign: 'center', marginVertical: 16 }}
+                    >
+                      No matching transactions.
                     </Text>
-                    <View style={styles.actionLinks}>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={pageOffset === 0}
-                        onPress={() => setPageOffset((p) => Math.max(0, p - pageSize))}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: palette.surfaceMuted,
-                            borderColor: palette.border,
-                            opacity: pageOffset === 0 ? 0.4 : 1,
-                          },
-                        ]}
-                      >
-                        <Text style={{ color: palette.text, fontSize: 12 }}>Previous</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={!txQuery.data?.hasMore}
-                        onPress={() => setPageOffset((p) => p + pageSize)}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: palette.surfaceMuted,
-                            borderColor: palette.border,
-                            opacity: txQuery.data?.hasMore ? 1 : 0.4,
-                          },
-                        ]}
-                      >
-                        <Text style={{ color: palette.text, fontSize: 12 }}>Next</Text>
-                      </Pressable>
+                  }
+                  ListFooterComponent={
+                    <View>
+                      <View style={[styles.rowBetween, { marginVertical: 8 }]}>
+                        <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                          Total matching: {txQuery.data?.totalCount ?? 0}
+                        </Text>
+                        <View style={styles.actionLinks}>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={pageOffset === 0}
+                            onPress={() => setPageOffset((p) => Math.max(0, p - pageSize))}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: palette.surfaceMuted,
+                                borderColor: palette.border,
+                                opacity: pageOffset === 0 ? 0.4 : 1,
+                              },
+                            ]}
+                          >
+                            <Text style={{ color: palette.text, fontSize: 12 }}>Previous</Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={!txQuery.data?.hasMore}
+                            onPress={() => setPageOffset((p) => p + pageSize)}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: palette.surfaceMuted,
+                                borderColor: palette.border,
+                                opacity: txQuery.data?.hasMore ? 1 : 0.4,
+                              },
+                            ]}
+                          >
+                            <Text style={{ color: palette.text, fontSize: 12 }}>Next</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                      {renderCsvCard()}
                     </View>
-                  </View>
-                  {renderCsvCard()}
-                </View>
-              }
-            />
+                  }
+                />
+              </View>
+            )}
           </View>
         )}
 
@@ -2317,6 +2980,13 @@ function MobileShell() {
                 </View>
               </View>
             ))}
+
+            <MerchantRulesSection
+              categories={categories}
+              palette={palette}
+              onStatus={setStatusMessage}
+              onError={reportError}
+            />
           </ScrollView>
         )}
 
@@ -2824,6 +3494,8 @@ function MobileShell() {
                     try {
                       const b64 = await bridge.backup.exportBase64(backupPassphrase);
                       setBackupPayload(b64);
+                      await bridge.settings.set('last_backup_exported_at', String(Date.now()));
+                      await qc.invalidateQueries({ queryKey: ['settings'] });
                       setStatusMessage('Encrypted backup exported.');
                     } catch (err) {
                       reportError(err);
@@ -3412,6 +4084,78 @@ function MobileShell() {
           </ScrollView>
         </View>
       </Modal>
+
+      {/* One-handed thumb-zone Quick Add FAB (E-11) */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Thumb Quick Add"
+        onPress={() => {
+          triggerHaptic();
+          openAddModal();
+        }}
+        style={[styles.fab, { backgroundColor: palette.primary }]}
+      >
+        <Text style={{ color: palette.primaryText, fontSize: 24, fontWeight: '700' }}>+</Text>
+      </Pressable>
+
+      {/* Mobile Quick Actions & Shortcuts Cheat Sheet Modal (E-10) */}
+      <Modal visible={helpModalOpen} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.sheet, { backgroundColor: palette.surface }]}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.title, { color: palette.text }]}>Quick Actions & Gestures</Text>
+              <Pressable accessibilityRole="button" onPress={() => setHelpModalOpen(false)}>
+                <Text style={{ color: palette.textMuted }}>Close</Text>
+              </Pressable>
+            </View>
+            <Text style={{ color: palette.textMuted, fontSize: 13 }}>
+              • Swipe Right on a transaction row → Edit
+            </Text>
+            <Text style={{ color: palette.textMuted, fontSize: 13 }}>
+              • Swipe Left on a transaction row → Delete (recoverable in Trash)
+            </Text>
+            <Text style={{ color: palette.textMuted, fontSize: 13 }}>
+              • Pull Down on Home or Transactions → Sync Now
+            </Text>
+            <Text style={{ color: palette.textMuted, fontSize: 13 }}>
+              • Bottom-right + button → One-handed Quick Add
+            </Text>
+            <View style={[styles.inlineRow, { marginTop: 10 }]}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setHelpModalOpen(false);
+                  setActiveTab('transactions');
+                  setTxSubView('trash');
+                }}
+                style={[
+                  styles.chip,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                  Open Trash
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setHelpModalOpen(false);
+                  void handleLoadDemoData();
+                }}
+                style={[
+                  styles.chip,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                  Load Demo Data
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -3508,4 +4252,15 @@ const styles = StyleSheet.create({
   primaryBtn: { borderRadius: 8, paddingHorizontal: 16, paddingVertical: 10 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   sheet: { padding: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 6 },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    bottom: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 5,
+  },
 });

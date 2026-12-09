@@ -11,6 +11,7 @@ import {
   exportTransactionsToCsv,
   mapCsvRowsToTransactions,
   parseCsvRows,
+  previewCsvImportRows,
 } from '@tallyo/core';
 import {
   OnDeviceClassifier,
@@ -190,6 +191,12 @@ export async function createDesktopBackendService(options: {
           return updated;
         }),
       softDelete: (id: string) => persistWrite(() => repos.transactions.softDelete(id)),
+      bulkUpdateCategory: (ids: readonly string[], categoryId: string | null) =>
+        persistWrite(() => repos.transactions.bulkUpdateCategory(ids, categoryId)),
+      bulkSoftDelete: (ids: readonly string[]) =>
+        persistWrite(() => repos.transactions.bulkSoftDelete(ids)),
+      listTrash: (limit?: number) => repos.transactions.listTrash(limit),
+      restore: (id: string) => persistWrite(() => repos.transactions.restore(id)),
       createTransfer: (input: CreateTransferInput) =>
         persistWrite(() => repos.transactions.createTransfer(input)),
       exportCsv: async () => {
@@ -205,6 +212,32 @@ export async function createDesktopBackendService(options: {
           categoryNamesById,
         });
       },
+      previewCsv: async (csvText, preset, accountId) => {
+        const [accounts, categories, existing] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        const mapped = mapCsvRowsToTransactions(parseCsvRows(csvText), CSV_PRESETS[preset], {
+          defaultAccountId: accountId,
+          accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+          categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+        });
+        return previewCsvImportRows(mapped, existing);
+      },
+      previewCsvCustom: async (csvText, mapping, accountId) => {
+        const [accounts, categories, existing] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        const mapped = mapCsvRowsToTransactions(parseCsvRows(csvText), mapping, {
+          defaultAccountId: accountId,
+          accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+          categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+        });
+        return previewCsvImportRows(mapped, existing);
+      },
       importCsv: (csvText, preset, accountId) =>
         persistWrite(async () => {
           const [accounts, categories] = await Promise.all([
@@ -218,7 +251,11 @@ export async function createDesktopBackendService(options: {
             categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
           });
           const res = await repos.transactions.importBatch(mapped);
-          return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+          return {
+            insertedCount: res.inserted.length,
+            duplicatesCount: res.duplicatesCount,
+            insertedIds: res.inserted.map((t) => t.id),
+          };
         }),
       importCsvCustom: (csvText, mapping, accountId) =>
         persistWrite(async () => {
@@ -233,8 +270,32 @@ export async function createDesktopBackendService(options: {
             categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
           });
           const res = await repos.transactions.importBatch(mapped);
-          return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+          return {
+            insertedCount: res.inserted.length,
+            duplicatesCount: res.duplicatesCount,
+            insertedIds: res.inserted.map((t) => t.id),
+          };
         }),
+    },
+    merchantRules: {
+      list: () => repos.merchantRules.list(),
+      upsert: (input) => persistWrite(() => repos.merchantRules.upsert(input)),
+      update: (id, patch) => persistWrite(() => repos.merchantRules.update(id, patch)),
+      softDelete: (id) => persistWrite(() => repos.merchantRules.softDelete(id)),
+      applyToPast: (id) => persistWrite(() => repos.merchantRules.applyToPastTransactions(id)),
+    },
+    activity: {
+      listRecent: async (days = 30) => {
+        const since = clock.now() - Math.max(1, days) * 86_400_000;
+        const rows = await repos.changeLog.listRecent(since, 200);
+        return rows.map((r) => ({
+          seq: r.seq,
+          tableName: r.tableName,
+          rowId: r.rowId,
+          op: r.op,
+          createdAt: r.createdAt,
+        }));
+      },
     },
     budgets: {
       listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),

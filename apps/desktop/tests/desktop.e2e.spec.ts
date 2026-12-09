@@ -85,12 +85,12 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.getByTestId('nav-categories').click();
     await page.getByPlaceholder('New category name').fill('Dining Out');
     await page.getByRole('button', { name: 'Add Category' }).click();
-    await expect(page.getByText('Dining Out (expense)')).toBeVisible();
+    await expect(page.locator('span').filter({ hasText: 'Dining Out (expense)' })).toBeVisible();
 
     await page.getByLabel('Parent Category').selectOption({ label: 'Under: Dining Out' });
     await page.getByPlaceholder('New sub-category name').fill('Street Food');
     await page.getByRole('button', { name: 'Add Sub-category' }).click();
-    await expect(page.getByText('↳ Street Food')).toBeVisible();
+    await expect(page.getByText('↳ Street Food', { exact: true })).toBeVisible();
 
     await page.getByTestId('quick-add-btn').click();
     await page.getByRole('button', { name: '+ New Sub-category under Main Category' }).click();
@@ -153,6 +153,48 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByLabel('Merchant', { exact: true })).toHaveValue('Chai Point');
     await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('25');
     await page.getByRole('button', { name: 'Close' }).click();
+
+    // 9. Merchant Rules Manager (E-06)
+    await page.getByTestId('nav-categories').click();
+    await page.getByLabel('Rule merchant pattern').fill('chai point');
+    await page.getByRole('button', { name: 'Add Rule' }).click();
+    await page.getByLabel('Test merchant input').fill('CHAI POINT BENGALURU');
+    await page.getByRole('button', { name: 'Test Match' }).click();
+    await expect(page.getByText(/Matched:/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Apply to Past' }).first().click();
+
+    // 10. CSV Import Preview + Undo Import (E-12) & Trash Restore + Activity (E-08) & Saved Views (E-07)
+    await page.getByTestId('nav-transactions').click();
+    const csvSample = [
+      'occurred_on,account,category,amount_minor_or_decimal,currency,merchant,note',
+      '2026-12-08,E2E Wallet,Food,-250.00,INR,Import Cafe,E2E batch',
+    ].join('\n');
+    await page.getByPlaceholder('Paste CSV content here...').fill(csvSample);
+    await page.getByRole('button', { name: 'Preview Import' }).click();
+    await expect(page.getByText('Preview: 1 rows · 1 new · 0 duplicates')).toBeVisible();
+    await page.getByRole('button', { name: 'Import CSV' }).click();
+    await expect(page.getByText('Import Cafe', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Undo Import' }).first().click();
+    await expect(page.getByText('Import Cafe', { exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: /^Trash \(/ }).click();
+    await expect(page.getByText('Import Cafe', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Restore' }).first().click();
+    await page.getByRole('button', { name: 'Activity (30d)' }).click();
+    await expect(page.getByText('Activity Log (Last 30 Days)')).toBeVisible();
+    await page.getByRole('button', { name: 'Ledger' }).click();
+    await page.getByRole('button', { name: 'Over ₹2,000' }).click();
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+
+    // 11. Keyboard Cheat Sheet (?) & Command Palette (Ctrl+K) (E-10) + Checklist (E-09)
+    await page.keyboard.press('?');
+    await expect(
+      page.getByRole('dialog', { name: 'Keyboard Shortcuts Cheat Sheet' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('nav-dashboard').click();
+    await expect(page.getByText(/Getting Started Checklist/)).toBeVisible();
   } finally {
     await viteServer.close();
     await bridge.close();

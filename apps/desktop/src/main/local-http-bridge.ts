@@ -64,12 +64,35 @@ export async function startLocalBridgeServer(options: {
         );
       case 'transactions.softDelete':
         return service.transactions.softDelete(args[0] as string);
+      case 'transactions.bulkUpdateCategory':
+        return service.transactions.bulkUpdateCategory(
+          args[0] as string[],
+          args[1] as string | null,
+        );
+      case 'transactions.bulkSoftDelete':
+        return service.transactions.bulkSoftDelete(args[0] as string[]);
+      case 'transactions.listTrash':
+        return service.transactions.listTrash(args[0] as number | undefined);
+      case 'transactions.restore':
+        return service.transactions.restore(args[0] as string);
       case 'transactions.createTransfer':
         return service.transactions.createTransfer(
           args[0] as Parameters<typeof service.transactions.createTransfer>[0],
         );
       case 'transactions.exportCsv':
         return service.transactions.exportCsv();
+      case 'transactions.previewCsv':
+        return service.transactions.previewCsv(
+          args[0] as string,
+          args[1] as 'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi',
+          args[2] as string,
+        );
+      case 'transactions.previewCsvCustom':
+        return service.transactions.previewCsvCustom(
+          args[0] as string,
+          args[1] as Parameters<typeof service.transactions.previewCsvCustom>[1],
+          args[2] as string,
+        );
       case 'transactions.importCsv':
         return service.transactions.importCsv(
           args[0] as string,
@@ -82,6 +105,23 @@ export async function startLocalBridgeServer(options: {
           args[1] as Parameters<typeof service.transactions.importCsvCustom>[1],
           args[2] as string,
         );
+      case 'merchantRules.list':
+        return service.merchantRules.list();
+      case 'merchantRules.upsert':
+        return service.merchantRules.upsert(
+          args[0] as Parameters<typeof service.merchantRules.upsert>[0],
+        );
+      case 'merchantRules.update':
+        return service.merchantRules.update(
+          args[0] as string,
+          args[1] as Parameters<typeof service.merchantRules.update>[1],
+        );
+      case 'merchantRules.softDelete':
+        return service.merchantRules.softDelete(args[0] as string);
+      case 'merchantRules.applyToPast':
+        return service.merchantRules.applyToPast(args[0] as string);
+      case 'activity.listRecent':
+        return service.activity.listRecent(args[0] as number | undefined);
       case 'budgets.listProgressByMonth':
         return service.budgets.listProgressByMonth(args[0] as string);
       case 'budgets.upsert':

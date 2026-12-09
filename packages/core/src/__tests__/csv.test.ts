@@ -4,6 +4,7 @@ import {
   deduplicateImportRows,
   exportTransactionsToCsv,
   parseCsvRows,
+  previewCsvImportRows,
   mapCsvRowsToTransactions,
   type Transaction,
 } from '../index.js';
@@ -194,5 +195,11 @@ describe('csv import and export', () => {
     expect(deduped.unique).toHaveLength(1);
     expect(deduped.unique[0]?.merchant).toBe('Zomato');
     expect(deduped.duplicatesCount).toBe(2);
+
+    const preview = previewCsvImportRows(candidates, existing);
+    expect(preview.totalRows).toBe(3);
+    expect(preview.newCount).toBe(1);
+    expect(preview.duplicatesCount).toBe(2);
+    expect(preview.sampleRows.map((r) => r.isDuplicate)).toEqual([true, true, false]);
   });
 });

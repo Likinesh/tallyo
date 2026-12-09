@@ -76,10 +76,28 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     service.transactions.update(id, patch),
   );
   ipcMain.handle(IPC_CHANNELS.TX_DELETE, (_e, id: string) => service.transactions.softDelete(id));
+  ipcMain.handle(IPC_CHANNELS.TX_BULK_CATEGORY, (_e, ids: string[], categoryId: string | null) =>
+    service.transactions.bulkUpdateCategory(ids, categoryId),
+  );
+  ipcMain.handle(IPC_CHANNELS.TX_BULK_DELETE, (_e, ids: string[]) =>
+    service.transactions.bulkSoftDelete(ids),
+  );
+  ipcMain.handle(IPC_CHANNELS.TX_LIST_TRASH, (_e, limit?: number) =>
+    service.transactions.listTrash(limit),
+  );
+  ipcMain.handle(IPC_CHANNELS.TX_RESTORE, (_e, id: string) => service.transactions.restore(id));
   ipcMain.handle(IPC_CHANNELS.TX_CREATE_TRANSFER, (_e, input) =>
     service.transactions.createTransfer(input),
   );
   ipcMain.handle(IPC_CHANNELS.TX_EXPORT_CSV, () => service.transactions.exportCsv());
+  ipcMain.handle(IPC_CHANNELS.TX_PREVIEW_CSV, (_e, rawArgs) => {
+    const args = ImportCsvArgsSchema.parse(rawArgs);
+    return service.transactions.previewCsv(args.csvText, args.preset, args.accountId);
+  });
+  ipcMain.handle(IPC_CHANNELS.TX_PREVIEW_CSV_CUSTOM, (_e, rawArgs) => {
+    const args = ImportCsvCustomArgsSchema.parse(rawArgs);
+    return service.transactions.previewCsvCustom(args.csvText, args.mapping, args.accountId);
+  });
   ipcMain.handle(IPC_CHANNELS.TX_IMPORT_CSV, (_e, rawArgs) => {
     const args = ImportCsvArgsSchema.parse(rawArgs);
     return service.transactions.importCsv(args.csvText, args.preset, args.accountId);
@@ -88,6 +106,24 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     const args = ImportCsvCustomArgsSchema.parse(rawArgs);
     return service.transactions.importCsvCustom(args.csvText, args.mapping, args.accountId);
   });
+
+  ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_LIST, () => service.merchantRules.list());
+  ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_UPSERT, (_e, input) =>
+    service.merchantRules.upsert(input),
+  );
+  ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_UPDATE, (_e, id: string, patch) =>
+    service.merchantRules.update(id, patch),
+  );
+  ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_DELETE, (_e, id: string) =>
+    service.merchantRules.softDelete(id),
+  );
+  ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_APPLY, (_e, id: string) =>
+    service.merchantRules.applyToPast(id),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.ACTIVITY_RECENT, (_e, days?: number) =>
+    service.activity.listRecent(days),
+  );
 
   ipcMain.handle(IPC_CHANNELS.BUDGETS_PROGRESS, (_e, month: string) =>
     service.budgets.listProgressByMonth(month),

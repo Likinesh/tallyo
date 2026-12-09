@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import {
   changeLogTable,
   receiptAttachmentsTable,
@@ -44,6 +44,16 @@ export function createChangeLogRepo(db: TallyoSqliteDb) {
     /** List all change_log rows (for audit/testing). */
     async listAll(): Promise<ChangeLogEntry[]> {
       return db.select().from(changeLogTable).orderBy(asc(changeLogTable.seq));
+    },
+
+    /** List recent change_log activity entries since a UTC epoch ms timestamp. */
+    async listRecent(sinceEpochMs: number, limit = 200): Promise<ChangeLogEntry[]> {
+      return db
+        .select()
+        .from(changeLogTable)
+        .where(gte(changeLogTable.createdAt, sinceEpochMs))
+        .orderBy(desc(changeLogTable.seq))
+        .limit(limit);
     },
   };
 }

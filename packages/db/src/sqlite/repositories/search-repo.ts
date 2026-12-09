@@ -12,6 +12,8 @@ const SearchTransactionsFilterSchema = z.object({
   accountId: z.string().min(1).optional(),
   minAmountMinor: MinorUnitsSchema.optional(),
   maxAmountMinor: MinorUnitsSchema.optional(),
+  absMinAmountMinor: MinorUnitsSchema.nonnegative().optional(),
+  uncategorizedOnly: z.boolean().optional(),
   limit: z.number().int().min(1).max(200).default(50),
   offset: z.number().int().min(0).default(0),
 });
@@ -58,6 +60,19 @@ export function createSearchRepo(db: TallyoSqliteDb) {
       }
       if (filter.maxAmountMinor !== undefined) {
         conditions.push(lte(transactionsTable.amountMinor, filter.maxAmountMinor));
+      }
+      if (filter.absMinAmountMinor !== undefined) {
+        const threshold = Math.abs(filter.absMinAmountMinor);
+        const absCond = or(
+          lte(transactionsTable.amountMinor, -threshold),
+          gte(transactionsTable.amountMinor, threshold),
+        );
+        if (absCond) {
+          conditions.push(absCond);
+        }
+      }
+      if (filter.uncategorizedOnly) {
+        conditions.push(isNull(transactionsTable.categoryId));
       }
       if (filter.text && filter.text.length > 0) {
         const escaped = filter.text.replace(/[\\%_]/g, (ch) => `\\${ch}`);

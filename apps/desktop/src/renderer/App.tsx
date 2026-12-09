@@ -1,24 +1,37 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  DEFAULT_SAVED_VIEWS,
   addDays,
   buildMerchantAutocompleteIndex,
   buildNoteAutocompleteIndex,
+  buildOnboardingChecklist,
   buildRepeatLastDraft,
+  buildSyntheticDemoDataset,
   filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
+  parseImportBatchesJson,
   parseMoney,
   parseMoneyExpression,
   parseQuickTemplatesJson,
+  parseSavedViewsJson,
+  prependImportBatch,
+  removeImportBatch,
   removeQuickTemplate,
+  removeSavedView,
+  serializeImportBatchesJson,
   serializeQuickTemplatesJson,
+  serializeSavedViewsJson,
   toLocalDateString,
   upsertQuickTemplate,
+  upsertSavedView,
   type AccountType,
   type AutocompleteSuggestion,
   type CsvColumnMapping,
+  type CsvImportPreview,
   type QuickTemplate,
   type RecurringFrequency,
+  type SavedFilterView,
   type Transaction,
 } from '@tallyo/core';
 import type { AccountWithBalance } from '@tallyo/db';
@@ -33,11 +46,13 @@ import {
   useDashboardReport,
   useDeleteTransaction,
   useGoals,
+  useRecentActivity,
   useRecurringRules,
   useSettings,
   useSyncStatus,
   useTallyoBridge,
   useTransactionsSearch,
+  useTrashTransactions,
   useUiStore,
   useUpdateTransaction,
   type TallyoTab,
@@ -46,6 +61,12 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { subscribeDesktopQuickAdd } from './bridge.js';
 import { CanvasView } from './CanvasView.js';
+import {
+  CommandPaletteModal,
+  KeyboardCheatSheetModal,
+  type CommandActionItem,
+} from './CommandAndHelpModals.js';
+import { MerchantRulesPanel } from './MerchantRulesPanel.js';
 
 const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -103,6 +124,16 @@ export function DesktopApp() {
   const [filterToDate, setFilterToDate] = useState('');
   const [filterMinRupees, setFilterMinRupees] = useState('');
   const [filterMaxRupees, setFilterMaxRupees] = useState('');
+  const [filterAbsMinRupees, setFilterAbsMinRupees] = useState('');
+  const [filterUncategorizedOnly, setFilterUncategorizedOnly] = useState(false);
+  const [activeSavedViewId, setActiveSavedViewId] = useState<string>('all');
+  const [txSubView, setTxSubView] = useState<'ledger' | 'trash' | 'activity'>('ledger');
+  const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
+  const [bulkCategoryId, setBulkCategoryId] = useState('');
+  const [customViewName, setCustomViewName] = useState('');
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
+  const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
   const [pageOffset, setPageOffset] = useState(0);
   const pageSize = 50;
 
@@ -127,6 +158,8 @@ export function DesktopApp() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const trashQuery = useTrashTransactions(100);
+  const activityQuery = useRecentActivity(30);
   const recentHistoryQuery = useTransactionsSearch({ limit: 200, offset: 0 });
   const searchResults = useTransactionsSearch({
     text: searchQuery || undefined,
@@ -136,6 +169,8 @@ export function DesktopApp() {
     toDate: filterToDate || undefined,
     minAmountMinor: parseOptionalMinor(filterMinRupees),
     maxAmountMinor: parseOptionalMinor(filterMaxRupees),
+    absMinAmountMinor: parseOptionalMinor(filterAbsMinRupees),
+    uncategorizedOnly: filterUncategorizedOnly || undefined,
     limit: pageSize,
     offset: pageOffset,
   });
@@ -250,9 +285,22 @@ export function DesktopApp() {
 
   useEffect(() => {
     function onKeyDown(ev: KeyboardEvent) {
+      const target = ev.target as HTMLElement | null;
+      const isTypingTarget =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        Boolean(target?.isContentEditable);
+
       if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'h') {
         ev.preventDefault();
         setHideAmounts((prev) => !prev);
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+        ev.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      } else if (ev.key === '?' && !isTypingTarget) {
+        ev.preventDefault();
+        setCheatSheetOpen((prev) => !prev);
       } else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'n') {
         ev.preventDefault();
         setEditingTx(null);
@@ -268,13 +316,15 @@ export function DesktopApp() {
         setSuggestedCategoryHint(null);
         setInlineSubCatOpen(false);
         setQuickAddOpen(true);
-      } else if (ev.key === 'Escape' && quickAddOpen) {
-        setQuickAddOpen(false);
+      } else if (ev.key === 'Escape') {
+        if (commandPaletteOpen) setCommandPaletteOpen(false);
+        else if (cheatSheetOpen) setCheatSheetOpen(false);
+        else if (quickAddOpen) setQuickAddOpen(false);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [quickAddOpen, setQuickAddOpen]);
+  }, [commandPaletteOpen, cheatSheetOpen, quickAddOpen, setQuickAddOpen]);
 
   const money = (minor: number, currency?: string) =>
     hideAmounts ? '••••••' : formatMoney(minor, currency ? { currency } : undefined);
@@ -292,6 +342,16 @@ export function DesktopApp() {
       ? rawLastAccountId
       : (accounts[0]?.id ?? '');
   const quickTemplates = parseQuickTemplatesJson(settingsQuery.data?.quick_add_templates);
+  const customSavedViews = parseSavedViewsJson(settingsQuery.data?.saved_filter_views);
+  const allSavedViews: SavedFilterView[] = [...DEFAULT_SAVED_VIEWS, ...customSavedViews];
+  const importBatches = parseImportBatchesJson(settingsQuery.data?.import_batches);
+  const onboardingDismissed = settingsQuery.data?.dismiss_onboarding_checklist === 'true';
+  const onboardingChecklist = buildOnboardingChecklist({
+    accountsCount: allAccounts.length,
+    transactionsCount: recentHistoryQuery.data?.totalCount ?? 0,
+    budgetsCount: (budgetsQuery.data ?? []).length,
+    lastBackupAt: settingsQuery.data?.last_backup_exported_at,
+  });
   const recentHistoryItems = recentHistoryQuery.data?.items ?? [];
   const merchantAutocompleteIndex = buildMerchantAutocompleteIndex(recentHistoryItems);
   const noteAutocompleteIndex = buildNoteAutocompleteIndex(recentHistoryItems);
@@ -686,6 +746,162 @@ export function DesktopApp() {
     }
   }
 
+  function applySavedFilterView(view: SavedFilterView | null) {
+    if (!view) {
+      setActiveSavedViewId('all');
+      setSearchQuery('');
+      setSearchAccountId(null);
+      setSearchCategoryId(null);
+      setFilterFromDate('');
+      setFilterToDate('');
+      setFilterMinRupees('');
+      setFilterMaxRupees('');
+      setFilterAbsMinRupees('');
+      setFilterUncategorizedOnly(false);
+      setPageOffset(0);
+      return;
+    }
+    setActiveSavedViewId(view.id);
+    setSearchQuery(view.text ?? '');
+    setSearchAccountId(view.accountId ?? null);
+    setSearchCategoryId(view.categoryId ?? null);
+    setFilterUncategorizedOnly(Boolean(view.uncategorizedOnly));
+    setFilterAbsMinRupees(
+      view.absMinAmountMinor !== undefined ? String(view.absMinAmountMinor / 100) : '',
+    );
+    setFilterMinRupees('');
+    setFilterMaxRupees('');
+    if (view.daysWindow) {
+      const today = getLocalToday();
+      setFilterFromDate(addDays(today, -(view.daysWindow - 1)));
+      setFilterToDate(today);
+    } else {
+      setFilterFromDate('');
+      setFilterToDate('');
+    }
+    setPageOffset(0);
+  }
+
+  async function handleSaveCustomView() {
+    const trimmed = customViewName.trim();
+    if (!trimmed) return;
+    try {
+      const view: SavedFilterView = {
+        id: `view-${Date.now().toString(36)}`,
+        name: trimmed.slice(0, 40),
+        text: searchQuery || undefined,
+        uncategorizedOnly: filterUncategorizedOnly || undefined,
+        absMinAmountMinor: parseOptionalMinor(filterAbsMinRupees),
+        accountId: searchAccountId || undefined,
+        categoryId: searchCategoryId || undefined,
+      };
+      const next = upsertSavedView(customSavedViews, view);
+      await bridge.settings.set('saved_filter_views', serializeSavedViewsJson(next));
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      setCustomViewName('');
+      setActiveSavedViewId(view.id);
+      setStatusBanner(`Saved filter view "${view.name}".`);
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleLoadDemoData() {
+    try {
+      const demo = buildSyntheticDemoDataset(getLocalToday());
+      const createdAccountIds: string[] = [];
+      for (const acc of demo.accounts) {
+        const created = await bridge.accounts.create(acc);
+        createdAccountIds.push(created.id);
+      }
+      const catIdByName = new Map(categories.map((c) => [c.name.toLowerCase(), c.id]));
+      for (const tx of demo.transactions) {
+        const accId = createdAccountIds[tx.accountIndex] ?? createdAccountIds[0];
+        if (!accId) continue;
+        await bridge.transactions.create({
+          accountId: accId,
+          categoryId: catIdByName.get(tx.categoryName.toLowerCase()) ?? null,
+          amountMinor: tx.amountMinor,
+          occurredOn: tx.occurredOn,
+          merchant: tx.merchant,
+          note: tx.note,
+        });
+      }
+      for (const b of demo.budgets) {
+        const catId = catIdByName.get(b.categoryName.toLowerCase());
+        if (catId) {
+          await bridge.budgets.upsert({
+            categoryId: catId,
+            month: b.month,
+            limitMinor: b.limitMinor,
+            rollover: false,
+          });
+        }
+      }
+      for (const g of demo.goals) {
+        await bridge.goals.create(g);
+      }
+      await qc.invalidateQueries();
+      setStatusBanner('Loaded synthetic demo accounts, transactions, budgets, and goals.');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  const commandActions: CommandActionItem[] = [
+    {
+      id: 'cmd-quick-add',
+      label: 'Quick Add Transaction',
+      shortcut: 'Ctrl+N',
+      section: 'Quick Action',
+      run: openAddModal,
+    },
+    {
+      id: 'cmd-repeat-last',
+      label: 'Quick Add: Repeat Last Transaction',
+      section: 'Quick Action',
+      run: () => {
+        openAddModal();
+        void handleRepeatLast();
+      },
+    },
+    {
+      id: 'cmd-privacy',
+      label: hideAmounts ? 'Show Currency Amounts' : 'Hide Currency Amounts (Privacy Mode)',
+      shortcut: 'Ctrl+Shift+H',
+      section: 'Quick Action',
+      run: () => setHideAmounts((p) => !p),
+    },
+    {
+      id: 'cmd-theme',
+      label: `Switch Theme to ${effectiveThemeName === 'mocha' ? 'Latte' : 'Mocha'}`,
+      section: 'Quick Action',
+      run: () => setTheme(effectiveThemeName === 'mocha' ? 'light' : 'dark'),
+    },
+    {
+      id: 'cmd-trash',
+      label: 'Open Trash & 30-Day Activity Log',
+      section: 'Quick Action',
+      run: () => {
+        setActiveTab('transactions');
+        setTxSubView('trash');
+      },
+    },
+    {
+      id: 'cmd-cheat-sheet',
+      label: 'Open Keyboard Shortcuts Cheat Sheet',
+      shortcut: '?',
+      section: 'Quick Action',
+      run: () => setCheatSheetOpen(true),
+    },
+    ...TABS.map((tab): CommandActionItem => ({
+      id: `cmd-nav-${tab.id}`,
+      label: `Go to ${tab.label}`,
+      section: 'Navigation',
+      run: () => setActiveTab(tab.id),
+    })),
+  ];
+
   const syncSnap = syncStatusQuery.data;
   const syncBadgeLabel = !syncSnap
     ? 'Offline Ready'
@@ -772,6 +988,23 @@ export function DesktopApp() {
                 {effectiveThemeName === 'mocha' ? 'Latte' : 'Mocha'}
               </button>
             </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="btn btn-secondary flex-1 text-xs"
+              >
+                Palette (Ctrl+K)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCheatSheetOpen(true)}
+                className="btn btn-secondary text-xs"
+                title="Keyboard Shortcuts (?)"
+              >
+                ?
+              </button>
+            </div>
             {authStateQuery.data?.signedIn ? (
               <button
                 type="button"
@@ -812,7 +1045,70 @@ export function DesktopApp() {
 
           {activeTab === 'dashboard' && (
             <section className="space-y-6" aria-label="Dashboard">
-              <h2 className="text-lg font-semibold text-ink">Dashboard ({selectedMonth})</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-ink">Dashboard ({selectedMonth})</h2>
+                {allAccounts.length === 0 || recentHistoryItems.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleLoadDemoData}
+                    className="btn btn-secondary text-xs text-accent-text"
+                  >
+                    Load Demo Data
+                  </button>
+                ) : null}
+              </div>
+
+              {!onboardingDismissed && !onboardingChecklist.allComplete ? (
+                <div className="card space-y-2 border-accent/30" aria-label="First-run Checklist">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-ink">
+                        Getting Started Checklist ({onboardingChecklist.completedCount}/
+                        {onboardingChecklist.totalCount})
+                      </h3>
+                      <p className="text-xs text-ink-muted">
+                        Complete these quick setup steps or try synthetic demo data.
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleLoadDemoData}
+                        className="btn btn-secondary text-xs text-accent-text"
+                      >
+                        Load Demo Data
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await bridge.settings.set('dismiss_onboarding_checklist', 'true');
+                          await qc.invalidateQueries({ queryKey: ['settings'] });
+                        }}
+                        className="text-xs text-ink-muted hover:underline"
+                      >
+                        Dismiss Checklist
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid gap-1.5 md:grid-cols-2">
+                    {onboardingChecklist.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                          item.done
+                            ? 'border-positive/30 bg-positive/5 text-ink'
+                            : 'border-line-subtle bg-raised text-ink-2'
+                        }`}
+                      >
+                        <span>{item.done ? '✓' : '○'}</span>
+                        <span className={item.done ? 'line-through opacity-80' : ''}>
+                          {item.label}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               <div className="grid gap-4 md:grid-cols-4">
                 <div className="card">
                   <div className="kpi-label">Month Income</div>
@@ -947,7 +1243,40 @@ export function DesktopApp() {
           {activeTab === 'transactions' && (
             <section className="space-y-4" aria-label="Transactions">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-2xl font-bold">Transactions</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-2xl font-bold">Transactions</h2>
+                  <div className="flex rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setTxSubView('ledger')}
+                      className={`rounded-md px-2.5 py-1 font-medium ${
+                        txSubView === 'ledger' ? 'bg-accent text-base font-semibold' : 'text-ink-2'
+                      }`}
+                    >
+                      Ledger
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTxSubView('trash')}
+                      className={`rounded-md px-2.5 py-1 font-medium ${
+                        txSubView === 'trash' ? 'bg-accent text-base font-semibold' : 'text-ink-2'
+                      }`}
+                    >
+                      Trash ({(trashQuery.data ?? []).length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTxSubView('activity')}
+                      className={`rounded-md px-2.5 py-1 font-medium ${
+                        txSubView === 'activity'
+                          ? 'bg-accent text-base font-semibold'
+                          : 'text-ink-2'
+                      }`}
+                    >
+                      Activity (30d)
+                    </button>
+                  </div>
+                </div>
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -966,311 +1295,679 @@ export function DesktopApp() {
                 </div>
               </div>
 
-              <div className="grid gap-2 md:grid-cols-3">
-                <input
-                  type="search"
-                  placeholder="Search merchant or note..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setPageOffset(0);
-                  }}
-                  className="input"
-                />
-                <select
-                  aria-label="Filter by account"
-                  value={searchAccountId ?? ''}
-                  onChange={(e) => {
-                    setSearchAccountId(e.target.value || null);
-                    setPageOffset(0);
-                  }}
-                  className="input"
-                >
-                  <option value="">All Accounts</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Filter by category"
-                  value={searchCategoryId ?? ''}
-                  onChange={(e) => {
-                    setSearchCategoryId(e.target.value || null);
-                    setPageOffset(0);
-                  }}
-                  className="input"
-                >
-                  <option value="">All Categories</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid gap-2 md:grid-cols-4">
-                <input
-                  type="date"
-                  aria-label="From date"
-                  value={filterFromDate}
-                  onChange={(e) => {
-                    setFilterFromDate(e.target.value);
-                    setPageOffset(0);
-                  }}
-                  className="input"
-                />
-                <input
-                  type="date"
-                  aria-label="To date"
-                  value={filterToDate}
-                  onChange={(e) => {
-                    setFilterToDate(e.target.value);
-                    setPageOffset(0);
-                  }}
-                  className="input"
-                />
-                <input
-                  type="text"
-                  aria-label="Min signed amount"
-                  placeholder="Min amount (e.g. -500)"
-                  value={filterMinRupees}
-                  onChange={(e) => {
-                    setFilterMinRupees(e.target.value);
-                    setPageOffset(0);
-                  }}
-                  className="input"
-                />
-                <input
-                  type="text"
-                  aria-label="Max signed amount"
-                  placeholder="Max amount (e.g. 5000)"
-                  value={filterMaxRupees}
-                  onChange={(e) => {
-                    setFilterMaxRupees(e.target.value);
-                    setPageOffset(0);
-                  }}
-                  className="input"
-                />
-              </div>
-
-              <div className="card overflow-x-auto p-0">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line-subtle bg-raised text-xs uppercase text-ink-muted">
-                    <tr>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Merchant</th>
-                      <th className="px-4 py-3">Account</th>
-                      <th className="px-4 py-3">Category</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(searchResults.data?.items ?? []).map((tx) => (
-                      <tr
-                        key={tx.id}
-                        data-testid={`tx-row-${tx.id}`}
-                        className="border-b border-line-subtle transition hover:bg-hover"
-                      >
-                        <td className="px-4 py-2.5 text-ink-2">{formatDate(tx.occurredOn)}</td>
-                        <td className="px-4 py-2.5 font-medium text-ink">
-                          {tx.merchant || tx.note || '—'}
-                        </td>
-                        <td className="px-4 py-2.5 text-ink-2">
-                          {accountNameById.get(tx.accountId) ?? tx.accountId}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <span className="pill">
-                            {tx.transferGroupId
-                              ? 'Transfer'
-                              : tx.categoryId
-                                ? (categoryNameById.get(tx.categoryId) ?? 'Uncategorized')
-                                : 'Uncategorized'}
-                          </span>
-                        </td>
-                        <td
-                          className={`num px-4 py-2.5 text-right font-semibold ${
-                            tx.amountMinor < 0 ? 'text-ink' : 'text-positive'
-                          }`}
+              {txSubView === 'trash' ? (
+                <div className="card space-y-2" aria-label="Trash Recovery">
+                  <h3 className="font-semibold text-ink">Deleted Transactions (Restore)</h3>
+                  {(trashQuery.data ?? []).length === 0 ? (
+                    <p className="text-xs text-ink-muted">Trash is empty.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {(trashQuery.data ?? []).map((tx) => (
+                        <div
+                          key={tx.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-sm"
                         >
-                          {hideAmounts
-                            ? '••••••'
-                            : formatMoney(tx.amountMinor, { currency: tx.currency })}
-                        </td>
-                        <td className="space-x-2 px-4 py-2.5 text-right">
-                          {!tx.transferGroupId ? (
+                          <div>
+                            <span className="font-medium text-ink">
+                              {tx.merchant || tx.note || 'Transaction'}
+                            </span>
+                            <span className="ml-2 text-xs text-ink-muted">
+                              {formatDate(tx.occurredOn)} ·{' '}
+                              {accountNameById.get(tx.accountId) ?? tx.accountId}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="num font-semibold text-ink">
+                              {money(tx.amountMinor, tx.currency)}
+                            </span>
                             <button
                               type="button"
-                              onClick={() => openEditModal(tx)}
-                              className="text-xs font-medium text-accent-text hover:underline"
+                              onClick={async () => {
+                                try {
+                                  await bridge.transactions.restore(tx.id);
+                                  await qc.invalidateQueries();
+                                  setStatusBanner('Transaction restored from Trash.');
+                                } catch (err) {
+                                  reportError(err);
+                                }
+                              }}
+                              className="text-xs font-semibold text-accent-text hover:underline"
                             >
-                              Edit
+                              Restore
                             </button>
-                          ) : null}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {txSubView === 'activity' ? (
+                <div className="card space-y-2" aria-label="30-Day Activity Log">
+                  <h3 className="font-semibold text-ink">Activity Log (Last 30 Days)</h3>
+                  {(activityQuery.data ?? []).length === 0 ? (
+                    <p className="text-xs text-ink-muted">No recorded local activity yet.</p>
+                  ) : (
+                    <div className="max-h-96 space-y-1 overflow-y-auto text-xs">
+                      {(activityQuery.data ?? []).map((entry) => (
+                        <div
+                          key={entry.seq}
+                          className="flex items-center justify-between border-b border-line-subtle py-1.5"
+                        >
+                          <span>
+                            <span className="mr-2 rounded bg-raised px-1.5 py-0.5 font-mono uppercase text-accent-text">
+                              {entry.op}
+                            </span>
+                            <span className="font-medium text-ink">{entry.tableName}</span>{' '}
+                            <span className="text-ink-muted">({entry.rowId.slice(0, 8)}…)</span>
+                          </span>
+                          <span className="text-ink-muted">
+                            {new Date(entry.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {txSubView === 'ledger' ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-ink-muted">Saved Views:</span>
+                    <button
+                      type="button"
+                      onClick={() => applySavedFilterView(null)}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                        activeSavedViewId === 'all'
+                          ? 'border-accent bg-accent-muted text-accent-text'
+                          : 'border-line-subtle bg-raised text-ink-2'
+                      }`}
+                    >
+                      All
+                    </button>
+                    {allSavedViews.map((v) => {
+                      const isCustom = !DEFAULT_SAVED_VIEWS.some((d) => d.id === v.id);
+                      return (
+                        <span key={v.id} className="inline-flex items-center">
                           <button
                             type="button"
-                            onClick={() => deleteTx.mutate(tx.id)}
-                            className="text-xs font-medium text-danger hover:underline"
+                            onClick={() => applySavedFilterView(v)}
+                            className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                              activeSavedViewId === v.id
+                                ? 'border-accent bg-accent-muted text-accent-text'
+                                : 'border-line-subtle bg-raised text-ink-2'
+                            }`}
                           >
-                            Delete
+                            {v.name}
                           </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex items-center justify-between text-xs text-ink-muted">
-                <span>Total matching: {searchResults.data?.totalCount ?? 0}</span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={pageOffset === 0}
-                    onClick={() => setPageOffset((p) => Math.max(0, p - pageSize))}
-                    className="btn btn-secondary text-xs"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!searchResults.data?.hasMore}
-                    onClick={() => setPageOffset((p) => p + pageSize)}
-                    className="btn btn-secondary text-xs"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-
-              <div className="card">
-                <h3 className="mb-2 font-semibold">CSV Import / Export</h3>
-                <div className="mb-2 flex flex-wrap gap-2">
-                  <select
-                    aria-label="CSV Preset"
-                    value={csvPreset}
-                    onChange={(e) =>
-                      setCsvPreset(
-                        e.target.value as 'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi' | 'custom',
-                      )
-                    }
-                    className="input w-auto"
-                  >
-                    <option value="tallyo">Tallyo CSV</option>
-                    <option value="hdfc">HDFC Bank</option>
-                    <option value="icici">ICICI Bank</option>
-                    <option value="sbi">SBI Statement</option>
-                    <option value="upi">GPay / PhonePe UPI</option>
-                    <option value="custom">Custom Column Mapping</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!csvText.trim() || !defaultAccountId) return;
-                      try {
-                        const res =
-                          csvPreset === 'custom'
-                            ? await bridge.transactions.importCsvCustom(
-                                csvText,
-                                {
-                                  name: 'Custom Mapping',
-                                  dateColumn: customDateCol,
-                                  dateFormat: customDateFmt,
-                                  amountColumn: customAmountCol || undefined,
-                                  debitColumn: customDebitCol || undefined,
-                                  creditColumn: customCreditCol || undefined,
-                                  merchantColumn: customMerchantCol || undefined,
-                                },
-                                defaultAccountId,
-                              )
-                            : await bridge.transactions.importCsv(
-                                csvText,
-                                csvPreset,
-                                defaultAccountId,
-                              );
-                        await qc.invalidateQueries();
-                        setStatusBanner(
-                          `Imported ${res.insertedCount} transactions (${res.duplicatesCount} duplicates skipped).`,
-                        );
-                      } catch (err) {
-                        reportError(err);
-                      }
-                    }}
-                    className="btn btn-primary text-sm"
-                  >
-                    Import CSV
-                  </button>
-                </div>
-
-                {csvPreset === 'custom' ? (
-                  <div className="mb-2 grid gap-2 md:grid-cols-3">
+                          {isCustom ? (
+                            <button
+                              type="button"
+                              aria-label={`Remove saved view ${v.name}`}
+                              onClick={async () => {
+                                const next = removeSavedView(customSavedViews, v.id);
+                                await bridge.settings.set(
+                                  'saved_filter_views',
+                                  serializeSavedViewsJson(next),
+                                );
+                                await qc.invalidateQueries({ queryKey: ['settings'] });
+                                if (activeSavedViewId === v.id) applySavedFilterView(null);
+                              }}
+                              className="ml-0.5 px-1 text-xs text-ink-muted hover:text-danger"
+                            >
+                              ×
+                            </button>
+                          ) : null}
+                        </span>
+                      );
+                    })}
                     <input
                       type="text"
-                      aria-label="Date column header"
-                      placeholder="Date column"
-                      value={customDateCol}
-                      onChange={(e) => setCustomDateCol(e.target.value)}
-                      className="input text-xs"
+                      aria-label="Custom view name"
+                      placeholder="New view name..."
+                      value={customViewName}
+                      onChange={(e) => setCustomViewName(e.target.value)}
+                      className="input w-36 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomView}
+                      className="btn btn-secondary py-1 text-xs text-accent-text"
+                    >
+                      Save View
+                    </button>
+                  </div>
+
+                  <div className="grid gap-2 md:grid-cols-3">
+                    <input
+                      type="search"
+                      placeholder="Search merchant or note..."
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setPageOffset(0);
+                      }}
+                      className="input"
                     />
                     <select
-                      aria-label="Date format"
-                      value={customDateFmt}
-                      onChange={(e) =>
-                        setCustomDateFmt(e.target.value as CsvColumnMapping['dateFormat'])
-                      }
-                      className="input text-xs"
+                      aria-label="Filter by account"
+                      value={searchAccountId ?? ''}
+                      onChange={(e) => {
+                        setSearchAccountId(e.target.value || null);
+                        setPageOffset(0);
+                      }}
+                      className="input"
                     >
-                      <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-                      <option value="DD/MM/YYYY">DD/MM/YYYY</option>
-                      <option value="DD-MM-YYYY">DD-MM-YYYY</option>
-                      <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+                      <option value="">All Accounts</option>
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
                     </select>
+                    <select
+                      aria-label="Filter by category"
+                      value={searchCategoryId ?? ''}
+                      onChange={(e) => {
+                        setSearchCategoryId(e.target.value || null);
+                        setPageOffset(0);
+                      }}
+                      className="input"
+                    >
+                      <option value="">All Categories</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid gap-2 md:grid-cols-4">
                     <input
-                      type="text"
-                      aria-label="Merchant column header"
-                      placeholder="Merchant column"
-                      value={customMerchantCol}
-                      onChange={(e) => setCustomMerchantCol(e.target.value)}
-                      className="input text-xs"
+                      type="date"
+                      aria-label="From date"
+                      value={filterFromDate}
+                      onChange={(e) => {
+                        setFilterFromDate(e.target.value);
+                        setPageOffset(0);
+                      }}
+                      className="input"
+                    />
+                    <input
+                      type="date"
+                      aria-label="To date"
+                      value={filterToDate}
+                      onChange={(e) => {
+                        setFilterToDate(e.target.value);
+                        setPageOffset(0);
+                      }}
+                      className="input"
                     />
                     <input
                       type="text"
-                      aria-label="Amount column header"
-                      placeholder="Amount column (or leave blank)"
-                      value={customAmountCol}
-                      onChange={(e) => setCustomAmountCol(e.target.value)}
-                      className="input text-xs"
+                      aria-label="Min signed amount"
+                      placeholder="Min amount (e.g. -500)"
+                      value={filterMinRupees}
+                      onChange={(e) => {
+                        setFilterMinRupees(e.target.value);
+                        setPageOffset(0);
+                      }}
+                      className="input"
                     />
                     <input
                       type="text"
-                      aria-label="Debit column header"
-                      placeholder="Debit column (optional)"
-                      value={customDebitCol}
-                      onChange={(e) => setCustomDebitCol(e.target.value)}
-                      className="input text-xs"
-                    />
-                    <input
-                      type="text"
-                      aria-label="Credit column header"
-                      placeholder="Credit column (optional)"
-                      value={customCreditCol}
-                      onChange={(e) => setCustomCreditCol(e.target.value)}
-                      className="input text-xs"
+                      aria-label="Max signed amount"
+                      placeholder="Max amount (e.g. 5000)"
+                      value={filterMaxRupees}
+                      onChange={(e) => {
+                        setFilterMaxRupees(e.target.value);
+                        setPageOffset(0);
+                      }}
+                      className="input"
                     />
                   </div>
-                ) : null}
 
-                <textarea
-                  rows={4}
-                  value={csvText}
-                  onChange={(e) => setCsvText(e.target.value)}
-                  placeholder="Paste CSV content here..."
-                  className="w-full w-full rounded-lg border border-line bg-raised p-2 font-mono text-xs text-ink"
-                />
-              </div>
+                  {selectedTxIds.length > 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/40 bg-raised px-3 py-2 text-xs">
+                      <span className="font-semibold text-ink">
+                        {selectedTxIds.length} selected
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label="Bulk recategorize category"
+                          value={bulkCategoryId || categories[0]?.id || ''}
+                          onChange={(e) => setBulkCategoryId(e.target.value)}
+                          className="input w-auto text-xs"
+                        >
+                          <option value="">Uncategorized</option>
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.parentId ? `↳ ${c.name}` : c.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const targetCat = bulkCategoryId || categories[0]?.id || null;
+                              const res = await bridge.transactions.bulkUpdateCategory(
+                                selectedTxIds,
+                                targetCat,
+                              );
+                              setSelectedTxIds([]);
+                              await qc.invalidateQueries();
+                              setStatusBanner(`Recategorized ${res.updatedCount} transactions.`);
+                            } catch (err) {
+                              reportError(err);
+                            }
+                          }}
+                          className="btn btn-secondary text-xs text-accent-text"
+                        >
+                          Apply Category
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await bridge.transactions.bulkSoftDelete(selectedTxIds);
+                              setSelectedTxIds([]);
+                              await qc.invalidateQueries();
+                              setStatusBanner(`Moved ${res.deletedCount} transactions to Trash.`);
+                            } catch (err) {
+                              reportError(err);
+                            }
+                          }}
+                          className="btn btn-secondary text-xs text-danger"
+                        >
+                          Delete Selected
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTxIds([])}
+                          className="text-ink-muted hover:underline"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="card overflow-x-auto p-0">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-line-subtle bg-raised text-xs uppercase text-ink-muted">
+                        <tr>
+                          <th className="w-8 px-3 py-3">
+                            <input
+                              type="checkbox"
+                              aria-label="Select all visible transactions"
+                              checked={
+                                (searchResults.data?.items ?? []).length > 0 &&
+                                (searchResults.data?.items ?? []).every((t) =>
+                                  selectedTxIds.includes(t.id),
+                                )
+                              }
+                              onChange={(e) => {
+                                const visibleIds = (searchResults.data?.items ?? []).map(
+                                  (t) => t.id,
+                                );
+                                setSelectedTxIds(e.target.checked ? visibleIds : []);
+                              }}
+                            />
+                          </th>
+                          <th className="px-4 py-3">Date</th>
+                          <th className="px-4 py-3">Merchant</th>
+                          <th className="px-4 py-3">Account</th>
+                          <th className="px-4 py-3">Category</th>
+                          <th className="px-4 py-3 text-right">Amount</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(searchResults.data?.items ?? []).map((tx) => (
+                          <tr
+                            key={tx.id}
+                            data-testid={`tx-row-${tx.id}`}
+                            className="border-b border-line-subtle transition hover:bg-hover"
+                          >
+                            <td className="px-3 py-2.5">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select transaction ${tx.merchant || tx.id}`}
+                                checked={selectedTxIds.includes(tx.id)}
+                                onChange={(e) => {
+                                  setSelectedTxIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, tx.id]
+                                      : prev.filter((id) => id !== tx.id),
+                                  );
+                                }}
+                              />
+                            </td>
+                            <td className="px-4 py-2.5 text-ink-2">{formatDate(tx.occurredOn)}</td>
+                            <td className="px-4 py-2.5 font-medium text-ink">
+                              {tx.merchant || tx.note || '—'}
+                            </td>
+                            <td className="px-4 py-2.5 text-ink-2">
+                              {accountNameById.get(tx.accountId) ?? tx.accountId}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span className="pill">
+                                {tx.transferGroupId
+                                  ? 'Transfer'
+                                  : tx.categoryId
+                                    ? (categoryNameById.get(tx.categoryId) ?? 'Uncategorized')
+                                    : 'Uncategorized'}
+                              </span>
+                            </td>
+                            <td
+                              className={`num px-4 py-2.5 text-right font-semibold ${
+                                tx.amountMinor < 0 ? 'text-ink' : 'text-positive'
+                              }`}
+                            >
+                              {hideAmounts
+                                ? '••••••'
+                                : formatMoney(tx.amountMinor, { currency: tx.currency })}
+                            </td>
+                            <td className="space-x-2 px-4 py-2.5 text-right">
+                              {!tx.transferGroupId ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(tx)}
+                                  className="text-xs font-medium text-accent-text hover:underline"
+                                >
+                                  Edit
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => deleteTx.mutate(tx.id)}
+                                className="text-xs font-medium text-danger hover:underline"
+                              >
+                                Delete
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-ink-muted">
+                    <span>Total matching: {searchResults.data?.totalCount ?? 0}</span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={pageOffset === 0}
+                        onClick={() => setPageOffset((p) => Math.max(0, p - pageSize))}
+                        className="btn btn-secondary text-xs"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!searchResults.data?.hasMore}
+                        onClick={() => setPageOffset((p) => p + pageSize)}
+                        className="btn btn-secondary text-xs"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="card">
+                    <h3 className="mb-2 font-semibold">CSV Import / Export</h3>
+                    <div className="mb-2 flex flex-wrap gap-2">
+                      <select
+                        aria-label="CSV Preset"
+                        value={csvPreset}
+                        onChange={(e) =>
+                          setCsvPreset(
+                            e.target.value as
+                              'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi' | 'custom',
+                          )
+                        }
+                        className="input w-auto"
+                      >
+                        <option value="tallyo">Tallyo CSV</option>
+                        <option value="hdfc">HDFC Bank</option>
+                        <option value="icici">ICICI Bank</option>
+                        <option value="sbi">SBI Statement</option>
+                        <option value="upi">GPay / PhonePe UPI</option>
+                        <option value="custom">Custom Column Mapping</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!csvText.trim() || !defaultAccountId) return;
+                          try {
+                            const preview =
+                              csvPreset === 'custom'
+                                ? await bridge.transactions.previewCsvCustom(
+                                    csvText,
+                                    {
+                                      name: 'Custom Mapping',
+                                      dateColumn: customDateCol,
+                                      dateFormat: customDateFmt,
+                                      amountColumn: customAmountCol || undefined,
+                                      debitColumn: customDebitCol || undefined,
+                                      creditColumn: customCreditCol || undefined,
+                                      merchantColumn: customMerchantCol || undefined,
+                                    },
+                                    defaultAccountId,
+                                  )
+                                : await bridge.transactions.previewCsv(
+                                    csvText,
+                                    csvPreset,
+                                    defaultAccountId,
+                                  );
+                            setCsvPreview(preview);
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        className="btn btn-secondary text-sm"
+                      >
+                        Preview Import
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!csvText.trim() || !defaultAccountId) return;
+                          try {
+                            const res =
+                              csvPreset === 'custom'
+                                ? await bridge.transactions.importCsvCustom(
+                                    csvText,
+                                    {
+                                      name: 'Custom Mapping',
+                                      dateColumn: customDateCol,
+                                      dateFormat: customDateFmt,
+                                      amountColumn: customAmountCol || undefined,
+                                      debitColumn: customDebitCol || undefined,
+                                      creditColumn: customCreditCol || undefined,
+                                      merchantColumn: customMerchantCol || undefined,
+                                    },
+                                    defaultAccountId,
+                                  )
+                                : await bridge.transactions.importCsv(
+                                    csvText,
+                                    csvPreset,
+                                    defaultAccountId,
+                                  );
+                            if (res.insertedIds.length > 0) {
+                              const nextBatches = prependImportBatch(importBatches, {
+                                batchId: `imp-${Date.now().toString(36)}`,
+                                presetName: csvPreset,
+                                accountName:
+                                  accountNameById.get(defaultAccountId) ?? defaultAccountId,
+                                createdAt: Date.now(),
+                                insertedIds: res.insertedIds,
+                                duplicatesCount: res.duplicatesCount,
+                              });
+                              await bridge.settings.set(
+                                'import_batches',
+                                serializeImportBatchesJson(nextBatches),
+                              );
+                            }
+                            setCsvPreview(null);
+                            await qc.invalidateQueries();
+                            setStatusBanner(
+                              `Imported ${res.insertedCount} transactions (${res.duplicatesCount} duplicates skipped).`,
+                            );
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        className="btn btn-primary text-sm"
+                      >
+                        Import CSV
+                      </button>
+                    </div>
+
+                    {csvPreview ? (
+                      <div className="mb-3 space-y-1.5 rounded-lg border border-line-subtle bg-raised p-3 text-xs">
+                        <div className="flex items-center justify-between font-semibold text-ink">
+                          <span>
+                            Preview: {csvPreview.totalRows} rows · {csvPreview.newCount} new ·{' '}
+                            {csvPreview.duplicatesCount} duplicates
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCsvPreview(null)}
+                            className="text-ink-muted hover:underline"
+                          >
+                            Dismiss Preview
+                          </button>
+                        </div>
+                        {csvPreview.sampleRows.map((row, idx) => (
+                          <div key={idx} className="flex justify-between text-ink-2">
+                            <span>
+                              {row.occurredOn} · {row.merchant ?? '—'}{' '}
+                              {row.isDuplicate ? '(Duplicate)' : '(New)'}
+                            </span>
+                            <span className="num">{formatMoney(row.amountMinor)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {csvPreset === 'custom' ? (
+                      <div className="mb-2 grid gap-2 md:grid-cols-3">
+                        <input
+                          type="text"
+                          aria-label="Date column header"
+                          placeholder="Date column"
+                          value={customDateCol}
+                          onChange={(e) => setCustomDateCol(e.target.value)}
+                          className="input text-xs"
+                        />
+                        <select
+                          aria-label="Date format"
+                          value={customDateFmt}
+                          onChange={(e) =>
+                            setCustomDateFmt(e.target.value as CsvColumnMapping['dateFormat'])
+                          }
+                          className="input text-xs"
+                        >
+                          <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                          <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                          <option value="DD-MM-YYYY">DD-MM-YYYY</option>
+                          <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+                        </select>
+                        <input
+                          type="text"
+                          aria-label="Merchant column header"
+                          placeholder="Merchant column"
+                          value={customMerchantCol}
+                          onChange={(e) => setCustomMerchantCol(e.target.value)}
+                          className="input text-xs"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Amount column header"
+                          placeholder="Amount column (or leave blank)"
+                          value={customAmountCol}
+                          onChange={(e) => setCustomAmountCol(e.target.value)}
+                          className="input text-xs"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Debit column header"
+                          placeholder="Debit column (optional)"
+                          value={customDebitCol}
+                          onChange={(e) => setCustomDebitCol(e.target.value)}
+                          className="input text-xs"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Credit column header"
+                          placeholder="Credit column (optional)"
+                          value={customCreditCol}
+                          onChange={(e) => setCustomCreditCol(e.target.value)}
+                          className="input text-xs"
+                        />
+                      </div>
+                    ) : null}
+
+                    <textarea
+                      rows={4}
+                      value={csvText}
+                      onChange={(e) => setCsvText(e.target.value)}
+                      placeholder="Paste CSV content here..."
+                      className="w-full rounded-lg border border-line bg-raised p-2 font-mono text-xs text-ink"
+                    />
+
+                    {importBatches.length > 0 ? (
+                      <div className="mt-3 space-y-1.5 border-t border-line-subtle pt-2.5 text-xs">
+                        <div className="font-semibold text-ink">Recent Import Batches</div>
+                        {importBatches.map((batch) => (
+                          <div
+                            key={batch.batchId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded bg-raised px-2.5 py-1.5"
+                          >
+                            <span className="text-ink-2">
+                              {batch.presetName.toUpperCase()} → {batch.accountName} ·{' '}
+                              {batch.insertedIds.length} added ({batch.duplicatesCount} dupes
+                              skipped)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const del = await bridge.transactions.bulkSoftDelete(
+                                    batch.insertedIds,
+                                  );
+                                  const nextBatches = removeImportBatch(
+                                    importBatches,
+                                    batch.batchId,
+                                  );
+                                  await bridge.settings.set(
+                                    'import_batches',
+                                    serializeImportBatchesJson(nextBatches),
+                                  );
+                                  await qc.invalidateQueries();
+                                  setStatusBanner(
+                                    `Undid import batch (${del.deletedCount} transactions moved to Trash).`,
+                                  );
+                                } catch (err) {
+                                  reportError(err);
+                                }
+                              }}
+                              className="font-semibold text-danger hover:underline"
+                            >
+                              Undo Import
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
             </section>
           )}
 
@@ -1848,6 +2545,12 @@ export function DesktopApp() {
                     );
                   })}
               </div>
+
+              <MerchantRulesPanel
+                categories={categories}
+                onStatus={setStatusBanner}
+                onError={reportError}
+              />
             </section>
           )}
 
@@ -2133,6 +2836,8 @@ export function DesktopApp() {
                       try {
                         const b64 = await bridge.backup.exportBase64(backupPassphrase);
                         setBackupPayload(b64);
+                        await bridge.settings.set('last_backup_exported_at', String(Date.now()));
+                        await qc.invalidateQueries({ queryKey: ['settings'] });
                         setStatusBanner('Encrypted backup exported below.');
                       } catch (err) {
                         reportError(err);
@@ -2548,6 +3253,13 @@ export function DesktopApp() {
           </form>
         </div>
       ) : null}
+
+      <CommandPaletteModal
+        open={commandPaletteOpen}
+        actions={commandActions}
+        onClose={() => setCommandPaletteOpen(false)}
+      />
+      <KeyboardCheatSheetModal open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
     </div>
   );
 }

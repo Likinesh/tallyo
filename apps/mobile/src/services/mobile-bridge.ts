@@ -10,6 +10,7 @@ import {
   exportTransactionsToCsv,
   mapCsvRowsToTransactions,
   parseCsvRows,
+  previewCsvImportRows,
 } from '@tallyo/core';
 import {
   OnDeviceClassifier,
@@ -202,6 +203,11 @@ export async function createMobileBridge(options: {
         return updated;
       },
       softDelete: (id: string) => repos.transactions.softDelete(id),
+      bulkUpdateCategory: (ids: readonly string[], categoryId: string | null) =>
+        repos.transactions.bulkUpdateCategory(ids, categoryId),
+      bulkSoftDelete: (ids: readonly string[]) => repos.transactions.bulkSoftDelete(ids),
+      listTrash: (limit?: number) => repos.transactions.listTrash(limit),
+      restore: (id: string) => repos.transactions.restore(id),
       createTransfer: (input: CreateTransferInput) => repos.transactions.createTransfer(input),
       exportCsv: async () => {
         const [accounts, categories, allTxs] = await Promise.all([
@@ -214,6 +220,32 @@ export async function createMobileBridge(options: {
           categoryNamesById: Object.fromEntries(categories.map((c) => [c.id, c.name])),
         });
       },
+      previewCsv: async (csvText, preset, accountId) => {
+        const [accounts, categories, existing] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        const mapped = mapCsvRowsToTransactions(parseCsvRows(csvText), CSV_PRESETS[preset], {
+          defaultAccountId: accountId,
+          accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+          categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+        });
+        return previewCsvImportRows(mapped, existing);
+      },
+      previewCsvCustom: async (csvText, mapping, accountId) => {
+        const [accounts, categories, existing] = await Promise.all([
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.categories.list(),
+          repos.transactions.listAllNonDeleted(),
+        ]);
+        const mapped = mapCsvRowsToTransactions(parseCsvRows(csvText), mapping, {
+          defaultAccountId: accountId,
+          accountIdsByName: Object.fromEntries(accounts.map((a) => [a.name, a.id])),
+          categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
+        });
+        return previewCsvImportRows(mapped, existing);
+      },
       importCsv: async (csvText, preset, accountId) => {
         const [accounts, categories] = await Promise.all([
           repos.accounts.listWithBalances({ includeArchived: true }),
@@ -225,7 +257,11 @@ export async function createMobileBridge(options: {
           categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
         });
         const res = await repos.transactions.importBatch(mapped);
-        return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+        return {
+          insertedCount: res.inserted.length,
+          duplicatesCount: res.duplicatesCount,
+          insertedIds: res.inserted.map((t) => t.id),
+        };
       },
       importCsvCustom: async (csvText, mapping, accountId) => {
         const [accounts, categories] = await Promise.all([
@@ -238,7 +274,31 @@ export async function createMobileBridge(options: {
           categoryIdsByName: Object.fromEntries(categories.map((c) => [c.name, c.id])),
         });
         const res = await repos.transactions.importBatch(mapped);
-        return { insertedCount: res.inserted.length, duplicatesCount: res.duplicatesCount };
+        return {
+          insertedCount: res.inserted.length,
+          duplicatesCount: res.duplicatesCount,
+          insertedIds: res.inserted.map((t) => t.id),
+        };
+      },
+    },
+    merchantRules: {
+      list: () => repos.merchantRules.list(),
+      upsert: (input) => repos.merchantRules.upsert(input),
+      update: (id, patch) => repos.merchantRules.update(id, patch),
+      softDelete: (id) => repos.merchantRules.softDelete(id),
+      applyToPast: (id) => repos.merchantRules.applyToPastTransactions(id),
+    },
+    activity: {
+      listRecent: async (days = 30) => {
+        const since = clock.now() - Math.max(1, days) * 86_400_000;
+        const rows = await repos.changeLog.listRecent(since, 200);
+        return rows.map((r) => ({
+          seq: r.seq,
+          tableName: r.tableName,
+          rowId: r.rowId,
+          op: r.op,
+          createdAt: r.createdAt,
+        }));
       },
     },
     budgets: {

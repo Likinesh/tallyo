@@ -254,4 +254,106 @@ describe('SQLite repositories and change_log invariants', () => {
       await conn.close();
     }
   });
+
+  it('updates merchant rules and applies rules to matching past transactions with change_log', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const bank = await repos.accounts.create({ name: 'Main Bank', type: 'bank' });
+      const foodCatId = SEED_CATEGORIES[0]?.id ?? '';
+      const travelCatId = SEED_CATEGORIES[1]?.id ?? '';
+
+      const tx1 = await repos.transactions.create({
+        accountId: bank.id,
+        categoryId: null,
+        amountMinor: -35000,
+        occurredOn: '2026-12-01',
+        merchant: 'Uber Trip Airport',
+      });
+      const tx2 = await repos.transactions.create({
+        accountId: bank.id,
+        categoryId: foodCatId,
+        amountMinor: -20000,
+        occurredOn: '2026-12-02',
+        merchant: 'Uber Eats Lunch',
+      });
+
+      const rule = await repos.merchantRules.upsert({
+        pattern: 'uber trip',
+        categoryId: foodCatId,
+      });
+      const edited = await repos.merchantRules.update(rule.id, {
+        pattern: 'uber',
+        categoryId: travelCatId,
+      });
+      expect(edited.pattern).toBe('uber');
+      expect(edited.categoryId).toBe(travelCatId);
+
+      const beforeLogCount = (await repos.changeLog.listAll()).length;
+      const applied = await repos.merchantRules.applyToPastTransactions(edited.id);
+      expect(applied.matchedCount).toBe(2);
+
+      const updated1 = await repos.transactions.getById(tx1.id);
+      const updated2 = await repos.transactions.getById(tx2.id);
+      expect(updated1?.categoryId).toBe(travelCatId);
+      expect(updated2?.categoryId).toBe(travelCatId);
+      expect((await repos.changeLog.listAll()).length).toBe(beforeLogCount + 2);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('filters uncategorized/absMinAmount, supports bulk edit/delete, and restores from trash (E-07, E-08)', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const bank = await repos.accounts.create({ name: 'Main', type: 'bank' });
+      const foodCatId = SEED_CATEGORIES[0]?.id ?? '';
+      const travelCatId = SEED_CATEGORIES[1]?.id ?? '';
+
+      const smallUncat = await repos.transactions.create({
+        accountId: bank.id,
+        categoryId: null,
+        amountMinor: -15000,
+        occurredOn: '2026-12-08',
+        merchant: 'Local Tea',
+      });
+      const bigExpense = await repos.transactions.create({
+        accountId: bank.id,
+        categoryId: foodCatId,
+        amountMinor: -250000,
+        occurredOn: '2026-12-09',
+        merchant: 'Big Grocery',
+      });
+
+      const uncatRes = await repos.search.searchTransactions({ uncategorizedOnly: true });
+      expect(uncatRes.items.map((t) => t.id)).toEqual([smallUncat.id]);
+
+      const over2kRes = await repos.search.searchTransactions({ absMinAmountMinor: 200000 });
+      expect(over2kRes.items.map((t) => t.id)).toEqual([bigExpense.id]);
+
+      const bulkUpd = await repos.transactions.bulkUpdateCategory(
+        [smallUncat.id, bigExpense.id],
+        travelCatId,
+      );
+      expect(bulkUpd.updatedCount).toBe(2);
+
+      const bulkDel = await repos.transactions.bulkSoftDelete([smallUncat.id]);
+      expect(bulkDel.deletedCount).toBe(1);
+
+      const trash = await repos.transactions.listTrash();
+      expect(trash.map((t) => t.id)).toEqual([smallUncat.id]);
+
+      await repos.transactions.restore(smallUncat.id);
+      expect(await repos.transactions.listTrash()).toEqual([]);
+      const restored = await repos.transactions.getById(smallUncat.id);
+      expect(restored?.deletedAt).toBeNull();
+      expect(restored?.categoryId).toBe(travelCatId);
+
+      const activity = await repos.changeLog.listRecent(0, 50);
+      expect(activity.length).toBeGreaterThan(0);
+    } finally {
+      await conn.close();
+    }
+  });
 });

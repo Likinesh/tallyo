@@ -50,12 +50,31 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
       create: (input) => call('transactions.create', input),
       update: (id, patch) => call('transactions.update', id, patch),
       softDelete: (id) => call('transactions.softDelete', id),
+      bulkUpdateCategory: (ids, categoryId) =>
+        call('transactions.bulkUpdateCategory', ids, categoryId),
+      bulkSoftDelete: (ids) => call('transactions.bulkSoftDelete', ids),
+      listTrash: (limit) => call('transactions.listTrash', limit),
+      restore: (id) => call('transactions.restore', id),
       createTransfer: (input) => call('transactions.createTransfer', input),
       exportCsv: () => call('transactions.exportCsv'),
+      previewCsv: (csvText, preset, accountId) =>
+        call('transactions.previewCsv', csvText, preset, accountId),
+      previewCsvCustom: (csvText, mapping, accountId) =>
+        call('transactions.previewCsvCustom', csvText, mapping, accountId),
       importCsv: (csvText, preset, accountId) =>
         call('transactions.importCsv', csvText, preset, accountId),
       importCsvCustom: (csvText, mapping, accountId) =>
         call('transactions.importCsvCustom', csvText, mapping, accountId),
+    },
+    merchantRules: {
+      list: () => call('merchantRules.list'),
+      upsert: (input) => call('merchantRules.upsert', input),
+      update: (id, patch) => call('merchantRules.update', id, patch),
+      softDelete: (id) => call('merchantRules.softDelete', id),
+      applyToPast: (id) => call('merchantRules.applyToPast', id),
+    },
+    activity: {
+      listRecent: (days) => call('activity.listRecent', days),
     },
     budgets: {
       listProgressByMonth: (month) => call('budgets.listProgressByMonth', month),

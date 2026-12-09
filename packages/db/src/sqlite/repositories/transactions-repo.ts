@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   CurrencyCodeSchema,
@@ -320,6 +320,188 @@ export function createTransactionsRepo(ctx: RepoContext) {
         }
 
         return deletedRows;
+      });
+    },
+
+    /** Bulk update categoryId for selected non-deleted non-transfer transactions atomically. */
+    async bulkUpdateCategory(
+      ids: readonly string[],
+      categoryId: string | null,
+    ): Promise<{ updatedCount: number }> {
+      const uniqueIds = [...new Set(ids.filter((id) => id.length > 0))];
+      if (uniqueIds.length === 0) return { updatedCount: 0 };
+      const now = ctx.clock.now();
+
+      return ctx.db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(transactionsTable)
+          .where(
+            and(inArray(transactionsTable.id, uniqueIds), isNull(transactionsTable.deletedAt)),
+          );
+
+        let updatedCount = 0;
+        for (const row of rows) {
+          if (row.transferGroupId) continue;
+          const updated: Transaction = {
+            ...row,
+            categoryId,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: row.version + 1,
+          };
+          await tx
+            .update(transactionsTable)
+            .set({
+              categoryId: updated.categoryId,
+              updatedAt: updated.updatedAt,
+              deviceId: updated.deviceId,
+              version: updated.version,
+            })
+            .where(eq(transactionsTable.id, row.id));
+          await appendChangeLog(tx, {
+            tableName: 'transactions',
+            rowId: row.id,
+            op: 'upsert',
+            payload: { ...updated },
+            createdAt: now,
+          });
+          updatedCount += 1;
+        }
+        return { updatedCount };
+      });
+    },
+
+    /** Bulk soft-delete selected transactions (and any linked transfer peer) atomically. */
+    async bulkSoftDelete(ids: readonly string[]): Promise<{ deletedCount: number }> {
+      const uniqueIds = [...new Set(ids.filter((id) => id.length > 0))];
+      if (uniqueIds.length === 0) return { deletedCount: 0 };
+      const now = ctx.clock.now();
+
+      return ctx.db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(transactionsTable)
+          .where(
+            and(inArray(transactionsTable.id, uniqueIds), isNull(transactionsTable.deletedAt)),
+          );
+
+        const transferGroups = new Set<string>();
+        const targetMap = new Map<string, Transaction>();
+        for (const r of rows) {
+          targetMap.set(r.id, r);
+          if (r.transferGroupId) transferGroups.add(r.transferGroupId);
+        }
+        if (transferGroups.size > 0) {
+          const peers = await tx
+            .select()
+            .from(transactionsTable)
+            .where(
+              and(
+                inArray(transactionsTable.transferGroupId, [...transferGroups]),
+                isNull(transactionsTable.deletedAt),
+              ),
+            );
+          for (const p of peers) {
+            targetMap.set(p.id, p);
+          }
+        }
+
+        let deletedCount = 0;
+        for (const target of targetMap.values()) {
+          const nextVersion = target.version + 1;
+          await tx
+            .update(transactionsTable)
+            .set({
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: nextVersion,
+            })
+            .where(eq(transactionsTable.id, target.id));
+          await appendChangeLog(tx, {
+            tableName: 'transactions',
+            rowId: target.id,
+            op: 'delete',
+            payload: {
+              id: target.id,
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: nextVersion,
+            },
+            createdAt: now,
+          });
+          deletedCount += 1;
+        }
+        return { deletedCount };
+      });
+    },
+
+    /** List recently soft-deleted transactions for Trash recovery. */
+    async listTrash(limit = 100): Promise<Transaction[]> {
+      return ctx.db
+        .select()
+        .from(transactionsTable)
+        .where(isNotNull(transactionsTable.deletedAt))
+        .orderBy(desc(transactionsTable.deletedAt))
+        .limit(limit);
+    },
+
+    /** Restore a soft-deleted transaction (or both legs if part of a transfer). */
+    async restore(id: string): Promise<Transaction[]> {
+      const now = ctx.clock.now();
+      return ctx.db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(transactionsTable)
+          .where(and(eq(transactionsTable.id, id), isNotNull(transactionsTable.deletedAt)))
+          .limit(1);
+        const existing = rows[0];
+        if (!existing) {
+          throw new NotFoundError('Transaction', id);
+        }
+
+        const targets = existing.transferGroupId
+          ? await tx
+              .select()
+              .from(transactionsTable)
+              .where(
+                and(
+                  eq(transactionsTable.transferGroupId, existing.transferGroupId),
+                  isNotNull(transactionsTable.deletedAt),
+                ),
+              )
+          : [existing];
+
+        const restoredRows: Transaction[] = [];
+        for (const target of targets) {
+          const restored: Transaction = {
+            ...target,
+            deletedAt: null,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: target.version + 1,
+          };
+          await tx
+            .update(transactionsTable)
+            .set({
+              deletedAt: null,
+              updatedAt: restored.updatedAt,
+              deviceId: restored.deviceId,
+              version: restored.version,
+            })
+            .where(eq(transactionsTable.id, target.id));
+          await appendChangeLog(tx, {
+            tableName: 'transactions',
+            rowId: target.id,
+            op: 'upsert',
+            payload: { ...restored },
+            createdAt: now,
+          });
+          restoredRows.push(restored);
+        }
+        return restoredRows;
       });
     },
 

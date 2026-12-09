@@ -22,12 +22,33 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     create: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.TX_CREATE, input),
     update: (id: string, patch: unknown) => ipcRenderer.invoke(IPC_CHANNELS.TX_UPDATE, id, patch),
     softDelete: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.TX_DELETE, id),
+    bulkUpdateCategory: (ids: readonly string[], categoryId: string | null) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TX_BULK_CATEGORY, ids, categoryId),
+    bulkSoftDelete: (ids: readonly string[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TX_BULK_DELETE, ids),
+    listTrash: (limit?: number) => ipcRenderer.invoke(IPC_CHANNELS.TX_LIST_TRASH, limit),
+    restore: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.TX_RESTORE, id),
     createTransfer: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.TX_CREATE_TRANSFER, input),
     exportCsv: () => ipcRenderer.invoke(IPC_CHANNELS.TX_EXPORT_CSV),
+    previewCsv: (csvText: string, preset: string, accountId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TX_PREVIEW_CSV, { csvText, preset, accountId }),
+    previewCsvCustom: (csvText: string, mapping: unknown, accountId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TX_PREVIEW_CSV_CUSTOM, { csvText, mapping, accountId }),
     importCsv: (csvText: string, preset: string, accountId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TX_IMPORT_CSV, { csvText, preset, accountId }),
     importCsvCustom: (csvText: string, mapping: unknown, accountId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TX_IMPORT_CSV_CUSTOM, { csvText, mapping, accountId }),
+  },
+  merchantRules: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_LIST),
+    upsert: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_UPSERT, input),
+    update: (id: string, patch: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_UPDATE, id, patch),
+    softDelete: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_DELETE, id),
+    applyToPast: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_APPLY, id),
+  },
+  activity: {
+    listRecent: (days?: number) => ipcRenderer.invoke(IPC_CHANNELS.ACTIVITY_RECENT, days),
   },
   budgets: {
     listProgressByMonth: (month: string) =>

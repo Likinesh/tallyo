@@ -13,9 +13,11 @@ import type {
   BudgetProgress,
   Category,
   CsvColumnMapping,
+  CsvImportPreview,
   ExpenseCanvasAnalytics,
   Goal,
   GoalProgress,
+  MerchantRule,
   MonthForecast,
   NetWorthPoint,
   RecurringRule,
@@ -58,20 +60,52 @@ export interface TallyoClientBridge {
     create(input: CreateTransactionInput): Promise<Transaction>;
     update(id: string, patch: UpdateTransactionInput): Promise<Transaction>;
     softDelete(id: string): Promise<Transaction[]>;
+    bulkUpdateCategory(
+      ids: readonly string[],
+      categoryId: string | null,
+    ): Promise<{ updatedCount: number }>;
+    bulkSoftDelete(ids: readonly string[]): Promise<{ deletedCount: number }>;
+    listTrash(limit?: number): Promise<Transaction[]>;
+    restore(id: string): Promise<Transaction[]>;
     createTransfer(
       input: CreateTransferInput,
     ): Promise<{ outgoing: Transaction; incoming: Transaction }>;
     exportCsv(): Promise<string>;
+    previewCsv(
+      csvText: string,
+      preset: 'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi',
+      accountId: string,
+    ): Promise<CsvImportPreview>;
+    previewCsvCustom(
+      csvText: string,
+      mapping: CsvColumnMapping,
+      accountId: string,
+    ): Promise<CsvImportPreview>;
     importCsv(
       csvText: string,
       preset: 'tallyo' | 'hdfc' | 'icici' | 'sbi' | 'upi',
       accountId: string,
-    ): Promise<{ insertedCount: number; duplicatesCount: number }>;
+    ): Promise<{ insertedCount: number; duplicatesCount: number; insertedIds: string[] }>;
     importCsvCustom(
       csvText: string,
       mapping: CsvColumnMapping,
       accountId: string,
-    ): Promise<{ insertedCount: number; duplicatesCount: number }>;
+    ): Promise<{ insertedCount: number; duplicatesCount: number; insertedIds: string[] }>;
+  };
+  merchantRules: {
+    list(): Promise<MerchantRule[]>;
+    upsert(input: { pattern: string; categoryId: string }): Promise<MerchantRule>;
+    update(
+      id: string,
+      patch: { pattern?: string; categoryId?: string; hits?: number },
+    ): Promise<MerchantRule>;
+    softDelete(id: string): Promise<MerchantRule>;
+    applyToPast(id: string): Promise<{ matchedCount: number }>;
+  };
+  activity: {
+    listRecent(
+      days?: number,
+    ): Promise<{ seq: number; tableName: string; rowId: string; op: string; createdAt: number }[]>;
   };
   budgets: {
     listProgressByMonth(month: string): Promise<BudgetProgress[]>;
@@ -334,5 +368,32 @@ export function useAuthState() {
   return useQuery({
     queryKey: ['auth-state'],
     queryFn: () => bridge.auth.getState(),
+  });
+}
+
+/** Query user-learned merchant categorization rules. */
+export function useMerchantRules(): UseQueryResult<MerchantRule[]> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['merchant-rules'],
+    queryFn: () => bridge.merchantRules.list(),
+  });
+}
+
+/** Query soft-deleted transactions sitting in Trash. */
+export function useTrashTransactions(limit = 100): UseQueryResult<Transaction[]> {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['trash-transactions', limit],
+    queryFn: () => bridge.transactions.listTrash(limit),
+  });
+}
+
+/** Query recent local change_log activity entries. */
+export function useRecentActivity(days = 30) {
+  const bridge = useTallyoBridge();
+  return useQuery({
+    queryKey: ['activity-log', days],
+    queryFn: () => bridge.activity.listRecent(days),
   });
 }

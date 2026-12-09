@@ -1,5 +1,6 @@
 import { formatLocalDateParts, isValidLocalDate } from './dates.js';
 import { ValidationError } from './errors.js';
+import type { CsvImportPreview } from './imports.js';
 import { formatMoney, parseMoney } from './money.js';
 import type { Transaction, TransactionSource } from './types.js';
 
@@ -318,6 +319,48 @@ export function deduplicateImportRows(
   }
 
   return { unique, duplicatesCount };
+}
+
+/** Build a non-mutating CSV import preview showing total rows, duplicate counts, and sample rows. */
+export function previewCsvImportRows(
+  candidates: readonly ImportedTransactionCandidate[],
+  existing: readonly Pick<Transaction, 'accountId' | 'occurredOn' | 'amountMinor' | 'merchant'>[],
+  sampleLimit = 10,
+): CsvImportPreview {
+  const seen = new Set<string>();
+  for (const row of existing) {
+    seen.add(dedupKey(row));
+  }
+
+  let newCount = 0;
+  let duplicatesCount = 0;
+  const sampleRows: CsvImportPreview['sampleRows'] = [];
+
+  for (const candidate of candidates) {
+    const key = dedupKey(candidate);
+    const isDuplicate = seen.has(key);
+    if (isDuplicate) {
+      duplicatesCount++;
+    } else {
+      seen.add(key);
+      newCount++;
+    }
+    if (sampleRows.length < sampleLimit) {
+      sampleRows.push({
+        occurredOn: candidate.occurredOn,
+        merchant: candidate.merchant,
+        amountMinor: candidate.amountMinor,
+        isDuplicate,
+      });
+    }
+  }
+
+  return {
+    totalRows: candidates.length,
+    newCount,
+    duplicatesCount,
+    sampleRows,
+  };
 }
 
 /** Export non-deleted transactions into lossless Tallyo CSV format. */
