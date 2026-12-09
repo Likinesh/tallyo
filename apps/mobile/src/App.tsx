@@ -15,6 +15,7 @@ import {
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import * as Updates from 'expo-updates';
 import {
+  addDays,
   formatDate,
   formatMoney,
   parseMoney,
@@ -91,6 +92,10 @@ const DATE_FORMAT_OPTIONS: readonly CsvColumnMapping['dateFormat'][] = [
 
 function getLocalToday(): string {
   return toLocalDateString(Date.now(), -new Date().getTimezoneOffset());
+}
+
+function getLocalYesterday(): string {
+  return addDays(getLocalToday(), -1);
 }
 
 function getCalculatorPreview(expr: string): string | null {
@@ -272,6 +277,8 @@ function MobileShell() {
   const [inlineSubCatOpen, setInlineSubCatOpen] = useState(false);
   const [inlineSubCatParentId, setInlineSubCatParentId] = useState('');
   const [inlineSubCatName, setInlineSubCatName] = useState('');
+  const [categoryTouched, setCategoryTouched] = useState(false);
+  const [suggestedCategoryHint, setSuggestedCategoryHint] = useState<string | null>(null);
 
   // Accounts form + edit state
   const [newAccountName, setNewAccountName] = useState('');
@@ -339,7 +346,13 @@ function MobileShell() {
   const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
   const accountNameById = new Map(allAccounts.map((a) => [a.id, a.name]));
 
-  const defaultAccountId = txAccountId || accounts[0]?.id || '';
+  const rawLastAccountId = settingsQuery.data?.last_used_account_id;
+  const rememberedAccountId =
+    rawLastAccountId && accounts.some((a) => a.id === rawLastAccountId)
+      ? rawLastAccountId
+      : (accounts[0]?.id ?? '');
+
+  const defaultAccountId = txAccountId || rememberedAccountId || accounts[0]?.id || '';
   const defaultToAccountId =
     txToAccountId || accounts.find((a) => a.id !== defaultAccountId)?.id || '';
   const effectiveModalKind = txType === 'income' ? 'income' : 'expense';
@@ -368,6 +381,58 @@ function MobileShell() {
   ];
   const defaultCategoryId = txCategoryId || modalCategories[0]?.id || categories[0]?.id || '';
 
+  useEffect(() => {
+    if (!quickAddOpen || editingTx || txType === 'transfer' || categoryTouched) {
+      return;
+    }
+    const merchant = merchantInput.trim();
+    if (merchant.length < 2) {
+      setSuggestedCategoryHint(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      let signedMinor = txType === 'income' ? 10000 : -10000;
+      if (amountInput.trim()) {
+        try {
+          const abs = Math.abs(parseMoneyExpression(amountInput));
+          if (abs > 0) signedMinor = txType === 'income' ? abs : -abs;
+        } catch {
+          // ignore partial calculator expressions while typing
+        }
+      }
+      void bridge.ai
+        .suggestCategory(merchant, signedMinor)
+        .then((res) => {
+          if (cancelled || !res.categoryId) return;
+          const matchingCat = categories.find(
+            (c) => c.id === res.categoryId && c.kind === effectiveModalKind,
+          );
+          if (matchingCat) {
+            setTxCategoryId(matchingCat.id);
+            setSuggestedCategoryHint(`Auto: ${res.categoryName} (${res.source})`);
+          }
+        })
+        .catch(() => {
+          // keep default category if suggestion fails offline
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    quickAddOpen,
+    editingTx,
+    txType,
+    merchantInput,
+    amountInput,
+    categoryTouched,
+    categories,
+    effectiveModalKind,
+    bridge.ai,
+  ]);
+
   const effectiveBudgetCatId = budgetCatId || expenseCategories[0]?.id || '';
   const effectiveRecAccountId = recAccountId || accounts[0]?.id || '';
   const recCategories = categories.filter((c) => c.kind === recType);
@@ -387,10 +452,12 @@ function MobileShell() {
     setAmountInput('');
     setMerchantInput('');
     setOccurredOnInput(getLocalToday());
-    setTxAccountId(accounts[0]?.id ?? '');
-    setTxToAccountId(accounts[1]?.id ?? '');
+    setTxAccountId(rememberedAccountId);
+    setTxToAccountId(accounts.find((a) => a.id !== rememberedAccountId)?.id ?? '');
     setTxCategoryId('');
     setTxNote('');
+    setCategoryTouched(false);
+    setSuggestedCategoryHint(null);
     setInlineSubCatOpen(false);
     setInlineSubCatName('');
     setInlineSubCatParentId('');
@@ -410,6 +477,8 @@ function MobileShell() {
     setTxToAccountId('');
     setTxCategoryId(tx.categoryId ?? '');
     setTxNote(tx.note ?? '');
+    setCategoryTouched(true);
+    setSuggestedCategoryHint(null);
     setInlineSubCatOpen(false);
     setInlineSubCatName('');
     setInlineSubCatParentId('');
@@ -438,7 +507,11 @@ function MobileShell() {
         const matched = categories.find(
           (c) => c.name.toLowerCase() === draft.categoryName?.toLowerCase(),
         );
-        if (matched) setTxCategoryId(matched.id);
+        if (matched) {
+          setTxCategoryId(matched.id);
+          setCategoryTouched(true);
+          setSuggestedCategoryHint(null);
+        }
       }
     } catch (err) {
       reportError(err);
@@ -461,6 +534,8 @@ function MobileShell() {
         const catRes = await bridge.ai.suggestCategory(draft.merchant, draft.amountMinor ?? -10000);
         if (catRes.categoryId) {
           setTxCategoryId(catRes.categoryId);
+          setCategoryTouched(true);
+          setSuggestedCategoryHint(null);
         }
       }
       setStatusMessage('Receipt text parsed into draft. Review and confirm.');
@@ -477,6 +552,8 @@ function MobileShell() {
       const res = await bridge.ai.suggestCategory(merchantInput, signedMinor);
       if (res.categoryId) {
         setTxCategoryId(res.categoryId);
+        setCategoryTouched(true);
+        setSuggestedCategoryHint(`Auto: ${res.categoryName} (${res.source})`);
         setStatusMessage(`Suggested category: ${res.categoryName} (${res.source})`);
       }
     } catch (err) {
@@ -505,6 +582,7 @@ function MobileShell() {
           occurredOn: occurredOnInput || getLocalToday(),
           note: txNote.trim() || null,
         });
+        await bridge.settings.set('last_used_account_id', defaultAccountId);
         await qc.invalidateQueries();
         setQuickAddOpen(false);
         setStatusMessage('Transfer saved offline.');
@@ -535,6 +613,8 @@ function MobileShell() {
             note: txNote.trim() || null,
           },
         });
+        await bridge.settings.set('last_used_account_id', accountId);
+        await qc.invalidateQueries({ queryKey: ['settings'] });
         setQuickAddOpen(false);
         setEditingTx(null);
         setStatusMessage('Transaction updated.');
@@ -559,12 +639,16 @@ function MobileShell() {
         merchant: merchantInput.trim() || null,
         note: txNote.trim() || null,
       });
+      await bridge.settings.set('last_used_account_id', accountId);
+      await qc.invalidateQueries({ queryKey: ['settings'] });
       setNlPhrase('');
       setReceiptText('');
       setAmountInput('');
       setMerchantInput('');
       setTxNote('');
       setTxCategoryId('');
+      setCategoryTouched(false);
+      setSuggestedCategoryHint(null);
       setOccurredOnInput(getLocalToday());
       setQuickAddOpen(false);
       setStatusMessage('Transaction saved offline.');
@@ -2886,12 +2970,22 @@ function MobileShell() {
                           : c.name
                       }
                       selected={defaultCategoryId === c.id}
-                      onPress={() => setTxCategoryId(c.id)}
+                      onPress={() => {
+                        setTxCategoryId(c.id);
+                        setCategoryTouched(true);
+                        setSuggestedCategoryHint(null);
+                      }}
                       palette={palette}
                       fontScale={fontScale}
                     />
                   ))}
                 </ScrollView>
+
+                {suggestedCategoryHint ? (
+                  <Text style={{ color: palette.primary, fontSize: 11, marginBottom: 6 }}>
+                    {suggestedCategoryHint}
+                  </Text>
+                ) : null}
 
                 {inlineSubCatOpen ? (
                   <View
@@ -2954,6 +3048,8 @@ function MobileShell() {
                               qc.invalidateQueries({ queryKey: ['canvas'] }),
                             ]);
                             setTxCategoryId(created.id);
+                            setCategoryTouched(true);
+                            setSuggestedCategoryHint(null);
                             setInlineSubCatName('');
                             setInlineSubCatOpen(false);
                             setStatusMessage(`Created sub-category "${created.name}".`);
@@ -2974,6 +3070,23 @@ function MobileShell() {
                 ) : null}
               </>
             )}
+
+            <View style={[styles.chipRow, { flexDirection: 'row', gap: 8, marginBottom: 6 }]}>
+              <Chip
+                label="Today"
+                selected={occurredOnInput === getLocalToday()}
+                onPress={() => setOccurredOnInput(getLocalToday())}
+                palette={palette}
+                fontScale={fontScale}
+              />
+              <Chip
+                label="Yesterday"
+                selected={occurredOnInput === getLocalYesterday()}
+                onPress={() => setOccurredOnInput(getLocalYesterday())}
+                palette={palette}
+                fontScale={fontScale}
+              />
+            </View>
 
             <View style={styles.inlineRow}>
               <TextInput

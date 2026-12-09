@@ -31,8 +31,13 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.getByRole('button', { name: 'Create Account' }).click();
     await expect(page.getByText('E2E Bank')).toBeVisible();
 
-    // 2. Add transaction via Quick Add modal (with NL parser!)
+    // 2. Add transaction via Quick Add modal (with NL parser + E-04 date preset chips!)
     await page.getByTestId('quick-add-btn').click();
+    const todayVal = await page.getByLabel('Date', { exact: true }).inputValue();
+    await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
+    await expect(page.getByLabel('Date', { exact: true })).not.toHaveValue(todayVal);
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue(todayVal);
     await page
       .getByPlaceholder('NL entry e.g. "spent 450 on Swiggy yesterday"')
       .fill('spent 450 on Swiggy today');
@@ -112,6 +117,23 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.getByRole('button', { name: 'Restore Backup' }).click();
     await page.getByTestId('nav-transactions').click();
     await expect(page.getByText('Wallet topup')).toHaveCount(2);
+
+    // 6. Smart defaults (E-04): last-used account is remembered on next Quick Add
+    await page.getByTestId('quick-add-btn').click();
+    const walletOptionValue = await page
+      .getByLabel('Account', { exact: true })
+      .locator('option', { hasText: 'E2E Wallet' })
+      .getAttribute('value');
+    expect(walletOptionValue).toBeTruthy();
+    await page.getByLabel('Account', { exact: true }).selectOption(walletOptionValue ?? '');
+    await page.getByLabel('Amount', { exact: true }).fill('25');
+    await page.getByLabel('Merchant', { exact: true }).fill('Chai Point');
+    await page.getByTestId('save-tx-btn').click();
+    await expect(page.getByText('Chai Point')).toBeVisible();
+
+    await page.getByTestId('quick-add-btn').click();
+    await expect(page.getByLabel('Account', { exact: true })).toHaveValue(walletOptionValue ?? '');
+    await page.getByRole('button', { name: 'Close' }).click();
   } finally {
     await viteServer.close();
     await bridge.close();

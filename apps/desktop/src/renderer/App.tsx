@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  addDays,
   formatDate,
   formatMoney,
   parseMoney,
@@ -50,6 +51,10 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
 
 function getLocalToday(): string {
   return toLocalDateString(Date.now(), -new Date().getTimezoneOffset());
+}
+
+function getLocalYesterday(): string {
+  return addDays(getLocalToday(), -1);
 }
 
 function getCalculatorPreview(expr: string): string | null {
@@ -140,6 +145,8 @@ export function DesktopApp() {
   const [txCategoryId, setTxCategoryId] = useState('');
   const [txNote, setTxNote] = useState('');
   const [nlPhrase, setNlPhrase] = useState('');
+  const [categoryTouched, setCategoryTouched] = useState(false);
+  const [suggestedCategoryHint, setSuggestedCategoryHint] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   // Account creation & edit form state
@@ -219,7 +226,12 @@ export function DesktopApp() {
       setTxAmount('');
       setTxMerchant('');
       setTxDate(getLocalToday());
+      setTxAccountId('');
+      setTxToAccountId('');
+      setTxCategoryId('');
       setTxNote('');
+      setCategoryTouched(false);
+      setSuggestedCategoryHint(null);
       setInlineSubCatOpen(false);
       setQuickAddOpen(true);
     });
@@ -233,6 +245,17 @@ export function DesktopApp() {
       } else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'n') {
         ev.preventDefault();
         setEditingTx(null);
+        setTxType('expense');
+        setTxAmount('');
+        setTxMerchant('');
+        setTxDate(getLocalToday());
+        setTxAccountId('');
+        setTxToAccountId('');
+        setTxCategoryId('');
+        setTxNote('');
+        setCategoryTouched(false);
+        setSuggestedCategoryHint(null);
+        setInlineSubCatOpen(false);
         setQuickAddOpen(true);
       } else if (ev.key === 'Escape' && quickAddOpen) {
         setQuickAddOpen(false);
@@ -252,7 +275,13 @@ export function DesktopApp() {
   const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
   const accountNameById = new Map(allAccounts.map((a) => [a.id, a.name]));
 
-  const defaultAccountId = txAccountId || accounts[0]?.id || '';
+  const rawLastAccountId = settingsQuery.data?.last_used_account_id;
+  const rememberedAccountId =
+    rawLastAccountId && accounts.some((a) => a.id === rawLastAccountId)
+      ? rawLastAccountId
+      : (accounts[0]?.id ?? '');
+
+  const defaultAccountId = txAccountId || rememberedAccountId || accounts[0]?.id || '';
   const defaultToAccountId =
     txToAccountId || accounts.find((a) => a.id !== defaultAccountId)?.id || '';
   const effectiveModalKind = txType === 'income' ? 'income' : 'expense';
@@ -261,6 +290,58 @@ export function DesktopApp() {
     categories.find((c) => c.kind === effectiveModalKind)?.id ||
     categories[0]?.id ||
     '';
+
+  useEffect(() => {
+    if (!quickAddOpen || editingTx || txType === 'transfer' || categoryTouched) {
+      return;
+    }
+    const merchant = txMerchant.trim();
+    if (merchant.length < 2) {
+      setSuggestedCategoryHint(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      let signedMinor = txType === 'income' ? 10000 : -10000;
+      if (txAmount.trim()) {
+        try {
+          const abs = Math.abs(parseMoneyExpression(txAmount));
+          if (abs > 0) signedMinor = txType === 'income' ? abs : -abs;
+        } catch {
+          // ignore partial calculator expressions while typing
+        }
+      }
+      void bridge.ai
+        .suggestCategory(merchant, signedMinor)
+        .then((res) => {
+          if (cancelled || !res.categoryId) return;
+          const matchingCat = categories.find(
+            (c) => c.id === res.categoryId && c.kind === effectiveModalKind,
+          );
+          if (matchingCat) {
+            setTxCategoryId(matchingCat.id);
+            setSuggestedCategoryHint(`Auto: ${res.categoryName} (${res.source})`);
+          }
+        })
+        .catch(() => {
+          // keep default category if suggestion fails offline
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    quickAddOpen,
+    editingTx,
+    txType,
+    txMerchant,
+    txAmount,
+    categoryTouched,
+    categories,
+    effectiveModalKind,
+    bridge.ai,
+  ]);
 
   function reportError(err: unknown) {
     setStatusBanner(err instanceof Error ? err.message : 'Operation failed.');
@@ -272,10 +353,12 @@ export function DesktopApp() {
     setTxAmount('');
     setTxMerchant('');
     setTxDate(getLocalToday());
-    setTxAccountId(accounts[0]?.id ?? '');
-    setTxToAccountId(accounts[1]?.id ?? '');
+    setTxAccountId(rememberedAccountId);
+    setTxToAccountId(accounts.find((a) => a.id !== rememberedAccountId)?.id ?? '');
     setTxCategoryId(expenseCategories[0]?.id ?? '');
     setTxNote('');
+    setCategoryTouched(false);
+    setSuggestedCategoryHint(null);
     setInlineSubCatOpen(false);
     setInlineSubCatName('');
     setInlineSubCatParentId('');
@@ -291,6 +374,8 @@ export function DesktopApp() {
     setTxAccountId(tx.accountId);
     setTxCategoryId(tx.categoryId ?? '');
     setTxNote(tx.note ?? '');
+    setCategoryTouched(true);
+    setSuggestedCategoryHint(null);
     setInlineSubCatOpen(false);
     setInlineSubCatName('');
     setInlineSubCatParentId('');
@@ -337,6 +422,7 @@ export function DesktopApp() {
           occurredOn: txDate,
           note: txNote || null,
         });
+        await bridge.settings.set('last_used_account_id', defaultAccountId);
         await qc.invalidateQueries();
         setStatusBanner('Transfer saved offline.');
         setQuickAddOpen(false);
@@ -357,6 +443,10 @@ export function DesktopApp() {
             note: txNote || null,
           },
         });
+        if (defaultAccountId) {
+          await bridge.settings.set('last_used_account_id', defaultAccountId);
+          await qc.invalidateQueries({ queryKey: ['settings'] });
+        }
         setStatusBanner('Transaction updated locally.');
       } else {
         await createTx.mutateAsync({
@@ -367,6 +457,10 @@ export function DesktopApp() {
           merchant: txMerchant || null,
           note: txNote || null,
         });
+        if (defaultAccountId) {
+          await bridge.settings.set('last_used_account_id', defaultAccountId);
+          await qc.invalidateQueries({ queryKey: ['settings'] });
+        }
         setStatusBanner('Transaction saved offline.');
       }
       setQuickAddOpen(false);
@@ -393,7 +487,11 @@ export function DesktopApp() {
         const cat = categories.find(
           (c) => c.name.toLowerCase() === draft.categoryName?.toLowerCase(),
         );
-        if (cat) setTxCategoryId(cat.id);
+        if (cat) {
+          setTxCategoryId(cat.id);
+          setCategoryTouched(true);
+          setSuggestedCategoryHint(null);
+        }
       }
     } catch (err) {
       reportError(err);
@@ -431,6 +529,8 @@ export function DesktopApp() {
       const res = await bridge.ai.suggestCategory(txMerchant, minor);
       if (res.categoryId) {
         setTxCategoryId(res.categoryId);
+        setCategoryTouched(true);
+        setSuggestedCategoryHint(`Auto: ${res.categoryName} (${res.source})`);
         setStatusBanner(`Suggested category: ${res.categoryName} (${res.source})`);
       }
     } catch (err) {
@@ -2064,7 +2164,11 @@ export function DesktopApp() {
                 <select
                   aria-label="Category"
                   value={defaultCategoryId}
-                  onChange={(e) => setTxCategoryId(e.target.value)}
+                  onChange={(e) => {
+                    setTxCategoryId(e.target.value);
+                    setCategoryTouched(true);
+                    setSuggestedCategoryHint(null);
+                  }}
                   className="input"
                 >
                   {orderedModalCategories.map((c) => (
@@ -2075,6 +2179,10 @@ export function DesktopApp() {
                 </select>
               )}
             </div>
+
+            {suggestedCategoryHint && txType !== 'transfer' ? (
+              <div className="text-xs font-medium text-accent-text">{suggestedCategoryHint}</div>
+            ) : null}
 
             {txType !== 'transfer' ? (
               <div className="space-y-2">
@@ -2135,6 +2243,8 @@ export function DesktopApp() {
                             qc.invalidateQueries({ queryKey: ['canvas'] }),
                           ]);
                           setTxCategoryId(created.id);
+                          setCategoryTouched(true);
+                          setSuggestedCategoryHint(null);
                           setInlineSubCatName('');
                           setInlineSubCatOpen(false);
                           setStatusBanner(`Created sub-category "${created.name}".`);
@@ -2151,23 +2261,50 @@ export function DesktopApp() {
               </div>
             ) : null}
 
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="date"
-                required
-                aria-label="Date"
-                value={txDate}
-                onChange={(e) => setTxDate(e.target.value)}
-                className="input"
-              />
-              <input
-                type="text"
-                aria-label="Note"
-                placeholder="Note (optional)"
-                value={txNote}
-                onChange={(e) => setTxNote(e.target.value)}
-                className="input"
-              />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-ink-muted">Date preset:</span>
+                <button
+                  type="button"
+                  onClick={() => setTxDate(getLocalToday())}
+                  className={`rounded-md border px-2 py-0.5 text-xs font-medium ${
+                    txDate === getLocalToday()
+                      ? 'border-accent bg-accent-muted text-accent-text'
+                      : 'border-line-subtle bg-raised text-ink-secondary hover:bg-surface'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTxDate(getLocalYesterday())}
+                  className={`rounded-md border px-2 py-0.5 text-xs font-medium ${
+                    txDate === getLocalYesterday()
+                      ? 'border-accent bg-accent-muted text-accent-text'
+                      : 'border-line-subtle bg-raised text-ink-secondary hover:bg-surface'
+                  }`}
+                >
+                  Yesterday
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  required
+                  aria-label="Date"
+                  value={txDate}
+                  onChange={(e) => setTxDate(e.target.value)}
+                  className="input"
+                />
+                <input
+                  type="text"
+                  aria-label="Note"
+                  placeholder="Note (optional)"
+                  value={txNote}
+                  onChange={(e) => setTxNote(e.target.value)}
+                  className="input"
+                />
+              </div>
             </div>
 
             <button type="submit" data-testid="save-tx-btn" className="btn btn-primary w-full">
