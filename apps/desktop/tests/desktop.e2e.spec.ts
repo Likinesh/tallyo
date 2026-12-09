@@ -45,7 +45,8 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByText('Swiggy')).toBeVisible();
 
     await page.getByRole('button', { name: 'Edit' }).first().click();
-    await page.getByLabel('Amount', { exact: true }).fill('600');
+    await page.getByLabel('Amount', { exact: true }).fill('450+150');
+    await expect(page.getByText('= ₹600.00')).toBeVisible();
     await page.getByTestId('save-tx-btn').click();
     await expect(page.getByText('-₹600.00')).toBeVisible();
 

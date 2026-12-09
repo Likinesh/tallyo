@@ -66,6 +66,176 @@ export function parseMoney(input: string, currency: string = DEFAULT_CURRENCY): 
   return negative ? -magnitude : magnitude;
 }
 
+interface Rational {
+  num: bigint;
+  den: bigint;
+}
+
+function gcdBigInt(a: bigint, b: bigint): bigint {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x === 0n ? 1n : x;
+}
+
+function makeRational(num: bigint, den: bigint): Rational {
+  if (den === 0n) {
+    throw new InvalidAmountError('Division by zero in amount expression');
+  }
+  const sign = den < 0n ? -1n : 1n;
+  const n = num * sign;
+  const d = den < 0n ? -den : den;
+  const g = gcdBigInt(n, d);
+  return { num: n / g, den: d / g };
+}
+
+function tokenToRational(tok: string): Rational {
+  let body = tok;
+  let scalePower = 0n;
+  if (body.endsWith('k') || body.endsWith('K')) {
+    scalePower = 3n;
+    body = body.slice(0, -1);
+  }
+  const [whole = '0', frac = ''] = body.split('.');
+  const digits = `${whole}${frac}`.replace(/^0+(?=\d)/, '') || '0';
+  const fracLen = BigInt(frac.length);
+  if (scalePower >= fracLen) {
+    return makeRational(BigInt(digits) * 10n ** (scalePower - fracLen), 1n);
+  }
+  return makeRational(BigInt(digits), 10n ** (fracLen - scalePower));
+}
+
+/** Safely evaluate a calculator-style amount expression (e.g. "450+120", "3*150") into integer minor units without eval or float drift. */
+export function parseMoneyExpression(input: string, currency: string = DEFAULT_CURRENCY): number {
+  const cleaned = input
+    .trim()
+    .replaceAll(',', '')
+    .replaceAll('_', '')
+    .replace(/(?:INR|USD|EUR|GBP|JPY|Rs\.?|₹|\$|€|£)/gi, '')
+    .replace(/\s+/g, '');
+
+  if (cleaned.length === 0) {
+    throw new InvalidAmountError('Amount cannot be empty');
+  }
+
+  const tokens: string[] = [];
+  let i = 0;
+  while (i < cleaned.length) {
+    const ch = cleaned[i] ?? '';
+    if ('+-*/()'.includes(ch)) {
+      tokens.push(ch);
+      i++;
+      continue;
+    }
+    if ((ch >= '0' && ch <= '9') || ch === '.') {
+      let end = i;
+      let dotCount = 0;
+      while (end < cleaned.length) {
+        const c = cleaned[end] ?? '';
+        if (c >= '0' && c <= '9') {
+          end++;
+        } else if (c === '.') {
+          dotCount++;
+          if (dotCount > 1) {
+            throw new InvalidAmountError(`Invalid number in expression: "${input}"`);
+          }
+          end++;
+        } else {
+          break;
+        }
+      }
+      const numBody = cleaned.slice(i, end);
+      if (numBody === '.' || numBody.endsWith('.')) {
+        throw new InvalidAmountError(`Invalid number in expression: "${input}"`);
+      }
+      if (end < cleaned.length && (cleaned[end] === 'k' || cleaned[end] === 'K')) {
+        end++;
+      }
+      tokens.push(cleaned.slice(i, end));
+      i = end;
+      continue;
+    }
+    throw new InvalidAmountError(`Unexpected character "${ch}" in amount expression`);
+  }
+
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  function parseExpr(): Rational {
+    let left = parseTerm();
+    while (peek() === '+' || peek() === '-') {
+      const op = consume();
+      const right = parseTerm();
+      left =
+        op === '+'
+          ? makeRational(left.num * right.den + right.num * left.den, left.den * right.den)
+          : makeRational(left.num * right.den - right.num * left.den, left.den * right.den);
+    }
+    return left;
+  }
+
+  function parseTerm(): Rational {
+    let left = parseFactor();
+    while (peek() === '*' || peek() === '/') {
+      const op = consume();
+      const right = parseFactor();
+      left =
+        op === '*'
+          ? makeRational(left.num * right.num, left.den * right.den)
+          : makeRational(left.num * right.den, left.den * right.num);
+    }
+    return left;
+  }
+
+  function parseFactor(): Rational {
+    const tok = peek();
+    if (!tok) {
+      throw new InvalidAmountError(`Unexpected end of amount expression: "${input}"`);
+    }
+    if (tok === '+' || tok === '-') {
+      consume();
+      const inner = parseFactor();
+      return tok === '-' ? { num: -inner.num, den: inner.den } : inner;
+    }
+    if (tok === '(') {
+      consume();
+      const inner = parseExpr();
+      if (consume() !== ')') {
+        throw new InvalidAmountError(`Unbalanced parentheses in amount expression: "${input}"`);
+      }
+      return inner;
+    }
+    if (/^(?:\d+(?:\.\d+)?|\.\d+)[kK]?$/.test(tok)) {
+      consume();
+      return tokenToRational(tok);
+    }
+    throw new InvalidAmountError(`Invalid token "${tok}" in amount expression: "${input}"`);
+  }
+
+  const result = parseExpr();
+  if (pos !== tokens.length) {
+    throw new InvalidAmountError(`Unexpected trailing input in amount expression: "${input}"`);
+  }
+
+  const decimals = BigInt(getCurrencyDecimals(currency));
+  const scaledNum = result.num * 10n ** decimals;
+  const sign = scaledNum < 0n ? -1n : 1n;
+  const absNum = scaledNum < 0n ? -scaledNum : scaledNum;
+  const roundedAbs = (absNum + result.den / 2n) / result.den;
+  const finalBigInt = roundedAbs === 0n ? 0n : sign * roundedAbs;
+  const minor = Number(finalBigInt);
+
+  if (!Number.isSafeInteger(minor)) {
+    throw new InvalidAmountError(`Amount exceeds safe integer range: "${input}"`);
+  }
+  return minor;
+}
+
 /** Add two integer minor-unit amounts safely. */
 export function addMoney(aMinor: number, bMinor: number): number {
   assertSafeInteger(aMinor, 'First operand');

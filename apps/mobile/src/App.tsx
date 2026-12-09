@@ -18,6 +18,7 @@ import {
   formatDate,
   formatMoney,
   parseMoney,
+  parseMoneyExpression,
   shiftMonthKey,
   toLocalDateString,
   type AccountType,
@@ -90,6 +91,15 @@ const DATE_FORMAT_OPTIONS: readonly CsvColumnMapping['dateFormat'][] = [
 
 function getLocalToday(): string {
   return toLocalDateString(Date.now(), -new Date().getTimezoneOffset());
+}
+
+function getCalculatorPreview(expr: string): string | null {
+  if (!/[+\-*/()]/.test(expr)) return null;
+  try {
+    return formatMoney(Math.abs(parseMoneyExpression(expr)));
+  } catch {
+    return null;
+  }
 }
 
 function parseOptionalMinor(val: string): number | undefined {
@@ -462,7 +472,7 @@ function MobileShell() {
   async function handleSuggestCategory() {
     if (!merchantInput.trim()) return;
     try {
-      const absMinor = amountInput.trim() ? Math.abs(parseMoney(amountInput)) : 10000;
+      const absMinor = amountInput.trim() ? Math.abs(parseMoneyExpression(amountInput)) : 10000;
       const signedMinor = txType === 'income' ? absMinor : -absMinor;
       const res = await bridge.ai.suggestCategory(merchantInput, signedMinor);
       if (res.categoryId) {
@@ -477,7 +487,7 @@ function MobileShell() {
   async function handleQuickSave() {
     if (!amountInput.trim()) return;
     try {
-      const absMinor = Math.abs(parseMoney(amountInput));
+      const absMinor = Math.abs(parseMoneyExpression(amountInput));
       if (absMinor <= 0) {
         setStatusMessage('Enter an amount greater than zero.');
         return;
@@ -2757,13 +2767,20 @@ function MobileShell() {
             </ScrollView>
 
             <TextInput
-              placeholder="Amount (INR)"
+              placeholder="Amount (INR, e.g. 450 or 450+120)"
               placeholderTextColor={palette.textMuted}
-              keyboardType="decimal-pad"
+              keyboardType="numbers-and-punctuation"
               value={amountInput}
               onChangeText={setAmountInput}
               style={[styles.input, { borderColor: palette.border, color: palette.text }]}
             />
+            {getCalculatorPreview(amountInput) ? (
+              <Text
+                style={{ color: palette.primary, fontSize: 12, fontWeight: '600', marginBottom: 6 }}
+              >
+                = {getCalculatorPreview(amountInput)}
+              </Text>
+            ) : null}
 
             {txType !== 'transfer' ? (
               <View style={styles.inlineRow}>

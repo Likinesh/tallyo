@@ -3,7 +3,7 @@ import {
   DEFAULT_HOUSING_CATEGORY_NAMES,
   formatDate,
   formatMoney,
-  parseMoney,
+  parseMoneyExpression,
   type Transaction,
 } from '@tallyo/core';
 import { budgetLevel, getChartColors, useExpenseCanvas, type ThemeName } from '@tallyo/ui';
@@ -607,7 +607,7 @@ export function CanvasView({
                       if (!draftValue.trim()) return;
                       setSavingCategoryId(row.categoryId);
                       try {
-                        const minor = Math.abs(parseMoney(draftValue));
+                        const minor = Math.abs(parseMoneyExpression(draftValue));
                         await onSaveBudgetTarget(row.categoryId, targetBudgetMonth, minor);
                       } finally {
                         setSavingCategoryId(null);

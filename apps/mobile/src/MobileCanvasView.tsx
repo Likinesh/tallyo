@@ -4,7 +4,7 @@ import {
   DEFAULT_HOUSING_CATEGORY_NAMES,
   formatDate,
   formatMoney,
-  parseMoney,
+  parseMoneyExpression,
   type Transaction,
 } from '@tallyo/core';
 import {
@@ -707,7 +707,7 @@ export function MobileCanvasView({
                         await onSaveBudgetTarget(
                           row.categoryId,
                           targetBudgetMonth,
-                          Math.abs(parseMoney(draft)),
+                          Math.abs(parseMoneyExpression(draft)),
                         );
                       } finally {
                         setSavingCategoryId(null);

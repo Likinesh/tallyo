@@ -3,6 +3,7 @@ import {
   formatDate,
   formatMoney,
   parseMoney,
+  parseMoneyExpression,
   toLocalDateString,
   type AccountType,
   type CsvColumnMapping,
@@ -49,6 +50,15 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
 
 function getLocalToday(): string {
   return toLocalDateString(Date.now(), -new Date().getTimezoneOffset());
+}
+
+function getCalculatorPreview(expr: string): string | null {
+  if (!/[+\-*/()]/.test(expr)) return null;
+  try {
+    return formatMoney(Math.abs(parseMoneyExpression(expr)));
+  } catch {
+    return null;
+  }
 }
 
 /** Main Tallyo Desktop application component. */
@@ -314,7 +324,7 @@ export function DesktopApp() {
   async function handleSaveTransaction(e: FormEvent) {
     e.preventDefault();
     try {
-      const absMinor = Math.abs(parseMoney(txAmount));
+      const absMinor = Math.abs(parseMoneyExpression(txAmount));
       if (txType === 'transfer' && !editingTx) {
         if (!defaultAccountId || !defaultToAccountId || defaultAccountId === defaultToAccountId) {
           setStatusBanner('Select two different accounts for a transfer.');
@@ -1991,12 +2001,18 @@ export function DesktopApp() {
                 type="text"
                 required
                 aria-label="Amount"
-                placeholder="Amount (e.g. 450.00)"
+                placeholder="Amount (e.g. 450 or 450+120)"
                 value={txAmount}
                 onChange={(e) => setTxAmount(e.target.value)}
                 className="input"
               />
             </div>
+
+            {getCalculatorPreview(txAmount) ? (
+              <div className="num text-xs font-medium text-accent-text">
+                = {getCalculatorPreview(txAmount)}
+              </div>
+            ) : null}
 
             {txType !== 'transfer' ? (
               <div className="flex gap-2">

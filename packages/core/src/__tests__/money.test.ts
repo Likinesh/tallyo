@@ -6,6 +6,7 @@ import {
   convertMoney,
   formatMoney,
   parseMoney,
+  parseMoneyExpression,
   splitMoney,
   subtractMoney,
   sumMoney,
@@ -47,6 +48,28 @@ describe('money', () => {
       expect(() => parseMoney('NaN')).toThrow(InvalidAmountError);
       expect(() => parseMoney('Infinity')).toThrow(InvalidAmountError);
       expect(() => parseMoney('12..34')).toThrow(InvalidAmountError);
+    });
+  });
+
+  describe('parseMoneyExpression', () => {
+    it('evaluates calculator expressions safely without float drift or eval', () => {
+      expect(parseMoneyExpression('450')).toBe(45000);
+      expect(parseMoneyExpression('450+120')).toBe(57000);
+      expect(parseMoneyExpression('3 * 150')).toBe(45000);
+      expect(parseMoneyExpression('0.1 + 0.2')).toBe(30);
+      expect(parseMoneyExpression('(1200 + 300) / 2')).toBe(75000);
+      expect(parseMoneyExpression('₹1,200.50 - 200.25')).toBe(100025);
+      expect(parseMoneyExpression('4.5k + 500')).toBe(500000);
+      expect(parseMoneyExpression('100 / 3')).toBe(3333);
+      expect(parseMoneyExpression('1000 / 3', 'JPY')).toBe(333);
+    });
+
+    it('throws InvalidAmountError on division by zero or invalid expressions', () => {
+      expect(() => parseMoneyExpression('')).toThrow(InvalidAmountError);
+      expect(() => parseMoneyExpression('100 / 0')).toThrow(InvalidAmountError);
+      expect(() => parseMoneyExpression('(100 + 20')).toThrow(InvalidAmountError);
+      expect(() => parseMoneyExpression('450 +')).toThrow(InvalidAmountError);
+      expect(() => parseMoneyExpression('alert(1)')).toThrow(InvalidAmountError);
     });
   });
 
