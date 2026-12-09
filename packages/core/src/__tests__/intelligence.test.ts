@@ -4,6 +4,8 @@ import {
   calculateMonthForecast,
   calculateNetWorthTimeline,
   detectAnomaliesAndSubscriptions,
+  parseSubscriptionPlansJson,
+  upsertSubscriptionPlan,
   type Account,
   type Goal,
   type RecurringRule,
@@ -36,6 +38,21 @@ function tx(overrides: Partial<Transaction>): Transaction {
 }
 
 describe('Phase 4 intelligence (FR-15, FR-16, FR-18)', () => {
+  it('stores editable subscription renewal notes by normalized merchant', () => {
+    const parsed = parseSubscriptionPlansJson(
+      JSON.stringify([{ merchant: 'Netflix', renewalOn: '2027-01-05', note: 'Family plan' }]),
+    );
+    const updated = upsertSubscriptionPlan(parsed, {
+      merchant: 'NETFLIX',
+      renewalOn: '2027-02-05',
+      note: 'Renew after payday',
+    });
+    expect(updated).toHaveLength(1);
+    expect(updated[0]?.renewalOn).toBe('2027-02-05');
+    expect(updated[0]?.note).toBe('Renew after payday');
+    expect(parseSubscriptionPlansJson('{broken')).toEqual([]);
+  });
+
   it('computes safe-to-spend and month-end balance range excluding 95th percentile outliers', () => {
     const accounts: Account[] = [
       {
@@ -148,6 +165,7 @@ describe('Phase 4 intelligence (FR-15, FR-16, FR-18)', () => {
     expect(gp.percentComplete).toBe(40);
     expect(gp.remainingMinor).toBe(600000);
     expect(gp.requiredMonthlyMinor).toBe(100000);
+    expect(gp.requiredDailyMinor).toBe(3297);
 
     const accounts: Account[] = [
       {

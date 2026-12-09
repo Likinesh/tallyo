@@ -362,3 +362,53 @@
     background: var(--danger);
   }
 }
+
+/* ---------- Gold-leaf unlock motion (NEXT_PHASE.md §2, <= 600ms) ---------- */
+@keyframes goldLeafSweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.9;
+  }
+  70% {
+    transform: translateX(0%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes goldLeafOverviewRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gold-leaf-line {
+  background: linear-gradient(90deg, transparent, var(--gold-400), var(--gold-300), transparent);
+  animation: goldLeafSweep 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gold-leaf-overview {
+  animation: goldLeafOverviewRise 420ms ease-out forwards;
+}
+
+[data-animations='off'] .gold-leaf-line,
+[data-animations='off'] .gold-leaf-overview {
+  animation: none !important;
+  transition: opacity 120ms linear !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gold-leaf-line,
+  .gold-leaf-overview {
+    animation: none !important;
+    transition: opacity 120ms linear !important;
+  }
+}

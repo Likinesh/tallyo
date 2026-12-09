@@ -40,10 +40,18 @@ import type {
   UpdateTransactionInput,
 } from '@tallyo/db';
 import type { SyncStatusSnapshot } from '@tallyo/sync';
-import type { CategorizationResult, NlDraftTransaction, ReceiptDraft } from '@tallyo/ai';
+import type {
+  CategorizationResult,
+  NlDraftTransaction,
+  ReceiptDraft,
+  SmsParsedTransactionDraft,
+} from '@tallyo/ai';
 
 /** Unified client bridge implemented by Desktop Electron IPC and Mobile local SQLite repositories. */
 export interface TallyoClientBridge {
+  notifications?: {
+    show(input: { title: string; body: string }): Promise<void>;
+  };
   accounts: {
     listWithBalances(includeArchived?: boolean): Promise<AccountWithBalance[]>;
     create(input: CreateAccountInput): Promise<Account>;
@@ -91,6 +99,14 @@ export interface TallyoClientBridge {
       mapping: CsvColumnMapping,
       accountId: string,
     ): Promise<{ insertedCount: number; duplicatesCount: number; insertedIds: string[] }>;
+  };
+  receipts: {
+    attach(input: {
+      transactionId: string;
+      imageBytesBase64: string;
+      extractedText?: string | null;
+    }): Promise<void>;
+    getByTransactionId(transactionId: string): Promise<{ imageBytes: string | null } | null>;
   };
   merchantRules: {
     list(): Promise<MerchantRule[]>;
@@ -150,6 +166,7 @@ export interface TallyoClientBridge {
     generateMonthlySummary(month: string): Promise<{ text: string }>;
     askChat(question: string): Promise<{ answer: string }>;
     parseReceiptText?(rawText: string): Promise<ReceiptDraft>;
+    parseSmsAlert?(rawText: string): Promise<SmsParsedTransactionDraft | null>;
     ocrReceipt?(imageBytesBase64: string): Promise<{
       merchant: string | null;
       occurredOn: string;
@@ -167,16 +184,29 @@ export interface TallyoClientBridge {
   };
   backup: {
     exportBase64(passphrase: string): Promise<string>;
+    verifyBase64(
+      base64Payload: string,
+      passphrase: string,
+    ): Promise<{ transactions: number; accounts: number; categories: number; exportedAt: number }>;
     restoreBase64(
       base64Payload: string,
       passphrase: string,
     ): Promise<{ transactions: number; accounts: number }>;
+    pickScheduledFolder?(): Promise<string | null>;
+    runScheduledNow?(passphrase: string): Promise<{ filePath: string; prunedCount: number } | null>;
+    scheduleForSession?(passphrase: string | null): Promise<boolean>;
   };
   auth: {
     getState(): Promise<{ signedIn: boolean; email: string | null; deviceId: string }>;
     signUp(email: string, password: string, name?: string): Promise<{ email: string }>;
     signIn(email: string, password: string): Promise<{ email: string }>;
     signOut(): Promise<void>;
+    listDevices(): Promise<
+      { id: string; name: string; platform: string; lastSeenAt: string; revokedAt: string | null }[]
+    >;
+    renameDevice(deviceId: string, name: string): Promise<void>;
+    revokeDevice(deviceId: string): Promise<void>;
+    signOutEverywhere(): Promise<void>;
   };
 }
 

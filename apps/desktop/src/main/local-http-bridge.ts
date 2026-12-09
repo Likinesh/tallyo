@@ -154,6 +154,8 @@ export async function startLocalBridgeServer(options: {
         return service.ai.askChat(args[0] as string);
       case 'ai.ocrReceipt':
         return service.ocrReceipt(args[0] as string);
+      case 'ai.parseSmsAlert':
+        return service.ai.parseSmsAlert ? service.ai.parseSmsAlert(args[0] as string) : null;
       case 'settings.getAll':
         return service.settings.getAll();
       case 'settings.set':
@@ -164,6 +166,8 @@ export async function startLocalBridgeServer(options: {
         return service.sync.syncNow();
       case 'backup.export':
         return service.backup.exportBase64(args[0] as string);
+      case 'backup.verify':
+        return service.backup.verifyBase64(args[0] as string, args[1] as string);
       case 'backup.restore':
         return service.backup.restoreBase64(args[0] as string, args[1] as string);
       case 'auth.getState':
@@ -178,6 +182,14 @@ export async function startLocalBridgeServer(options: {
         return service.auth.signIn(args[0] as string, args[1] as string);
       case 'auth.signOut':
         return service.auth.signOut();
+      case 'auth.listDevices':
+        return service.auth.listDevices();
+      case 'auth.renameDevice':
+        return service.auth.renameDevice(args[0] as string, args[1] as string);
+      case 'auth.revokeDevice':
+        return service.auth.revokeDevice(args[0] as string);
+      case 'auth.signOutEverywhere':
+        return service.auth.signOutEverywhere();
       default:
         throw new Error(`Unknown RPC method: ${method}`);
     }

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -91,7 +91,7 @@ describe('SQLite migrations and encrypted vault', () => {
       expect(v1Applied).toEqual([1]);
 
       const v2Applied = await conn.migrate();
-      expect(v2Applied).toEqual([2]);
+      expect(v2Applied).toEqual([2, 3]);
 
       const indexes = conn.raw
         .prepare(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_tx_report_date'`)
@@ -123,13 +123,30 @@ describe('SQLite migrations and encrypted vault', () => {
       type: 'bank',
       openingBalanceMinor: 987654,
     });
+    const receiptAccount = await repos1.accounts.create({ name: 'Receipt Account', type: 'cash' });
+    const receiptTx = await repos1.transactions.create({
+      accountId: receiptAccount.id,
+      amountMinor: -2500,
+      occurredOn: '2026-12-09',
+      merchant: 'Receipt Merchant',
+    });
+    await repos1.receipts.save({
+      id: 'receipt-1',
+      transactionId: receiptTx.id,
+      localPath: 'vault://receipt',
+      imageBytes: 'c2Vuc2l0aXZlLWltYWdlLWJ5dGVz',
+      thumbnailDataUrl: null,
+      extractedText: 'Receipt Merchant INR 25',
+      createdAt: 1765000000000,
+    });
     await vault1.close();
 
     // Raw file on disk must NOT contain SQLite header or plaintext account name
     const rawBytes = readFileSync(vaultPath);
-    expect(rawBytes.subarray(0, 13).toString('utf8')).toBe('TALLYO_ENC_V1');
+    expect(rawBytes.subarray(0, 13).toString('utf8')).toBe('TALLYO_ENC_V2');
     expect(rawBytes.toString('utf8')).not.toContain('SQLite format 3');
     expect(rawBytes.toString('utf8')).not.toContain('Secret HDFC Account');
+    expect(rawBytes.toString('utf8')).not.toContain('c2Vuc2l0aXZlLWltYWdlLWJ5dGVz');
 
     // Reopen with valid keychain key succeeds and preserves data
     const vault2 = await openEncryptedSqliteVault(vaultPath, keychain);
@@ -140,9 +157,11 @@ describe('SQLite migrations and encrypted vault', () => {
       generateId: () => `0192f0c4-0000-7000-8000-${String(++seq).padStart(12, '0')}`,
     });
     const accounts = await repos2.accounts.listWithBalances();
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0]?.name).toBe('Secret HDFC Account');
-    expect(accounts[0]?.balanceMinor).toBe(987654);
+    expect(accounts).toHaveLength(2);
+    const secretAccount = accounts.find((account) => account.name === 'Secret HDFC Account');
+    expect(secretAccount?.balanceMinor).toBe(987654);
+    const attachment = await repos2.receipts.getByTransactionId(receiptTx.id);
+    expect(attachment?.imageBytes).toBe('c2Vuc2l0aXZlLWltYWdlLWJ5dGVz');
     await vault2.close();
 
     // Wrong key throws DatabaseKeyError with recovery guidance
@@ -157,6 +176,16 @@ describe('SQLite migrations and encrypted vault', () => {
     await keychain.deleteKey('tallyo.local_db.master_key');
     await expect(openEncryptedSqliteVault(vaultPath, keychain)).rejects.toThrow(
       /encryption key was not found/i,
+    );
+
+    // Corrupted ciphertext fails cleanly
+    const corruptPath = join(dir, 'corrupt.vault');
+    writeFileSync(corruptPath, Buffer.from('TALLYO_ENC_V2\0\0\0invalid-ciphertext'));
+    const corruptKeychain = createMemoryKeychainProvider({
+      'tallyo.local_db.master_key': '11'.repeat(32),
+    });
+    await expect(openEncryptedSqliteVault(corruptPath, corruptKeychain)).rejects.toThrow(
+      DatabaseKeyError,
     );
   });
 });

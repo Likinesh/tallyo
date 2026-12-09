@@ -6,6 +6,7 @@ import type { SyncStatusSnapshot } from '@tallyo/sync';
 export type TallyoTab =
   | 'canvas'
   | 'dashboard'
+  | 'inbox'
   | 'transactions'
   | 'accounts'
   | 'budgets'
@@ -74,6 +75,7 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
   status: 'idle',
   lastSyncAt: null,
   pendingCount: 0,
+  conflictsResolved: 0,
   consecutiveFailures: 0,
   nextRetryAt: null,
   lastError: null,

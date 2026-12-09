@@ -1,21 +1,41 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
+  Notification,
+  powerMonitor,
   safeStorage,
   session,
+  shell,
   Tray,
+  type IpcMainInvokeEvent,
 } from 'electron';
 import type { KeychainProvider } from '@tallyo/db/node';
 import { sanitizeErrorForReporting } from '@tallyo/ui';
-import { IPC_CHANNELS, ImportCsvArgsSchema, ImportCsvCustomArgsSchema } from '../shared/ipc.js';
+import {
+  IPC_CHANNELS,
+  ImportCsvArgsSchema,
+  ImportCsvCustomArgsSchema,
+  LocalNotificationSchema,
+  ReceiptAttachSchema,
+} from '../shared/ipc.js';
 import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
+import { DailyBackupScheduler } from './daily-backup-scheduler.js';
+import { assertTrustedSender, hardenElectronApp } from './security.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -54,8 +74,23 @@ function createElectronKeychainProvider(keyFilePath: string): KeychainProvider {
   };
 }
 
+function handleTrusted<TArgs extends unknown[], TResult>(
+  channel: string,
+  fn: (event: IpcMainInvokeEvent, ...args: TArgs) => TResult | Promise<TResult>,
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedSender(event, process.env.VITE_DEV_SERVER_URL);
+    return fn(event, ...(args as TArgs));
+  });
+}
+
 function registerIpcHandlers(service: DesktopBackendService): void {
-  ipcMain.handle(IPC_CHANNELS.ACCOUNTS_LIST, (_e, includeArchived?: boolean) =>
+  handleTrusted(IPC_CHANNELS.NOTIFICATION_SHOW, (_event, rawNotification: unknown) => {
+    const notification = LocalNotificationSchema.parse(rawNotification);
+    if (Notification.isSupported()) new Notification(notification).show();
+  });
+
+  handleTrusted(IPC_CHANNELS.ACCOUNTS_LIST, (_e, includeArchived?: boolean) =>
     service.accounts.listWithBalances(includeArchived),
   );
   ipcMain.handle(IPC_CHANNELS.ACCOUNTS_CREATE, (_e, input) => service.accounts.create(input));
@@ -106,6 +141,13 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     const args = ImportCsvCustomArgsSchema.parse(rawArgs);
     return service.transactions.importCsvCustom(args.csvText, args.mapping, args.accountId);
   });
+  handleTrusted(IPC_CHANNELS.RECEIPT_ATTACH, (_event, rawInput: unknown) => {
+    const input = ReceiptAttachSchema.parse(rawInput);
+    return service.receipts.attach(input);
+  });
+  handleTrusted(IPC_CHANNELS.RECEIPT_GET, (_event, transactionId: string) =>
+    service.receipts.getByTransactionId(transactionId),
+  );
 
   ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_LIST, () => service.merchantRules.list());
   ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_UPSERT, (_e, input) =>
@@ -163,6 +205,9 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   );
   ipcMain.handle(IPC_CHANNELS.AI_CHAT, (_e, question: string) => service.ai.askChat(question));
   ipcMain.handle(IPC_CHANNELS.AI_OCR_RECEIPT, (_e, base64: string) => service.ocrReceipt(base64));
+  handleTrusted(IPC_CHANNELS.AI_PARSE_SMS, (_e, rawText: string) =>
+    service.ai.parseSmsAlert ? service.ai.parseSmsAlert(rawText) : null,
+  );
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_ALL, () => service.settings.getAll());
   ipcMain.handle(IPC_CHANNELS.SETTINGS_SET, (_e, key: string, value: string) =>
@@ -175,9 +220,52 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   ipcMain.handle(IPC_CHANNELS.BACKUP_EXPORT, (_e, passphrase: string) =>
     service.exportEncryptedBackupBase64(passphrase),
   );
+  handleTrusted(IPC_CHANNELS.BACKUP_VERIFY, (_e, payload: string, passphrase: string) =>
+    service.backup.verifyBase64(payload, passphrase),
+  );
   ipcMain.handle(IPC_CHANNELS.BACKUP_RESTORE, (_e, payload: string, passphrase: string) =>
     service.restoreEncryptedBackupBase64(payload, passphrase),
   );
+  handleTrusted(IPC_CHANNELS.BACKUP_PICK_FOLDER, async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Select Scheduled Encrypted Backup Folder',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    const folder = result.canceled ? null : (result.filePaths[0] ?? null);
+    if (folder) {
+      await service.settings.set('scheduled_backup_dir', folder);
+    }
+    return folder;
+  });
+  handleTrusted(IPC_CHANNELS.BACKUP_RUN_SCHEDULED, async (_e, passphrase: string) => {
+    const settings = await service.settings.getAll();
+    const folder = settings.scheduled_backup_dir;
+    if (!folder) return null;
+    mkdirSync(folder, { recursive: true });
+    const b64 = await service.exportEncryptedBackupBase64(passphrase);
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const filePath = join(folder, `tallyo-backup-${ts}.tallyobak`);
+    writeFileSync(filePath, b64, 'utf8');
+    await service.settings.set('last_backup_exported_at', String(Date.now()));
+    const files = readdirSync(folder)
+      .filter((f) => f.startsWith('tallyo-backup-') && f.endsWith('.tallyobak'))
+      .sort()
+      .reverse();
+    let prunedCount = 0;
+    for (const oldFile of files.slice(7)) {
+      unlinkSync(join(folder, oldFile));
+      prunedCount += 1;
+    }
+    return { filePath, prunedCount };
+  });
+  handleTrusted(IPC_CHANNELS.BACKUP_SCHEDULE_SESSION, (_e, passphrase: string | null) => {
+    if (passphrase === null) {
+      dailyBackupScheduler.stop();
+      return false;
+    }
+    dailyBackupScheduler.start(passphrase);
+    return true;
+  });
 
   ipcMain.handle(IPC_CHANNELS.AUTH_GET_STATE, () => service.auth.getState());
   ipcMain.handle(IPC_CHANNELS.AUTH_SIGN_UP, (_e, email: string, password: string, name?: string) =>
@@ -187,6 +275,12 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     service.auth.signIn(email, password),
   );
   ipcMain.handle(IPC_CHANNELS.AUTH_SIGN_OUT, () => service.auth.signOut());
+  handleTrusted(IPC_CHANNELS.AUTH_DEVICES_LIST, () => service.auth.listDevices());
+  handleTrusted(IPC_CHANNELS.AUTH_DEVICE_RENAME, (_e, id: string, name: string) =>
+    service.auth.renameDevice(id, name),
+  );
+  handleTrusted(IPC_CHANNELS.AUTH_DEVICE_REVOKE, (_e, id: string) => service.auth.revokeDevice(id));
+  handleTrusted(IPC_CHANNELS.AUTH_SIGN_OUT_EVERYWHERE, () => service.auth.signOutEverywhere());
 }
 
 async function createMainWindow(): Promise<BrowserWindow> {
@@ -214,6 +308,9 @@ async function createMainWindow(): Promise<BrowserWindow> {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      devTools: !app.isPackaged,
     },
   });
 
@@ -255,6 +352,25 @@ function createTallyoTrayIcon() {
 let activeService: DesktopBackendService | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+const dailyBackupScheduler = new DailyBackupScheduler(
+  async (passphrase) => {
+    if (!activeService) return;
+    const settings = await activeService.settings.getAll();
+    const folder = settings.scheduled_backup_dir;
+    if (!folder) throw new Error('Choose a scheduled backup folder first.');
+    mkdirSync(folder, { recursive: true });
+    const payload = await activeService.exportEncryptedBackupBase64(passphrase);
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    writeFileSync(join(folder, `tallyo-backup-${timestamp}.tallyobak`), payload, 'utf8');
+    await activeService.settings.set('last_backup_exported_at', String(Date.now()));
+    const backups = readdirSync(folder)
+      .filter((name) => name.startsWith('tallyo-backup-') && name.endsWith('.tallyobak'))
+      .sort()
+      .reverse();
+    for (const oldBackup of backups.slice(7)) unlinkSync(join(folder, oldBackup));
+  },
+  (error) => console.error('Scheduled backup failed:', sanitizeErrorForReporting(error)),
+);
 
 async function showWindowAndQuickAdd(): Promise<void> {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -272,6 +388,22 @@ async function showWindowAndQuickAdd(): Promise<void> {
 app
   .whenReady()
   .then(async () => {
+    const acquired = hardenElectronApp(app, session.defaultSession, {
+      openExternal: (url) => shell.openExternal(url),
+    });
+    if (!acquired) {
+      app.quit();
+      return;
+    }
+
+    const notifySystemLock = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.ON_SYSTEM_LOCK);
+      }
+    };
+    powerMonitor.on('lock-screen', notifySystemLock);
+    powerMonitor.on('suspend', notifySystemLock);
+
     if (!process.env.TALLYO_API_URL) {
       const envCandidates = [
         resolve(process.cwd(), '.env.local'),
@@ -338,6 +470,7 @@ app
   });
 
 app.on('will-quit', () => {
+  dailyBackupScheduler.stop();
   globalShortcut.unregisterAll();
   if (tray) {
     tray.destroy();

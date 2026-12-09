@@ -11,6 +11,7 @@ export interface GoalProgress {
   remainingMinor: number;
   percentComplete: number;
   requiredMonthlyMinor: number | null;
+  requiredDailyMinor: number | null;
 }
 
 /** Monthly net worth snapshot point (FR-18). */
@@ -30,13 +31,16 @@ export function calculateGoalProgress(goal: Goal, today: string): GoalProgress {
       : 0;
 
   let requiredMonthlyMinor: number | null = null;
+  let requiredDailyMinor: number | null = null;
   if (goal.dueOn && remainingMinor > 0) {
     const daysLeft = diffDays(today, goal.dueOn);
     if (daysLeft > 0) {
       const monthsLeft = Math.max(1, Math.round(daysLeft / 30));
       requiredMonthlyMinor = Math.ceil(remainingMinor / monthsLeft);
+      requiredDailyMinor = Math.ceil(remainingMinor / daysLeft);
     } else {
       requiredMonthlyMinor = remainingMinor;
+      requiredDailyMinor = remainingMinor;
     }
   }
 
@@ -48,6 +52,7 @@ export function calculateGoalProgress(goal: Goal, today: string): GoalProgress {
     remainingMinor,
     percentComplete,
     requiredMonthlyMinor,
+    requiredDailyMinor,
   };
 }
 

@@ -38,7 +38,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       throw new UnauthorizedError('Sign-up did not issue a session token');
     }
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         token: sessionToken,
         user: {
@@ -49,6 +49,14 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
       { status: 201 },
     );
+    response.cookies.set('tallyo_session', sessionToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
+    return response;
   } catch (err) {
     return errorResponse(err);
   }

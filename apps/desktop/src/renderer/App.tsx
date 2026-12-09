@@ -1,7 +1,8 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   DEFAULT_SAVED_VIEWS,
   addDays,
+  buildLocalAlerts,
   buildMerchantAutocompleteIndex,
   buildNoteAutocompleteIndex,
   buildOnboardingChecklist,
@@ -10,10 +11,15 @@ import {
   filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
+  isDateInLockedMonth,
+  parseAppLockConfigJson,
   parseImportBatchesJson,
+  parseLockedMonthsJson,
   parseMoney,
   parseMoneyExpression,
   parseQuickTemplatesJson,
+  parseReviewInboxJson,
+  parseSubscriptionPlansJson,
   parseSavedViewsJson,
   prependImportBatch,
   removeImportBatch,
@@ -24,6 +30,7 @@ import {
   serializeSavedViewsJson,
   toLocalDateString,
   upsertQuickTemplate,
+  upsertSubscriptionPlan,
   upsertSavedView,
   type AccountType,
   type AutocompleteSuggestion,
@@ -59,17 +66,23 @@ import {
   type ThemeName,
 } from '@tallyo/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { subscribeDesktopQuickAdd } from './bridge.js';
+import { subscribeDesktopQuickAdd, subscribeDesktopSystemLock } from './bridge.js';
 import { CanvasView } from './CanvasView.js';
 import {
   CommandPaletteModal,
   KeyboardCheatSheetModal,
   type CommandActionItem,
 } from './CommandAndHelpModals.js';
+import { InboxAndDropPanel } from './InboxAndDropPanel.js';
+import { LockScreenOverlay } from './LockScreenOverlay.js';
 import { MerchantRulesPanel } from './MerchantRulesPanel.js';
+import { TrustSettingsPanel } from './TrustSettingsPanel.js';
+import { SubscriptionManagerPanel } from './SubscriptionManagerPanel.js';
+import { UnderstandActPanel } from './UnderstandActPanel.js';
 
 const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'inbox', label: 'Inbox' },
   { id: 'canvas', label: 'Expense Canvas' },
   { id: 'transactions', label: 'Transactions' },
   { id: 'accounts', label: 'Accounts' },
@@ -101,6 +114,7 @@ function getCalculatorPreview(expr: string): string | null {
 export function DesktopApp() {
   const bridge = useTallyoBridge();
   const qc = useQueryClient();
+  const notifiedAlertIds = useRef<Set<string>>(new Set());
   const {
     activeTab,
     selectedMonth,
@@ -216,6 +230,7 @@ export function DesktopApp() {
   // Goal form state
   const [goalName, setGoalName] = useState('');
   const [goalTarget, setGoalTarget] = useState('');
+  const [goalDueOn, setGoalDueOn] = useState('');
 
   // CSV import state
   const [csvText, setCsvText] = useState('');
@@ -251,6 +266,9 @@ export function DesktopApp() {
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [hideAmounts, setHideAmounts] = useState(false);
+  const [appLocked, setAppLocked] = useState(false);
+  const [unlockAnimating, setUnlockAnimating] = useState(false);
+  const [hasCheckedInitialLock, setHasCheckedInitialLock] = useState(false);
 
   const effectiveThemeName: ThemeName =
     theme === 'light'
@@ -263,7 +281,38 @@ export function DesktopApp() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = effectiveThemeName;
-  }, [effectiveThemeName]);
+    document.documentElement.dataset.animations =
+      settingsQuery.data?.animations_enabled === 'false' ? 'off' : 'on';
+  }, [effectiveThemeName, settingsQuery.data?.animations_enabled]);
+
+  useEffect(() => {
+    const lockCfg = parseAppLockConfigJson(settingsQuery.data?.app_lock_config);
+    if (!hasCheckedInitialLock && settingsQuery.isSuccess) {
+      setHasCheckedInitialLock(true);
+      if (lockCfg.enabled) {
+        setAppLocked(true);
+      }
+    }
+    if (!lockCfg.enabled) return;
+
+    const unsubSystemLock = subscribeDesktopSystemLock(() => setAppLocked(true));
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        setAppLocked(true);
+      }, lockCfg.idleTimeoutMinutes * 60_000);
+    };
+    resetIdleTimer();
+    window.addEventListener('keydown', resetIdleTimer);
+    window.addEventListener('mousedown', resetIdleTimer);
+    return () => {
+      unsubSystemLock();
+      if (idleTimer) clearTimeout(idleTimer);
+      window.removeEventListener('keydown', resetIdleTimer);
+      window.removeEventListener('mousedown', resetIdleTimer);
+    };
+  }, [hasCheckedInitialLock, settingsQuery.isSuccess, settingsQuery.data?.app_lock_config]);
 
   useEffect(() => {
     return subscribeDesktopQuickAdd(() => {
@@ -345,6 +394,53 @@ export function DesktopApp() {
   const customSavedViews = parseSavedViewsJson(settingsQuery.data?.saved_filter_views);
   const allSavedViews: SavedFilterView[] = [...DEFAULT_SAVED_VIEWS, ...customSavedViews];
   const importBatches = parseImportBatchesJson(settingsQuery.data?.import_batches);
+  const lockConfig = parseAppLockConfigJson(settingsQuery.data?.app_lock_config);
+  const inboxItems = parseReviewInboxJson(settingsQuery.data?.review_inbox_items);
+  const lockedMonths = parseLockedMonthsJson(settingsQuery.data?.locked_months);
+  const summaryReviewedMonths = (settingsQuery.data?.summary_reviewed_months ?? '')
+    .split(',')
+    .filter(Boolean);
+  const localAlerts = buildLocalAlerts({
+    today: getLocalToday(),
+    nowMs: Date.now(),
+    budgetsProgress: budgetsQuery.data ?? [],
+    recurringRules: recurringQuery.data ?? [],
+    lastBackupAt: settingsQuery.data?.last_backup_exported_at,
+    pendingSyncCount: syncStatusQuery.data?.pendingCount ?? 0,
+    lastSyncedAt: syncStatusQuery.data?.lastSyncAt,
+    unusualTransactions: dashboardQuery.data?.anomalies.unusualAmounts.map(
+      (item) => item.transaction,
+    ),
+  });
+  useEffect(() => {
+    const storedIds = settingsQuery.data?.local_notification_ids;
+    if (!settingsQuery.data || !bridge.notifications) return;
+    for (const id of (storedIds ?? '').split(',')) {
+      if (id) notifiedAlertIds.current.add(id);
+    }
+
+    const freshAlerts = localAlerts
+      .filter((alert) => !notifiedAlertIds.current.has(alert.id))
+      .slice(0, 4);
+    if (freshAlerts.length === 0) return;
+    for (const alert of freshAlerts) {
+      notifiedAlertIds.current.add(alert.id);
+      const copy =
+        alert.kind === 'upcoming_bill'
+          ? { title: 'Tallyo reminder', body: 'A recurring item is due soon.' }
+          : alert.kind === 'budget_warning'
+            ? { title: 'Tallyo reminder', body: 'A budget is nearing its limit.' }
+            : alert.kind === 'stale_backup'
+              ? { title: 'Tallyo reminder', body: 'Your encrypted backup needs attention.' }
+              : alert.kind === 'sync_stuck'
+                ? { title: 'Tallyo reminder', body: 'Some changes are waiting to sync.' }
+                : { title: 'Tallyo alert', body: 'Review recent activity in the app.' };
+      void bridge.notifications.show(copy).catch(reportError);
+    }
+    void bridge.settings
+      .set('local_notification_ids', [...notifiedAlertIds.current].slice(-200).join(','))
+      .catch(reportError);
+  }, [bridge.notifications, bridge.settings, localAlerts, settingsQuery.data]);
   const onboardingDismissed = settingsQuery.data?.dismiss_onboarding_checklist === 'true';
   const onboardingChecklist = buildOnboardingChecklist({
     accountsCount: allAccounts.length,
@@ -492,6 +588,12 @@ export function DesktopApp() {
   async function handleSaveTransaction(e: FormEvent) {
     e.preventDefault();
     try {
+      if (isDateInLockedMonth(txDate, lockedMonths)) {
+        setStatusBanner(
+          `Month ${txDate.slice(0, 7)} is locked in Month Close. Unlock it first to save changes.`,
+        );
+        return;
+      }
       const absMinor = Math.abs(parseMoneyExpression(txAmount));
       if (txType === 'transfer' && !editingTx) {
         if (!defaultAccountId || !defaultToAccountId || defaultAccountId === defaultToAccountId) {
@@ -894,6 +996,16 @@ export function DesktopApp() {
       section: 'Quick Action',
       run: () => setCheatSheetOpen(true),
     },
+    ...(lockConfig.enabled
+      ? [
+          {
+            id: 'cmd-lock-now',
+            label: 'Lock Tallyo Now',
+            section: 'Quick Action' as const,
+            run: () => setAppLocked(true),
+          },
+        ]
+      : []),
     ...TABS.map((tab): CommandActionItem => ({
       id: `cmd-nav-${tab.id}`,
       label: `Go to ${tab.label}`,
@@ -956,7 +1068,9 @@ export function DesktopApp() {
                 onClick={() => setActiveTab(tab.id)}
                 className="nav-item w-full text-left text-sm font-medium"
               >
-                {tab.label}
+                {tab.id === 'inbox' && inboxItems.length > 0
+                  ? `${tab.label} (${inboxItems.length})`
+                  : tab.label}
               </button>
             ))}
           </nav>
@@ -1044,7 +1158,10 @@ export function DesktopApp() {
           ) : null}
 
           {activeTab === 'dashboard' && (
-            <section className="space-y-6" aria-label="Dashboard">
+            <section
+              className={`space-y-6 ${unlockAnimating ? 'gold-leaf-overview' : ''}`}
+              aria-label="Dashboard"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold text-ink">Dashboard ({selectedMonth})</h2>
                 {allAccounts.length === 0 || recentHistoryItems.length === 0 ? (
@@ -1196,6 +1313,22 @@ export function DesktopApp() {
                 </div>
               </div>
 
+              {localAlerts.length > 0 ? (
+                <div
+                  className="card space-y-1.5 border-warn/40"
+                  aria-label="Proactive Local Alerts"
+                >
+                  <h3 className="text-sm font-semibold text-warn-text">
+                    Local Reminders &amp; Alerts ({localAlerts.length})
+                  </h3>
+                  {localAlerts.slice(0, 4).map((al) => (
+                    <div key={al.id} className="text-xs text-ink-2">
+                      <strong>{al.title}:</strong> {al.detail}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
               {dashboardQuery.data &&
               (dashboardQuery.data.anomalies.duplicates.length > 0 ||
                 dashboardQuery.data.anomalies.unusualAmounts.length > 0 ||
@@ -1210,6 +1343,19 @@ export function DesktopApp() {
                 </div>
               ) : null}
             </section>
+          )}
+
+          {activeTab === 'inbox' && (
+            <InboxAndDropPanel
+              items={inboxItems}
+              accounts={accounts}
+              categories={categories}
+              lockedMonths={lockedMonths}
+              defaultAccountId={defaultAccountId}
+              recurringRules={recurringQuery.data ?? []}
+              onStatus={setStatusBanner}
+              onError={reportError}
+            />
           )}
 
           {activeTab === 'canvas' && (
@@ -2564,10 +2710,12 @@ export function DesktopApp() {
                     await bridge.goals.create({
                       name: goalName,
                       targetMinor: Math.abs(parseMoney(goalTarget)),
+                      dueOn: goalDueOn || null,
                     });
                     await qc.invalidateQueries({ queryKey: ['goals'] });
                     setGoalName('');
                     setGoalTarget('');
+                    setGoalDueOn('');
                   } catch (err) {
                     reportError(err);
                   }
@@ -2590,6 +2738,13 @@ export function DesktopApp() {
                   onChange={(e) => setGoalTarget(e.target.value)}
                   className="input w-auto"
                 />
+                <input
+                  type="date"
+                  aria-label="Goal target date"
+                  value={goalDueOn}
+                  onChange={(e) => setGoalDueOn(e.target.value)}
+                  className="input w-auto"
+                />
                 <button type="submit" className="btn btn-primary text-sm">
                   Add Goal
                 </button>
@@ -2604,6 +2759,11 @@ export function DesktopApp() {
                         {g.percentComplete}
                         %)
                       </div>
+                      {g.requiredDailyMinor !== null ? (
+                        <div className="text-xs text-ink-muted">
+                          Save {formatMoney(g.requiredDailyMinor)} per day to meet the target date.
+                        </div>
+                      ) : null}
                     </div>
                     <button
                       type="button"
@@ -2640,6 +2800,25 @@ export function DesktopApp() {
 
           {activeTab === 'insights' && (
             <section className="space-y-6" aria-label="Insights and Chat">
+              <SubscriptionManagerPanel
+                detections={dashboardQuery.data?.anomalies.subscriptions ?? []}
+                plans={parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans)}
+                onSave={async (plan) => {
+                  try {
+                    const plans = parseSubscriptionPlansJson(
+                      settingsQuery.data?.subscription_plans,
+                    );
+                    await bridge.settings.set(
+                      'subscription_plans',
+                      JSON.stringify(upsertSubscriptionPlan(plans, plan)),
+                    );
+                    await qc.invalidateQueries({ queryKey: ['settings'] });
+                    setStatusBanner(`Saved subscription details for ${plan.merchant}.`);
+                  } catch (err) {
+                    reportError(err);
+                  }
+                }}
+              />
               <div className="card">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xl font-bold">Monthly Summary ({selectedMonth})</h2>
@@ -2648,6 +2827,13 @@ export function DesktopApp() {
                     onClick={async () => {
                       const res = await bridge.ai.generateMonthlySummary(selectedMonth);
                       setSummaryText(res.text);
+                      if (!summaryReviewedMonths.includes(selectedMonth)) {
+                        await bridge.settings.set(
+                          'summary_reviewed_months',
+                          [...summaryReviewedMonths, selectedMonth].join(','),
+                        );
+                        await qc.invalidateQueries({ queryKey: ['settings'] });
+                      }
                     }}
                     className="btn btn-primary text-sm"
                   >
@@ -2685,6 +2871,19 @@ export function DesktopApp() {
                 </form>
                 {chatAnswer ? <p className="mt-3 text-sm">{chatAnswer}</p> : null}
               </div>
+
+              <UnderstandActPanel
+                month={selectedMonth}
+                today={getLocalToday()}
+                transactions={recentHistoryItems}
+                categories={categories}
+                accounts={allAccounts}
+                recurringRules={recurringQuery.data ?? []}
+                lockedMonths={lockedMonths}
+                summaryReviewedMonths={summaryReviewedMonths}
+                onStatus={setStatusBanner}
+                onError={reportError}
+              />
             </section>
           )}
 
@@ -2877,6 +3076,17 @@ export function DesktopApp() {
                   className="w-full w-full rounded-lg border border-line bg-raised p-2 font-mono text-xs text-ink"
                 />
               </div>
+
+              <TrustSettingsPanel
+                settings={settingsQuery.data ?? {}}
+                signedIn={Boolean(authStateQuery.data?.signedIn)}
+                currentDeviceId={authStateQuery.data?.deviceId ?? ''}
+                backupPayload={backupPayload}
+                backupPassphrase={backupPassphrase}
+                onLockNow={() => setAppLocked(true)}
+                onStatus={setStatusBanner}
+                onError={reportError}
+              />
             </section>
           )}
         </main>
@@ -3260,6 +3470,17 @@ export function DesktopApp() {
         onClose={() => setCommandPaletteOpen(false)}
       />
       <KeyboardCheatSheetModal open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
+      <LockScreenOverlay
+        locked={appLocked}
+        unlockAnimating={unlockAnimating}
+        config={lockConfig}
+        onUnlocked={() => {
+          setAppLocked(false);
+          setUnlockAnimating(true);
+          setTimeout(() => setUnlockAnimating(false), 520);
+        }}
+        onSkipUnlockAnimation={() => setUnlockAnimating(false)}
+      />
     </div>
   );
 }

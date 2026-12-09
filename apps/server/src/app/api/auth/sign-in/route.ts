@@ -36,7 +36,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       token: sessionToken,
       user: {
         id: data.user.id,
@@ -44,6 +44,14 @@ export async function POST(request: Request): Promise<NextResponse> {
         name: data.user.name ?? '',
       },
     });
+    response.cookies.set('tallyo_session', sessionToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
+    return response;
   } catch (err) {
     return errorResponse(err);
   }

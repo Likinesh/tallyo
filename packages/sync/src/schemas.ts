@@ -119,6 +119,7 @@ export const PushResponseSchema = z.object({
     }),
   ),
   serverSeq: z.number().int().nonnegative(),
+  conflictsResolved: z.number().int().nonnegative().default(0),
 });
 
 /** Push response payload type. */

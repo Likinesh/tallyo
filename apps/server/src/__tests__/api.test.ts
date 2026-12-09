@@ -14,7 +14,12 @@ import { POST as signOutPost } from '../app/api/auth/sign-out/route.js';
 import { POST as signUpPost } from '../app/api/auth/sign-up/route.js';
 import { GET as cronGet } from '../app/api/cron/daily/route.js';
 import { GET as dashboardGet } from '../app/api/dashboard/route.js';
-import { POST as devicesPost } from '../app/api/devices/route.js';
+import {
+  DELETE as devicesDelete,
+  GET as devicesGet,
+  PATCH as devicesPatch,
+  POST as devicesPost,
+} from '../app/api/devices/route.js';
 import { GET as healthGet } from '../app/api/health/route.js';
 import { GET as pullGet } from '../app/api/sync/pull/route.js';
 import { POST as pushPost } from '../app/api/sync/push/route.js';
@@ -125,6 +130,48 @@ describe('Tallyo server API routes with Better Auth + PGlite', () => {
       ),
     );
     expect(devRes.status).toBe(200);
+
+    // HttpOnly cookie authenticates /api/dashboard without Authorization header
+    const dashByCookie = await dashboardGet(
+      new Request('http://localhost/api/dashboard', {
+        headers: { cookie: `tallyo_session=${encodeURIComponent(loginBody.token)}` },
+      }),
+    );
+    expect(dashByCookie.status).toBe(200);
+
+    // Rename, list, and revoke device (F-20)
+    const renameRes = await devicesPatch(
+      jsonReq(
+        'http://localhost/api/devices',
+        'PATCH',
+        { deviceId, name: 'Workstation Renamed' },
+        { Authorization: `Bearer ${loginBody.token}` },
+      ),
+    );
+    expect(renameRes.status).toBe(200);
+    const listRes = await devicesGet(
+      new Request('http://localhost/api/devices', {
+        headers: { Authorization: `Bearer ${loginBody.token}` },
+      }),
+    );
+    const listBody = (await listRes.json()) as { devices: { name: string }[] };
+    expect(listBody.devices[0]?.name).toBe('Workstation Renamed');
+
+    const revokeOne = await devicesDelete(
+      new Request(`http://localhost/api/devices?deviceId=${deviceId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${loginBody.token}` },
+      }),
+    );
+    expect(revokeOne.status).toBe(200);
+    const afterList = (await (
+      await devicesGet(
+        new Request('http://localhost/api/devices', {
+          headers: { Authorization: `Bearer ${loginBody.token}` },
+        }),
+      )
+    ).json()) as { devices: unknown[] };
+    expect(afterList.devices).toHaveLength(0);
 
     // Sign out revokes session token
     const outRes = await signOutPost(

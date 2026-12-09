@@ -46,6 +46,7 @@ export async function processPushBatch(params: {
   return params.db.transaction(async (tx) => {
     const accepted: string[] = [];
     const rejected: { rowId: string; reason: string }[] = [];
+    let conflictsResolved = 0;
 
     const latestRows = await tx
       .select({ serverSeq: pgServerChangesTable.serverSeq })
@@ -783,6 +784,8 @@ export async function processPushBatch(params: {
         continue;
       }
 
+      if (status === 'stale') conflictsResolved += 1;
+
       if (status === 'apply') {
         pendingServerChanges.push({
           userId: params.userId,
@@ -813,7 +816,7 @@ export async function processPushBatch(params: {
       }
     }
 
-    return { accepted, rejected, serverSeq };
+    return { accepted, rejected, serverSeq, conflictsResolved };
   });
 }
 

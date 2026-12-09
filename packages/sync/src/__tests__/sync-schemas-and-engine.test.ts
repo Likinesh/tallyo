@@ -106,6 +106,7 @@ describe('sync schemas, push/pull server, and two-device convergence', () => {
       expect(res1.accepted).toEqual([accId]);
       expect(res1.rejected).toEqual([]);
       expect(res1.serverSeq).toBe(1);
+      expect(res1.conflictsResolved).toBe(0);
 
       // Resending exact same batch is idempotent and does not increment serverSeq
       const res2 = await processPushBatch({
@@ -117,6 +118,24 @@ describe('sync schemas, push/pull server, and two-device convergence', () => {
       expect(res2.accepted).toEqual([accId]);
       expect(res2.rejected).toEqual([]);
       expect(res2.serverSeq).toBe(1);
+      expect(res2.conflictsResolved).toBe(0);
+
+      const staleChange = batch[0];
+      if (!staleChange) throw new Error('Expected the account fixture change');
+      const stale = await processPushBatch({
+        db: pgDb,
+        userId: 'user-1',
+        deviceId: '0192f0c4-0000-7000-8000-0000000000b1',
+        changes: [
+          {
+            ...staleChange,
+            deviceId: '0192f0c4-0000-7000-8000-0000000000b1',
+            updatedAt: 1765000000000,
+          },
+        ],
+      });
+      expect(stale.accepted).toEqual([accId]);
+      expect(stale.conflictsResolved).toBe(1);
     }
   }, 20_000);
 

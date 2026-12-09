@@ -1,4 +1,5 @@
 import { SQLITE_MIGRATION_0001, type SqliteMigration } from './0001_initial.js';
+import { SQLITE_MIGRATION_0003 } from './0003_receipt_vault_bytes.js';
 
 /** Migration 0002: covering partial index for fast month/trend/category reporting queries. */
 export const SQLITE_MIGRATION_0002: SqliteMigration = {
@@ -15,4 +16,5 @@ CREATE INDEX IF NOT EXISTS idx_tx_report_date
 export const ALL_SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
   SQLITE_MIGRATION_0001,
   SQLITE_MIGRATION_0002,
+  SQLITE_MIGRATION_0003,
 ];

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryKeychainProvider } from '@tallyo/db/node';
 import { createDesktopBackendService } from '../main/bridge-service.js';
+import { isAllowedExternalUrl, isTrustedRendererUrl } from '../main/security.js';
 
 const tempDirs: string[] = [];
 
@@ -79,8 +80,20 @@ describe('DesktopBackendService', () => {
       const csv = await service.transactions.exportCsv();
       const lines = csv.trim().split('\n');
       expect(lines.length).toBe(207); // header + 206 transactions
+
+      const verified = await service.backup.verifyBase64(backupB64, 'my-strong-passphrase');
+      expect(verified.transactions).toBe(1);
+      expect(verified.accounts).toBe(1);
     } finally {
       await service.close();
     }
+  });
+
+  it('enforces trusted Electron renderer origins and allowed external URLs (SEC-1, SEC-2)', () => {
+    expect(isTrustedRendererUrl('file:///C:/Tallyo/index.html')).toBe(true);
+    expect(isTrustedRendererUrl('http://127.0.0.1:5173/')).toBe(true);
+    expect(isTrustedRendererUrl('https://evil.example.com/')).toBe(false);
+    expect(isAllowedExternalUrl('https://tallyo-livid.vercel.app/')).toBe(true);
+    expect(isAllowedExternalUrl('https://evil.example.com/')).toBe(false);
   });
 });

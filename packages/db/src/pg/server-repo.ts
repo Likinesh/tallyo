@@ -11,6 +11,7 @@ import {
   pgMerchantRulesTable,
   pgRecurringRulesTable,
   pgServerChangesTable,
+  pgSessionsTable,
   pgTagsTable,
   pgTransactionsTable,
   pgTransactionTagsTable,
@@ -69,6 +70,45 @@ export function createPgServerRepo(db: TallyoPgDb) {
         .select()
         .from(pgDevicesTable)
         .where(and(eq(pgDevicesTable.userId, userId), isNull(pgDevicesTable.revokedAt)));
+    },
+
+    /** Rename an owned device cleanly (F-20 / SEC-5). */
+    async renameDevice(params: { userId: string; deviceId: string; name: string }) {
+      await db
+        .update(pgDevicesTable)
+        .set({ name: params.name.trim() })
+        .where(
+          and(eq(pgDevicesTable.id, params.deviceId), eq(pgDevicesTable.userId, params.userId)),
+        );
+      const rows = await db
+        .select()
+        .from(pgDevicesTable)
+        .where(
+          and(eq(pgDevicesTable.id, params.deviceId), eq(pgDevicesTable.userId, params.userId)),
+        )
+        .limit(1);
+      return rows[0] ?? null;
+    },
+
+    /** Revoke a specific device owned by a user (F-20 / SEC-5). */
+    async revokeDevice(params: { userId: string; deviceId: string }) {
+      await db
+        .update(pgDevicesTable)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(eq(pgDevicesTable.id, params.deviceId), eq(pgDevicesTable.userId, params.userId)),
+        );
+    },
+
+    /** Revoke all user sessions and optionally mark all devices revoked ("Sign out everywhere"). */
+    async revokeAllSessionsAndDevices(userId: string) {
+      await db.transaction(async (tx) => {
+        await tx.delete(pgSessionsTable).where(eq(pgSessionsTable.userId, userId));
+        await tx
+          .update(pgDevicesTable)
+          .set({ revokedAt: new Date() })
+          .where(and(eq(pgDevicesTable.userId, userId), isNull(pgDevicesTable.revokedAt)));
+      });
     },
 
     /** Fetch user's accounts strictly filtered by userId. */

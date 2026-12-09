@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
   Modal,
@@ -17,9 +17,11 @@ import {
 } from 'react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import * as Updates from 'expo-updates';
+import * as Notifications from 'expo-notifications';
 import {
   DEFAULT_SAVED_VIEWS,
   addDays,
+  buildLocalAlerts,
   buildMerchantAutocompleteIndex,
   buildNoteAutocompleteIndex,
   buildOnboardingChecklist,
@@ -28,10 +30,14 @@ import {
   filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
+  isDateInLockedMonth,
+  parseAppLockConfigJson,
   parseImportBatchesJson,
+  parseLockedMonthsJson,
   parseMoney,
   parseMoneyExpression,
   parseQuickTemplatesJson,
+  parseReviewInboxJson,
   parseSavedViewsJson,
   prependImportBatch,
   removeImportBatch,
@@ -85,6 +91,13 @@ import {
 } from '@tallyo/ui';
 import { MerchantRulesSection } from './MerchantRulesSection.js';
 import { MobileCanvasView } from './MobileCanvasView.js';
+import {
+  MobileInboxTab,
+  MobileLockOverlay,
+  MobileSubscriptionManager,
+  MobileTrustSettingsSection,
+  MobileUnderstandActSection,
+} from './SprintBcdPanels.js';
 import { SwipeableTxRow } from './SwipeableTxRow.js';
 import { createExpoSqliteExecutor, mobileSecureKeychain } from './db/expo-sqlite-executor.js';
 import { createMobileBridge } from './services/mobile-bridge.js';
@@ -230,6 +243,7 @@ function MonthSwitcher(props: {
 function MobileShell() {
   const bridge = useTallyoBridge();
   const qc = useQueryClient();
+  const notifiedAlertIds = useRef<Set<string>>(new Set());
   const {
     activeTab,
     selectedMonth,
@@ -271,6 +285,8 @@ function MobileShell() {
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [appLocked, setAppLocked] = useState(false);
+  const [hasCheckedInitialLock, setHasCheckedInitialLock] = useState(false);
   const [pageOffset, setPageOffset] = useState(0);
   const pageSize = 50;
 
@@ -400,6 +416,70 @@ function MobileShell() {
   const customSavedViews = parseSavedViewsJson(settingsQuery.data?.saved_filter_views);
   const allSavedViews: SavedFilterView[] = [...DEFAULT_SAVED_VIEWS, ...customSavedViews];
   const importBatches = parseImportBatchesJson(settingsQuery.data?.import_batches);
+  const lockConfig = parseAppLockConfigJson(settingsQuery.data?.app_lock_config);
+  const inboxItems = parseReviewInboxJson(settingsQuery.data?.review_inbox_items);
+  const lockedMonths = parseLockedMonthsJson(settingsQuery.data?.locked_months);
+  const summaryReviewedMonths = (settingsQuery.data?.summary_reviewed_months ?? '')
+    .split(',')
+    .filter(Boolean);
+  const localAlerts = buildLocalAlerts({
+    today: getLocalToday(),
+    nowMs: Date.now(),
+    budgetsProgress: budgetsQuery.data ?? [],
+    recurringRules: recurringQuery.data ?? [],
+    lastBackupAt: settingsQuery.data?.last_backup_exported_at,
+    pendingSyncCount: syncStatusQuery.data?.pendingCount ?? 0,
+    lastSyncedAt: syncStatusQuery.data?.lastSyncAt,
+    unusualTransactions: dashboardQuery.data?.anomalies.unusualAmounts.map(
+      (item) => item.transaction,
+    ),
+  });
+
+  useEffect(() => {
+    const storedIds = settingsQuery.data?.local_notification_ids;
+    if (!settingsQuery.data || settingsQuery.data.local_notifications_enabled !== 'true') return;
+    for (const id of (storedIds ?? '').split(',')) {
+      if (id) notifiedAlertIds.current.add(id);
+    }
+    void Notifications.getPermissionsAsync().then((permission) => {
+      if (!permission.granted) return;
+      const freshAlerts = localAlerts
+        .filter((alert) => !notifiedAlertIds.current.has(alert.id))
+        .slice(0, 4);
+      if (freshAlerts.length === 0) return;
+      for (const alert of freshAlerts) {
+        notifiedAlertIds.current.add(alert.id);
+        const body =
+          alert.kind === 'upcoming_bill'
+            ? 'A recurring item is due soon.'
+            : alert.kind === 'budget_warning'
+              ? 'A budget is nearing its limit.'
+              : alert.kind === 'stale_backup'
+                ? 'Your encrypted backup needs attention.'
+                : alert.kind === 'sync_stuck'
+                  ? 'Some changes are waiting to sync.'
+                  : 'Review recent activity in the app.';
+        void Notifications.scheduleNotificationAsync({
+          identifier: alert.id,
+          content: { title: 'Tallyo reminder', body },
+          trigger: null,
+        });
+      }
+      void bridge.settings.set(
+        'local_notification_ids',
+        [...notifiedAlertIds.current].slice(-200).join(','),
+      );
+    });
+  }, [bridge.settings, localAlerts, settingsQuery.data]);
+
+  useEffect(() => {
+    if (!hasCheckedInitialLock && settingsQuery.isSuccess) {
+      setHasCheckedInitialLock(true);
+      if (lockConfig.enabled) {
+        setAppLocked(true);
+      }
+    }
+  }, [hasCheckedInitialLock, settingsQuery.isSuccess, lockConfig.enabled]);
   const onboardingDismissed = settingsQuery.data?.dismiss_onboarding_checklist === 'true';
   const onboardingChecklist = buildOnboardingChecklist({
     accountsCount: allAccounts.length,
@@ -919,6 +999,12 @@ function MobileShell() {
 
       const signedMinor = txType === 'expense' ? -absMinor : absMinor;
 
+      const targetDate = occurredOnInput || getLocalToday();
+      if (isDateInLockedMonth(targetDate, lockedMonths)) {
+        setStatusMessage(`Month ${targetDate.slice(0, 7)} is locked in Month Close.`);
+        return;
+      }
+
       if (editingTx) {
         await updateTx.mutateAsync({
           id: editingTx.id,
@@ -1325,6 +1411,7 @@ function MobileShell() {
 
   const tabs: { id: TallyoTab; label: string }[] = [
     { id: 'dashboard', label: 'Home' },
+    { id: 'inbox', label: inboxItems.length > 0 ? `Inbox (${inboxItems.length})` : 'Inbox' },
     { id: 'canvas', label: 'Canvas' },
     { id: 'transactions', label: 'Transactions' },
     { id: 'accounts', label: 'Accounts' },
@@ -1615,6 +1702,24 @@ function MobileShell() {
               </View>
             ) : null}
 
+            {localAlerts.length > 0 ? (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: palette.surface, borderColor: palette.warning },
+                ]}
+              >
+                <Text style={{ color: palette.warning, fontWeight: '700', marginBottom: 4 }}>
+                  Local Reminders ({localAlerts.length})
+                </Text>
+                {localAlerts.slice(0, 3).map((al) => (
+                  <Text key={al.id} style={{ color: palette.text, fontSize: 12, marginBottom: 2 }}>
+                    • {al.title}: {al.detail}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+
             {dashboardQuery.data &&
             (dashboardQuery.data.anomalies.duplicates.length > 0 ||
               dashboardQuery.data.anomalies.unusualAmounts.length > 0 ||
@@ -1636,6 +1741,19 @@ function MobileShell() {
               </View>
             ) : null}
           </ScrollView>
+        )}
+
+        {activeTab === 'inbox' && (
+          <MobileInboxTab
+            items={inboxItems}
+            categories={categories}
+            lockedMonths={lockedMonths}
+            defaultAccountId={defaultAccountId}
+            recurringRules={recurringQuery.data ?? []}
+            palette={palette}
+            onStatus={setStatusMessage}
+            onError={reportError}
+          />
         )}
 
         {activeTab === 'canvas' && (
@@ -3081,6 +3199,9 @@ function MobileShell() {
                   {g.requiredMonthlyMinor !== null
                     ? ` · Need ${formatMoney(g.requiredMonthlyMinor)}/mo`
                     : ''}
+                  {g.requiredDailyMinor !== null
+                    ? ` · ${formatMoney(g.requiredDailyMinor)}/day to meet target`
+                    : ''}
                 </Text>
                 <View style={[styles.progressTrack, { backgroundColor: palette.surfaceMuted }]}>
                   <View
@@ -3198,6 +3319,13 @@ function MobileShell() {
               palette={palette}
               fontScale={fontScale}
             />
+            <MobileSubscriptionManager
+              detections={dashboardQuery.data?.anomalies.subscriptions ?? []}
+              settings={settingsQuery.data ?? {}}
+              palette={palette}
+              onSaved={() => void qc.invalidateQueries({ queryKey: ['settings'] })}
+              onError={reportError}
+            />
             <View
               style={[
                 styles.card,
@@ -3214,6 +3342,13 @@ function MobileShell() {
                     try {
                       const res = await bridge.ai.generateMonthlySummary(selectedMonth);
                       setSummaryText(res.text);
+                      if (!summaryReviewedMonths.includes(selectedMonth)) {
+                        await bridge.settings.set(
+                          'summary_reviewed_months',
+                          [...summaryReviewedMonths, selectedMonth].join(','),
+                        );
+                        await qc.invalidateQueries({ queryKey: ['settings'] });
+                      }
                     } catch (err) {
                       reportError(err);
                     }
@@ -3294,6 +3429,20 @@ function MobileShell() {
                 </Text>
               ) : null}
             </View>
+
+            <MobileUnderstandActSection
+              month={selectedMonth}
+              today={getLocalToday()}
+              transactions={recentHistoryItems}
+              categories={categories}
+              accounts={allAccounts}
+              recurringRules={recurringQuery.data ?? []}
+              lockedMonths={lockedMonths}
+              summaryReviewedMonths={summaryReviewedMonths}
+              palette={palette}
+              onStatus={setStatusMessage}
+              onError={reportError}
+            />
           </ScrollView>
         )}
 
@@ -3525,6 +3674,18 @@ function MobileShell() {
                 </Pressable>
               </View>
             </View>
+
+            <MobileTrustSettingsSection
+              settings={settingsQuery.data ?? {}}
+              signedIn={Boolean(authStateQuery.data?.signedIn)}
+              currentDeviceId={authStateQuery.data?.deviceId ?? ''}
+              backupPayload={backupPayload}
+              backupPassphrase={backupPassphrase}
+              palette={palette}
+              onLockNow={() => setAppLocked(true)}
+              onStatus={setStatusMessage}
+              onError={reportError}
+            />
 
             <Pressable
               accessibilityRole="button"
@@ -4156,6 +4317,13 @@ function MobileShell() {
           </View>
         </View>
       </Modal>
+      {/* App Lock full-screen overlay (F-19, SEC-4) */}
+      <MobileLockOverlay
+        visible={appLocked}
+        config={lockConfig}
+        palette={palette}
+        onUnlocked={() => setAppLocked(false)}
+      />
     </SafeAreaView>
   );
 }

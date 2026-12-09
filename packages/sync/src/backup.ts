@@ -137,12 +137,10 @@ export async function createEncryptedBackup(
   return result;
 }
 
-/** Decrypt and restore a Tallyo encrypted backup into a clean or existing SQLite database. */
-export async function restoreEncryptedBackup(
-  db: TallyoSqliteDb,
+async function decryptAndParseBackupPayload(
   encryptedBytes: Uint8Array,
   passphrase: string,
-): Promise<BackupRestoreSummary> {
+): Promise<z.infer<typeof BackupPayloadSchema>> {
   const minLen = BACKUP_MAGIC.length + SALT_LEN + IV_LEN + 16;
   if (encryptedBytes.length < minLen) {
     throw new DatabaseKeyError('Backup file is corrupted or truncated.');
@@ -177,7 +175,42 @@ export async function restoreEncryptedBackup(
   if (!validated.success) {
     throw new ValidationError(`Invalid backup payload: ${validated.error.message}`);
   }
-  const data = validated.data;
+  return validated.data;
+}
+
+function summarizeBackupPayload(data: z.infer<typeof BackupPayloadSchema>): BackupRestoreSummary {
+  return {
+    accounts: data.accounts.length,
+    categories: data.categories.length,
+    recurringRules: data.recurringRules.length,
+    transactions: data.transactions.length,
+    tags: data.tags.length,
+    transactionTags: data.transactionTags.length,
+    budgets: data.budgets.length,
+    goals: data.goals.length,
+    merchantRules: data.merchantRules.length,
+  };
+}
+
+/** Verify an encrypted backup in memory without mutating any local database table (F-18 / SEC-9). */
+export async function verifyEncryptedBackup(
+  encryptedBytes: Uint8Array,
+  passphrase: string,
+): Promise<BackupRestoreSummary & { exportedAt: number }> {
+  const data = await decryptAndParseBackupPayload(encryptedBytes, passphrase);
+  return {
+    ...summarizeBackupPayload(data),
+    exportedAt: data.exportedAt,
+  };
+}
+
+/** Decrypt and restore a Tallyo encrypted backup into a clean or existing SQLite database. */
+export async function restoreEncryptedBackup(
+  db: TallyoSqliteDb,
+  encryptedBytes: Uint8Array,
+  passphrase: string,
+): Promise<BackupRestoreSummary> {
+  const data = await decryptAndParseBackupPayload(encryptedBytes, passphrase);
 
   await db.transaction(async (tx) => {
     for (const row of data.accounts as (typeof accountsTable.$inferInsert)[]) {

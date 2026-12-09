@@ -21,6 +21,7 @@ import {
   generateMonthlySummaryText,
   parseNaturalLanguageWithFallback,
   parseReceiptText,
+  parseSmsNotificationAlert,
   runFinanceChat,
 } from '@tallyo/ai';
 import {
@@ -43,6 +44,7 @@ import {
   createEncryptedBackup,
   createHttpSyncTransport,
   restoreEncryptedBackup,
+  verifyEncryptedBackup,
   type SyncStatusSnapshot,
 } from '@tallyo/sync';
 import type { TallyoClientBridge } from '@tallyo/ui';
@@ -297,6 +299,21 @@ export async function createDesktopBackendService(options: {
         }));
       },
     },
+    receipts: {
+      attach: async ({ transactionId, imageBytesBase64, extractedText }) => {
+        await repos.receipts.save({
+          id: idGen(),
+          transactionId,
+          localPath: 'vault://receipt',
+          imageBytes: imageBytesBase64,
+          thumbnailDataUrl: null,
+          extractedText: extractedText ?? null,
+          createdAt: clock.now(),
+        });
+        await vault.persist();
+      },
+      getByTransactionId: (transactionId) => repos.receipts.getByTransactionId(transactionId),
+    },
     budgets: {
       listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),
       upsert: (input) => persistWrite(() => repos.budgets.upsert(input)),
@@ -449,6 +466,7 @@ export async function createDesktopBackendService(options: {
           await worker.terminate();
         }
       },
+      parseSmsAlert: async (rawText) => parseSmsNotificationAlert(rawText, clock.today()),
     },
     settings: {
       getAll: () => repos.settings.getAll(),
@@ -470,6 +488,16 @@ export async function createDesktopBackendService(options: {
         const bytes = await createEncryptedBackup(vault.db, passphrase, clock.now());
         return Buffer.from(bytes).toString('base64');
       },
+      verifyBase64: async (base64Payload, passphrase) => {
+        const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
+        const summary = await verifyEncryptedBackup(bytes, passphrase);
+        return {
+          transactions: summary.transactions,
+          accounts: summary.accounts,
+          categories: summary.categories,
+          exportedAt: summary.exportedAt,
+        };
+      },
       restoreBase64: async (base64Payload, passphrase) => {
         const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
         const summary = await restoreEncryptedBackup(vault.db, bytes, passphrase);
@@ -484,6 +512,60 @@ export async function createDesktopBackendService(options: {
           options.keychain.getKey(AUTH_EMAIL_KEY),
         ]);
         return { signedIn: Boolean(token), email, deviceId };
+      },
+      listDevices: async () => {
+        const token = await getToken();
+        if (!token) return [];
+        const res = await fetch(`${baseUrl}/api/devices`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error(`Failed to fetch devices (${res.status})`);
+        const data = (await res.json()) as {
+          devices: {
+            id: string;
+            name: string;
+            platform: string;
+            lastSeenAt: string;
+            revokedAt: string | null;
+          }[];
+        };
+        return data.devices;
+      },
+      renameDevice: async (targetDeviceId, name) => {
+        const token = await getToken();
+        if (!token) throw new Error('Sign in required to rename a device');
+        const res = await fetch(`${baseUrl}/api/devices`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ deviceId: targetDeviceId, name }),
+        });
+        if (!res.ok) throw new Error(`Failed to rename device (${res.status})`);
+      },
+      revokeDevice: async (targetDeviceId) => {
+        const token = await getToken();
+        if (!token) throw new Error('Sign in required to revoke a device');
+        const res = await fetch(
+          `${baseUrl}/api/devices?deviceId=${encodeURIComponent(targetDeviceId)}`,
+          {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
+        if (!res.ok) throw new Error(`Failed to revoke device (${res.status})`);
+      },
+      signOutEverywhere: async () => {
+        const token = await getToken();
+        if (token) {
+          await fetch(`${baseUrl}/api/devices?all=true`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => undefined);
+        }
+        await options.keychain.deleteKey(AUTH_TOKEN_KEY);
+        await options.keychain.deleteKey(AUTH_EMAIL_KEY);
       },
       signUp: async (email, password, name) => {
         const res = await fetch(`${baseUrl}/api/auth/sign-up`, {

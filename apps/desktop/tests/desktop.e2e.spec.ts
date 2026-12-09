@@ -195,6 +195,42 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.keyboard.press('Escape');
     await page.getByTestId('nav-dashboard').click();
     await expect(page.getByText(/Getting Started Checklist/)).toBeVisible();
+
+    // 12. Review Inbox + On-device SMS Alert Parser (F-01, F-02)
+    await page.getByTestId('nav-inbox').click();
+    await page
+      .getByLabel('Bank or UPI alert message')
+      .fill('Rs. 180 debited from A/c XX4321 on 2026-12-08 to VPA metro@paytm (UPI Ref 999888).');
+    await page.getByRole('button', { name: 'Extract Draft' }).click();
+    await expect(page.getByText(/metro/i).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Approve', exact: true }).first().click();
+
+    // 13. Insights: Weekly Digest, Month Close & Ask Tallyo Search (F-09, F-10, F-11)
+    await page.getByTestId('nav-insights').click();
+    await expect(page.getByLabel('Weekly Digest')).toBeVisible();
+    await expect(page.getByLabel('Month Close Ritual')).toBeVisible();
+    await page.getByLabel('Ask Tallyo search query').fill('last 30 days');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByText(/Tool: filterTransactions/i)).toBeVisible();
+
+    // 14. Backup Test Restore (F-18) & App Lock + Gold-Leaf Unlock within 1s (F-19, NEXT_PHASE §2)
+    await page.getByTestId('nav-settings').click();
+    await page.getByLabel('Backup passphrase').fill('e2e-strong-pass');
+    await page.getByRole('button', { name: 'Test Restore (Verify Only)' }).click();
+    await expect(page.getByRole('status')).toContainText(/Test restore verified/i);
+
+    await page.getByLabel('Set App Lock passphrase').fill('vault-pass-123');
+    await page.getByRole('button', { name: 'Enable App Lock' }).click();
+    await expect(page.getByText('One-Time Recovery Key (Save Offline Now):')).toBeVisible();
+    await page.getByRole('button', { name: 'Lock Now' }).click();
+    await expect(page.getByRole('dialog', { name: 'App Lock Screen' })).toBeVisible();
+
+    await page.getByLabel('Unlock passphrase').fill('vault-pass-123');
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'App Lock Screen' })).toBeHidden({
+      timeout: 1000,
+    });
+    await expect(page.getByTestId('nav-dashboard')).toBeEnabled({ timeout: 1000 });
   } finally {
     await viteServer.close();
     await bridge.close();

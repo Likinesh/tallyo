@@ -60,7 +60,7 @@ export default function CompanionDashboardPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [token, setToken] = useState<string | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mainView, setMainView] = useState<MainView>('canvas');
@@ -119,14 +119,18 @@ export default function CompanionDashboardPage() {
     }
   }, [p.bgBase, p.text]);
 
-  async function loadDashboard(bearer: string) {
-    const res = await fetch('/api/dashboard', {
-      headers: { Authorization: `Bearer ${bearer}` },
-    });
+  async function loadDashboard() {
+    const res = await fetch('/api/dashboard', { credentials: 'include' });
+    if (res.status === 401) {
+      setSignedIn(false);
+      setData(null);
+      return;
+    }
     if (!res.ok) {
       setError('Could not load dashboard snapshot.');
       return;
     }
+    setSignedIn(true);
     setData((await res.json()) as DashboardData);
   }
 
@@ -134,13 +138,7 @@ export default function CompanionDashboardPage() {
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     }
-    if (typeof window !== 'undefined') {
-      const saved = window.sessionStorage.getItem('tallyo_companion_token');
-      if (saved) {
-        setToken(saved);
-        void loadDashboard(saved);
-      }
-    }
+    void loadDashboard();
   }, []);
 
   async function handleAuthSubmit(e: FormEvent) {
@@ -151,6 +149,7 @@ export default function CompanionDashboardPage() {
       authMode === 'sign-up' ? { email, password, name: name || undefined } : { email, password };
     const res = await fetch(endpoint, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -158,12 +157,8 @@ export default function CompanionDashboardPage() {
       setError(authMode === 'sign-up' ? 'Could not create account' : 'Invalid credentials');
       return;
     }
-    const body = (await res.json()) as { token: string };
-    setToken(body.token);
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem('tallyo_companion_token', body.token);
-    }
-    await loadDashboard(body.token);
+    setSignedIn(true);
+    await loadDashboard();
   }
 
   const canvasAnalytics = useMemo(() => {
@@ -303,7 +298,7 @@ export default function CompanionDashboardPage() {
             {themeName === 'mocha' ? 'Latte' : 'Mocha'}
           </button>
 
-          {token ? (
+          {signedIn ? (
             <>
               {data?.canvas ? (
                 <div
@@ -351,11 +346,12 @@ export default function CompanionDashboardPage() {
               ) : null}
               <button
                 type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined') {
-                    window.sessionStorage.removeItem('tallyo_companion_token');
-                  }
-                  setToken(null);
+                onClick={async () => {
+                  await fetch('/api/auth/sign-out', {
+                    method: 'POST',
+                    credentials: 'include',
+                  }).catch(() => undefined);
+                  setSignedIn(false);
                   setData(null);
                 }}
                 style={{
@@ -376,7 +372,7 @@ export default function CompanionDashboardPage() {
         </div>
       </header>
 
-      {!token ? (
+      {!signedIn ? (
         <form
           onSubmit={handleAuthSubmit}
           aria-label="Sign in to read-only companion"

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DatabaseKeyError, createFixedClock } from '@tallyo/core';
 import { SEED_CATEGORIES, createRepositories } from '@tallyo/db';
 import { openNodeSqliteConnection } from '@tallyo/db/node';
-import { createEncryptedBackup, restoreEncryptedBackup } from '../index.js';
+import { createEncryptedBackup, restoreEncryptedBackup, verifyEncryptedBackup } from '../index.js';
 
 describe('encrypted backup and restore (FR-10)', () => {
   it('exports an encrypted backup and restores identical data on a clean install', async () => {
@@ -62,6 +62,12 @@ describe('encrypted backup and restore (FR-10)', () => {
       await expect(
         restoreEncryptedBackup(targetConn.db, encryptedBytes, 'wrong-passphrase'),
       ).rejects.toThrow(DatabaseKeyError);
+
+      // In-memory test restore verifies counts without modifying target DB
+      const verified = await verifyEncryptedBackup(encryptedBytes, 'correct-horse-battery');
+      expect(verified.accounts).toBe(1);
+      expect(verified.transactions).toBe(1);
+      expect(verified.exportedAt).toBeGreaterThan(0);
 
       // Correct passphrase restores all accounts, transactions, and goals identically
       const summary = await restoreEncryptedBackup(

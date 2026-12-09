@@ -180,6 +180,7 @@ export const receiptAttachmentsTable = sqliteTable('receipt_attachments', {
   id: text('id').primaryKey(),
   transactionId: text('transaction_id').references(() => transactionsTable.id),
   localPath: text('local_path').notNull(),
+  imageBytes: text('image_bytes'),
   thumbnailDataUrl: text('thumbnail_data_url'),
   extractedText: text('extracted_text'),
   createdAt: integer('created_at').notNull(),

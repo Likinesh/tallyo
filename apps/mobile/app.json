@@ -22,7 +22,19 @@
       }
     },
     "android": {
-      "package": "app.tallyo.mobile"
+      "package": "app.tallyo.mobile",
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "text/plain" }]
+        },
+        {
+          "action": "SEND",
+          "category": ["DEFAULT"],
+          "data": [{ "mimeType": "image/*" }]
+        }
+      ]
     },
     "ios": {
       "bundleIdentifier": "app.tallyo.mobile"
@@ -35,7 +47,14 @@
         }
       ],
       "expo-secure-store",
-      "expo-updates"
+      "expo-updates",
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Tallyo to select a receipt image for your local encrypted ledger."
+        }
+      ]
     ]
   }
 }

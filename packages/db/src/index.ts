@@ -20,6 +20,7 @@ export * from './sqlite/schema.js';
 export * from './sqlite/seed.js';
 export * from './sqlite/migrations/0001_initial.js';
 export * from './sqlite/migrations/0002_reporting_index.js';
+export * from './sqlite/migrations/0003_receipt_vault_bytes.js';
 export * from './sqlite/connection.js';
 export * from './sqlite/repositories/context.js';
 export * from './sqlite/repositories/accounts-repo.js';

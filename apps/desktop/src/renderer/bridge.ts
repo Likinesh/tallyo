@@ -5,6 +5,7 @@ declare global {
     tallyoApi?: TallyoClientBridge & {
       ui?: {
         onOpenQuickAdd?: (callback: () => void) => () => void;
+        onSystemLock?: (callback: () => void) => () => void;
       };
     };
     __TALLYO_RPC_URL__?: string;
@@ -15,6 +16,14 @@ declare global {
 export function subscribeDesktopQuickAdd(callback: () => void): () => void {
   if (typeof window !== 'undefined' && window.tallyoApi?.ui?.onOpenQuickAdd) {
     return window.tallyoApi.ui.onOpenQuickAdd(callback);
+  }
+  return () => undefined;
+}
+
+/** Subscribe to OS screen-lock or suspend notifications for App Lock (F-19). */
+export function subscribeDesktopSystemLock(callback: () => void): () => void {
+  if (typeof window !== 'undefined' && window.tallyoApi?.ui?.onSystemLock) {
+    return window.tallyoApi.ui.onSystemLock(callback);
   }
   return () => undefined;
 }
@@ -66,6 +75,10 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
       importCsvCustom: (csvText, mapping, accountId) =>
         call('transactions.importCsvCustom', csvText, mapping, accountId),
     },
+    receipts: {
+      attach: (input) => call('receipts.attach', input),
+      getByTransactionId: (transactionId) => call('receipts.getByTransactionId', transactionId),
+    },
     merchantRules: {
       list: () => call('merchantRules.list'),
       upsert: (input) => call('merchantRules.upsert', input),
@@ -101,6 +114,7 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
       generateMonthlySummary: (month) => call('ai.generateMonthlySummary', month),
       askChat: (question) => call('ai.askChat', question),
       ocrReceipt: (imageBytesBase64) => call('ai.ocrReceipt', imageBytesBase64),
+      parseSmsAlert: (rawText) => call('ai.parseSmsAlert', rawText),
     },
     settings: {
       getAll: () => call('settings.getAll'),
@@ -112,6 +126,7 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
     },
     backup: {
       exportBase64: (passphrase) => call('backup.export', passphrase),
+      verifyBase64: (base64Payload, passphrase) => call('backup.verify', base64Payload, passphrase),
       restoreBase64: (base64Payload, passphrase) =>
         call('backup.restore', base64Payload, passphrase),
     },
@@ -120,6 +135,10 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
       signUp: (email, password, name) => call('auth.signUp', email, password, name),
       signIn: (email, password) => call('auth.signIn', email, password),
       signOut: () => call('auth.signOut'),
+      listDevices: () => call('auth.listDevices'),
+      renameDevice: (deviceId, name) => call('auth.renameDevice', deviceId, name),
+      revokeDevice: (deviceId) => call('auth.revokeDevice', deviceId),
+      signOutEverywhere: () => call('auth.signOutEverywhere'),
     },
   };
 }

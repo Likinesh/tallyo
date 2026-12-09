@@ -23,6 +23,8 @@ export const IPC_CHANNELS = {
   TX_PREVIEW_CSV_CUSTOM: 'tallyo:transactions:previewCsvCustom',
   TX_IMPORT_CSV: 'tallyo:transactions:importCsv',
   TX_IMPORT_CSV_CUSTOM: 'tallyo:transactions:importCsvCustom',
+  RECEIPT_ATTACH: 'tallyo:receipts:attach',
+  RECEIPT_GET: 'tallyo:receipts:get',
   MERCHANT_RULES_LIST: 'tallyo:merchantRules:list',
   MERCHANT_RULES_UPSERT: 'tallyo:merchantRules:upsert',
   MERCHANT_RULES_UPDATE: 'tallyo:merchantRules:update',
@@ -45,17 +47,28 @@ export const IPC_CHANNELS = {
   AI_MONTHLY_SUMMARY: 'tallyo:ai:monthlySummary',
   AI_CHAT: 'tallyo:ai:chat',
   AI_OCR_RECEIPT: 'tallyo:ai:ocrReceipt',
+  AI_PARSE_SMS: 'tallyo:ai:parseSmsAlert',
   SETTINGS_GET_ALL: 'tallyo:settings:getAll',
   SETTINGS_SET: 'tallyo:settings:set',
   SYNC_STATUS: 'tallyo:sync:status',
   SYNC_NOW: 'tallyo:sync:now',
   BACKUP_EXPORT: 'tallyo:backup:export',
+  BACKUP_VERIFY: 'tallyo:backup:verify',
   BACKUP_RESTORE: 'tallyo:backup:restore',
+  BACKUP_PICK_FOLDER: 'tallyo:backup:pickScheduledFolder',
+  BACKUP_RUN_SCHEDULED: 'tallyo:backup:runScheduledNow',
+  BACKUP_SCHEDULE_SESSION: 'tallyo:backup:scheduleForSession',
   AUTH_GET_STATE: 'tallyo:auth:getState',
   AUTH_SIGN_UP: 'tallyo:auth:signUp',
   AUTH_SIGN_IN: 'tallyo:auth:signIn',
   AUTH_SIGN_OUT: 'tallyo:auth:signOut',
+  AUTH_DEVICES_LIST: 'tallyo:auth:listDevices',
+  AUTH_DEVICE_RENAME: 'tallyo:auth:renameDevice',
+  AUTH_DEVICE_REVOKE: 'tallyo:auth:revokeDevice',
+  AUTH_SIGN_OUT_EVERYWHERE: 'tallyo:auth:signOutEverywhere',
+  NOTIFICATION_SHOW: 'tallyo:notification:show',
   ON_OPEN_QUICK_ADD: 'tallyo:ui:openQuickAdd',
+  ON_SYSTEM_LOCK: 'tallyo:ui:systemLock',
 } as const;
 
 /** Zod schema validating CSV import IPC arguments. */
@@ -83,4 +96,16 @@ export const ImportCsvCustomArgsSchema = z.object({
     currencyColumn: z.string().optional(),
   }),
   accountId: z.string().min(1),
+});
+
+/** Payload for a local OS notification; text is bounded and contains no transaction data. */
+export const LocalNotificationSchema = z.object({
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().min(1).max(160),
+});
+
+export const ReceiptAttachSchema = z.object({
+  transactionId: z.string().min(1).max(100),
+  imageBytesBase64: z.string().min(1).max(12_000_000),
+  extractedText: z.string().max(20_000).nullable().optional(),
 });

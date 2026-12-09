@@ -36,6 +36,7 @@ export interface SyncStatusSnapshot {
   status: SyncStatus;
   lastSyncAt: number | null;
   pendingCount: number;
+  conflictsResolved: number;
   consecutiveFailures: number;
   nextRetryAt: number | null;
   lastError: string | null;
@@ -144,6 +145,7 @@ export class SyncClient {
     status: 'idle',
     lastSyncAt: null,
     pendingCount: 0,
+    conflictsResolved: 0,
     consecutiveFailures: 0,
     nextRetryAt: null,
     lastError: null,
@@ -218,8 +220,18 @@ export class SyncClient {
   async syncNow(): Promise<{ pushed: number; pulled: number }> {
     const changeLogRepo = createChangeLogRepo(this.db);
     const syncStateRepo = createSyncStateRepo(this.db);
+    const storedConflicts = Number.parseInt(
+      (await syncStateRepo.get('conflicts_resolved')) ?? '0',
+      10,
+    );
+    let conflictsResolved = Number.isSafeInteger(storedConflicts) ? storedConflicts : 0;
     const pendingBefore = await changeLogRepo.countUnpushed();
-    this.emit({ status: 'syncing', pendingCount: pendingBefore, lastError: null });
+    this.emit({
+      status: 'syncing',
+      pendingCount: pendingBefore,
+      conflictsResolved,
+      lastError: null,
+    });
 
     let pushedTotal = 0;
     let pulledTotal = 0;
@@ -247,6 +259,8 @@ export class SyncClient {
         });
 
         const pushRes = await this.transport.push(records);
+        conflictsResolved += pushRes.conflictsResolved;
+        await syncStateRepo.set('conflicts_resolved', String(conflictsResolved));
         const acceptedSet = new Set(pushRes.accepted);
         const ackSeqs = batch.filter((b) => acceptedSet.has(b.rowId)).map((b) => b.seq);
         await changeLogRepo.markPushed(ackSeqs);
@@ -278,6 +292,7 @@ export class SyncClient {
         status: 'synced',
         lastSyncAt: now,
         pendingCount: pendingAfter,
+        conflictsResolved,
         consecutiveFailures: 0,
         nextRetryAt: null,
         lastError: null,
@@ -295,6 +310,7 @@ export class SyncClient {
       this.emit({
         status: err instanceof RateLimitError ? 'rate_limited' : 'error',
         pendingCount: pendingAfter,
+        conflictsResolved,
         consecutiveFailures: failures,
         nextRetryAt: this.nowFn() + delayMs,
         lastError: err instanceof Error ? err.message : 'Sync failed',

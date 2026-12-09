@@ -6,4 +6,5 @@ export * from './nl-parser.js';
 export * from './providers.js';
 export * from './receipt-parser.js';
 export * from './redact.js';
+export * from './sms-parser.js';
 export * from './summary.js';

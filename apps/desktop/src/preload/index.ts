@@ -39,6 +39,11 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     importCsvCustom: (csvText: string, mapping: unknown, accountId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TX_IMPORT_CSV_CUSTOM, { csvText, mapping, accountId }),
   },
+  receipts: {
+    attach: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_ATTACH, input),
+    getByTransactionId: (transactionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_GET, transactionId),
+  },
   merchantRules: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_LIST),
     upsert: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_UPSERT, input),
@@ -82,6 +87,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     askChat: (question: string) => ipcRenderer.invoke(IPC_CHANNELS.AI_CHAT, question),
     ocrReceipt: (imageBytesBase64: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.AI_OCR_RECEIPT, imageBytesBase64),
+    parseSmsAlert: (rawText: string) => ipcRenderer.invoke(IPC_CHANNELS.AI_PARSE_SMS, rawText),
   },
   settings: {
     getAll: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_ALL),
@@ -94,8 +100,15 @@ contextBridge.exposeInMainWorld('tallyoApi', {
   backup: {
     exportBase64: (passphrase: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.BACKUP_EXPORT, passphrase),
+    verifyBase64: (base64Payload: string, passphrase: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.BACKUP_VERIFY, base64Payload, passphrase),
     restoreBase64: (base64Payload: string, passphrase: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.BACKUP_RESTORE, base64Payload, passphrase),
+    pickScheduledFolder: () => ipcRenderer.invoke(IPC_CHANNELS.BACKUP_PICK_FOLDER),
+    runScheduledNow: (passphrase: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.BACKUP_RUN_SCHEDULED, passphrase),
+    scheduleForSession: (passphrase: string | null) =>
+      ipcRenderer.invoke(IPC_CHANNELS.BACKUP_SCHEDULE_SESSION, passphrase),
   },
   auth: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_GET_STATE),
@@ -104,6 +117,12 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     signIn: (email: string, password: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_IN, email, password),
     signOut: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_OUT),
+    listDevices: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_DEVICES_LIST),
+    renameDevice: (deviceId: string, name: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUTH_DEVICE_RENAME, deviceId, name),
+    revokeDevice: (deviceId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUTH_DEVICE_REVOKE, deviceId),
+    signOutEverywhere: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_OUT_EVERYWHERE),
   },
   ui: {
     onOpenQuickAdd: (callback: () => void) => {
@@ -113,5 +132,16 @@ contextBridge.exposeInMainWorld('tallyoApi', {
         ipcRenderer.removeListener(IPC_CHANNELS.ON_OPEN_QUICK_ADD, handler);
       };
     },
+    onSystemLock: (callback: () => void) => {
+      const handler = () => callback();
+      ipcRenderer.on(IPC_CHANNELS.ON_SYSTEM_LOCK, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.ON_SYSTEM_LOCK, handler);
+      };
+    },
+  },
+  notifications: {
+    show: (notification: { title: string; body: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.NOTIFICATION_SHOW, notification),
   },
 });

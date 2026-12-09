@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { UnauthorizedError } from '@tallyo/core';
@@ -6,12 +7,20 @@ import { errorResponse } from '../../../../lib/http.js';
 
 const NEON_FREE_STORAGE_CAP_BYTES = 512 * 1024 * 1024;
 
+function matchesCronSecret(authHeader: string, expectedSecret: string): boolean {
+  if (!expectedSecret) return false;
+  const expectedHeader = `Bearer ${expectedSecret}`;
+  const a = createHash('sha256').update(authHeader).digest();
+  const b = createHash('sha256').update(expectedHeader).digest();
+  return timingSafeEqual(a, b);
+}
+
 /** GET /api/cron/daily — scheduled maintenance checking Neon free-tier storage threshold (>70%). */
 export async function GET(request: Request): Promise<NextResponse> {
   try {
     const cronSecret = process.env.CRON_SECRET ?? '';
     const authHeader = request.headers.get('authorization') ?? '';
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+    if (!matchesCronSecret(authHeader, cronSecret)) {
       throw new UnauthorizedError('Invalid CRON_SECRET');
     }
 

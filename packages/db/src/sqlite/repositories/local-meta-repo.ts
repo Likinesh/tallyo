@@ -123,6 +123,7 @@ export function createReceiptsRepo(db: TallyoSqliteDb) {
           set: {
             transactionId: record.transactionId,
             localPath: record.localPath,
+            imageBytes: record.imageBytes,
             thumbnailDataUrl: record.thumbnailDataUrl,
             extractedText: record.extractedText,
           },

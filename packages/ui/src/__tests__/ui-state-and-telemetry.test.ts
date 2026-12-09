@@ -30,6 +30,7 @@ describe('@tallyo/ui shared tokens, stores, and privacy telemetry', () => {
       status: 'synced',
       lastSyncAt: 1765000000000,
       pendingCount: 0,
+      conflictsResolved: 0,
       consecutiveFailures: 0,
       nextRetryAt: null,
       lastError: null,

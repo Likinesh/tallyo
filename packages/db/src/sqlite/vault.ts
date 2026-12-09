@@ -5,7 +5,8 @@ import { DatabaseKeyError } from '@tallyo/core';
 import { createSqliteConnection, type TallyoSqliteConnection } from './connection.js';
 import { createNodeSqliteExecutor } from './node-client.js';
 
-const MAGIC_HEADER = Buffer.from('TALLYO_ENC_V1\0\0\0', 'utf8'); // 16 bytes
+const MAGIC_HEADER_V1 = Buffer.from('TALLYO_ENC_V1\0\0\0', 'utf8'); // 16 bytes
+const MAGIC_HEADER_V2 = Buffer.from('TALLYO_ENC_V2\0\0\0', 'utf8'); // 16 bytes (bound via GCM AAD)
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 const KEY_BYTES = 32;
@@ -41,7 +42,7 @@ export function deriveKeyFromPassphrase(passphrase: string, salt: Uint8Array): B
   return scryptSync(passphrase, salt, KEY_BYTES);
 }
 
-/** Encrypt a raw byte buffer with AES-256-GCM and a self-describing Tallyo header. */
+/** Encrypt a raw byte buffer with AES-256-GCM and a self-describing version-authenticated header. */
 export function encryptBufferWithKey(plaintext: Uint8Array, keyHex: string): Buffer {
   const key = Buffer.from(keyHex, 'hex');
   if (key.length !== KEY_BYTES) {
@@ -49,25 +50,30 @@ export function encryptBufferWithKey(plaintext: Uint8Array, keyHex: string): Buf
   }
   const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(MAGIC_HEADER_V2);
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const authTag = cipher.getAuthTag();
-  return Buffer.concat([MAGIC_HEADER, iv, authTag, ciphertext]);
+  return Buffer.concat([MAGIC_HEADER_V2, iv, authTag, ciphertext]);
 }
 
-/** Decrypt a buffer produced by encryptBufferWithKey, throwing DatabaseKeyError on wrong/corrupt key. */
+/** Decrypt a buffer produced by encryptBufferWithKey (supporting V2 AAD and legacy V1), throwing DatabaseKeyError on wrong/corrupt key. */
 export function decryptBufferWithKey(encrypted: Uint8Array, keyHex: string): Buffer {
   const key = Buffer.from(keyHex, 'hex');
   if (key.length !== KEY_BYTES) {
     throw new DatabaseKeyError('Database encryption key must be a 32-byte (64-hex) key.');
   }
   const buf = Buffer.from(encrypted);
-  const minLen = MAGIC_HEADER.length + IV_LENGTH + AUTH_TAG_LENGTH;
-  if (buf.length < minLen || !buf.subarray(0, MAGIC_HEADER.length).equals(MAGIC_HEADER)) {
+  const minLen = MAGIC_HEADER_V2.length + IV_LENGTH + AUTH_TAG_LENGTH;
+  const headerSlice = buf.subarray(0, MAGIC_HEADER_V2.length);
+  const isV2 = headerSlice.equals(MAGIC_HEADER_V2);
+  const isV1 = headerSlice.equals(MAGIC_HEADER_V1);
+
+  if (buf.length < minLen || (!isV2 && !isV1)) {
     throw new DatabaseKeyError(
       'Encrypted database file is corrupted or does not match Tallyo vault format.',
     );
   }
-  const ivStart = MAGIC_HEADER.length;
+  const ivStart = MAGIC_HEADER_V2.length;
   const tagStart = ivStart + IV_LENGTH;
   const dataStart = tagStart + AUTH_TAG_LENGTH;
 
@@ -77,6 +83,9 @@ export function decryptBufferWithKey(encrypted: Uint8Array, keyHex: string): Buf
 
   try {
     const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    if (isV2) {
+      decipher.setAAD(MAGIC_HEADER_V2);
+    }
     decipher.setAuthTag(authTag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   } catch (err) {
