@@ -142,6 +142,16 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(
       page.getByRole('button', { name: 'Chai Point ₹25.00', exact: true }),
     ).toBeVisible();
+
+    // 8. Autocomplete merchant with last category & amount (E-05)
+    await page.getByLabel('Merchant', { exact: true }).fill('Ch');
+    await page.getByLabel('Amount', { exact: true }).fill('');
+    await page
+      .getByRole('listbox', { name: 'Merchant suggestions' })
+      .getByRole('button', { name: /Chai Point/i })
+      .click();
+    await expect(page.getByLabel('Merchant', { exact: true })).toHaveValue('Chai Point');
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('25');
     await page.getByRole('button', { name: 'Close' }).click();
   } finally {
     await viteServer.close();

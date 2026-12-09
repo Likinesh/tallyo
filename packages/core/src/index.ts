@@ -1,4 +1,5 @@
 export * from './anomalies.js';
+export * from './autocomplete.js';
 export * from './budgets.js';
 export * from './canvas.js';
 export * from './clock.js';

@@ -1,7 +1,10 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   addDays,
+  buildMerchantAutocompleteIndex,
+  buildNoteAutocompleteIndex,
   buildRepeatLastDraft,
+  filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
   parseMoney,
@@ -12,6 +15,7 @@ import {
   toLocalDateString,
   upsertQuickTemplate,
   type AccountType,
+  type AutocompleteSuggestion,
   type CsvColumnMapping,
   type QuickTemplate,
   type RecurringFrequency,
@@ -123,6 +127,7 @@ export function DesktopApp() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const recentHistoryQuery = useTransactionsSearch({ limit: 200, offset: 0 });
   const searchResults = useTransactionsSearch({
     text: searchQuery || undefined,
     accountId: searchAccountId || undefined,
@@ -287,6 +292,17 @@ export function DesktopApp() {
       ? rawLastAccountId
       : (accounts[0]?.id ?? '');
   const quickTemplates = parseQuickTemplatesJson(settingsQuery.data?.quick_add_templates);
+  const recentHistoryItems = recentHistoryQuery.data?.items ?? [];
+  const merchantAutocompleteIndex = buildMerchantAutocompleteIndex(recentHistoryItems);
+  const noteAutocompleteIndex = buildNoteAutocompleteIndex(recentHistoryItems);
+  const merchantSuggestions =
+    !editingTx && txType !== 'transfer' && txMerchant.trim().length >= 1
+      ? filterAutocompleteSuggestions(merchantAutocompleteIndex, txMerchant, 5)
+      : [];
+  const noteSuggestions =
+    !editingTx && txNote.trim().length >= 1
+      ? filterAutocompleteSuggestions(noteAutocompleteIndex, txNote, 4)
+      : [];
 
   const defaultAccountId = txAccountId || rememberedAccountId || accounts[0]?.id || '';
   const defaultToAccountId =
@@ -564,6 +580,39 @@ export function DesktopApp() {
     if (matchedCat) {
       setTxCategoryId(matchedCat.id);
       setCategoryTouched(true);
+    }
+    setSuggestedCategoryHint(null);
+  }
+
+  function applyMerchantSuggestion(suggestion: AutocompleteSuggestion) {
+    setTxMerchant(suggestion.value);
+    setTxType(suggestion.lastType);
+    if (!txAmount.trim()) {
+      setTxAmount(String(suggestion.lastAmountMinor / 100));
+    }
+    if (suggestion.lastCategoryId && categories.some((c) => c.id === suggestion.lastCategoryId)) {
+      setTxCategoryId(suggestion.lastCategoryId);
+      setCategoryTouched(true);
+    }
+    if (suggestion.lastAccountId && accounts.some((a) => a.id === suggestion.lastAccountId)) {
+      setTxAccountId(suggestion.lastAccountId);
+    }
+    setSuggestedCategoryHint(null);
+  }
+
+  function applyNoteSuggestion(suggestion: AutocompleteSuggestion) {
+    setTxNote(suggestion.value);
+    if (txType !== 'transfer') {
+      if (!txMerchant.trim() && suggestion.lastMerchant) {
+        setTxMerchant(suggestion.lastMerchant);
+      }
+      if (!txAmount.trim()) {
+        setTxAmount(String(suggestion.lastAmountMinor / 100));
+      }
+      if (suggestion.lastCategoryId && categories.some((c) => c.id === suggestion.lastCategoryId)) {
+        setTxCategoryId(suggestion.lastCategoryId);
+        setCategoryTouched(true);
+      }
     }
     setSuggestedCategoryHint(null);
   }
@@ -2246,22 +2295,48 @@ export function DesktopApp() {
             ) : null}
 
             {txType !== 'transfer' ? (
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  aria-label="Merchant"
-                  placeholder="Merchant (e.g. Swiggy)"
-                  value={txMerchant}
-                  onChange={(e) => setTxMerchant(e.target.value)}
-                  className="flex-1 input"
-                />
-                <button
-                  type="button"
-                  onClick={handleSuggestCategory}
-                  className="btn btn-secondary text-xs"
-                >
-                  Suggest Category
-                </button>
+              <div className="space-y-1.5">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    aria-label="Merchant"
+                    placeholder="Merchant (e.g. Swiggy)"
+                    value={txMerchant}
+                    onChange={(e) => setTxMerchant(e.target.value)}
+                    className="flex-1 input"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSuggestCategory}
+                    className="btn btn-secondary text-xs"
+                  >
+                    Suggest Category
+                  </button>
+                </div>
+                {merchantSuggestions.length > 0 ? (
+                  <div
+                    role="listbox"
+                    aria-label="Merchant suggestions"
+                    className="flex flex-wrap gap-1.5"
+                  >
+                    {merchantSuggestions.map((s) => {
+                      const catLabel = s.lastCategoryId
+                        ? categoryNameById.get(s.lastCategoryId)
+                        : null;
+                      return (
+                        <button
+                          key={s.value}
+                          type="button"
+                          onClick={() => applyMerchantSuggestion(s)}
+                          className="rounded-md border border-line-subtle bg-raised px-2 py-0.5 text-xs text-ink-secondary hover:border-accent hover:text-ink"
+                        >
+                          {s.value} · {formatMoney(s.lastAmountMinor)}
+                          {catLabel ? ` · ${catLabel}` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -2436,6 +2511,24 @@ export function DesktopApp() {
                   className="input"
                 />
               </div>
+              {noteSuggestions.length > 0 ? (
+                <div
+                  role="listbox"
+                  aria-label="Note suggestions"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {noteSuggestions.map((s) => (
+                    <button
+                      key={s.value}
+                      type="button"
+                      onClick={() => applyNoteSuggestion(s)}
+                      className="rounded-md border border-line-subtle bg-raised px-2 py-0.5 text-xs text-ink-secondary hover:border-accent hover:text-ink"
+                    >
+                      {s.value} · {formatMoney(s.lastAmountMinor)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             <div className="flex gap-2">

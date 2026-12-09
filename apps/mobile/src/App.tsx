@@ -16,7 +16,10 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import * as Updates from 'expo-updates';
 import {
   addDays,
+  buildMerchantAutocompleteIndex,
+  buildNoteAutocompleteIndex,
   buildRepeatLastDraft,
+  filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
   parseMoney,
@@ -28,6 +31,7 @@ import {
   toLocalDateString,
   upsertQuickTemplate,
   type AccountType,
+  type AutocompleteSuggestion,
   type CsvColumnMapping,
   type QuickTemplate,
   type RecurringFrequency,
@@ -250,6 +254,7 @@ function MobileShell() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const recentHistoryQuery = useTransactionsSearch({ limit: 200, offset: 0 });
   const txQuery = useTransactionsSearch({
     text: searchQuery || undefined,
     accountId: searchAccountId || undefined,
@@ -358,6 +363,17 @@ function MobileShell() {
       ? rawLastAccountId
       : (accounts[0]?.id ?? '');
   const quickTemplates = parseQuickTemplatesJson(settingsQuery.data?.quick_add_templates);
+  const recentHistoryItems = recentHistoryQuery.data?.items ?? [];
+  const merchantAutocompleteIndex = buildMerchantAutocompleteIndex(recentHistoryItems);
+  const noteAutocompleteIndex = buildNoteAutocompleteIndex(recentHistoryItems);
+  const merchantSuggestions =
+    !editingTx && txType !== 'transfer' && merchantInput.trim().length >= 1
+      ? filterAutocompleteSuggestions(merchantAutocompleteIndex, merchantInput, 5)
+      : [];
+  const noteSuggestions =
+    !editingTx && txNote.trim().length >= 1
+      ? filterAutocompleteSuggestions(noteAutocompleteIndex, txNote, 4)
+      : [];
 
   const defaultAccountId = txAccountId || rememberedAccountId || accounts[0]?.id || '';
   const defaultToAccountId =
@@ -587,6 +603,39 @@ function MobileShell() {
     if (matchedCat) {
       setTxCategoryId(matchedCat.id);
       setCategoryTouched(true);
+    }
+    setSuggestedCategoryHint(null);
+  }
+
+  function applyMerchantSuggestion(suggestion: AutocompleteSuggestion) {
+    setMerchantInput(suggestion.value);
+    setTxType(suggestion.lastType);
+    if (!amountInput.trim()) {
+      setAmountInput(String(suggestion.lastAmountMinor / 100));
+    }
+    if (suggestion.lastCategoryId && categories.some((c) => c.id === suggestion.lastCategoryId)) {
+      setTxCategoryId(suggestion.lastCategoryId);
+      setCategoryTouched(true);
+    }
+    if (suggestion.lastAccountId && accounts.some((a) => a.id === suggestion.lastAccountId)) {
+      setTxAccountId(suggestion.lastAccountId);
+    }
+    setSuggestedCategoryHint(null);
+  }
+
+  function applyNoteSuggestion(suggestion: AutocompleteSuggestion) {
+    setTxNote(suggestion.value);
+    if (txType !== 'transfer') {
+      if (!merchantInput.trim() && suggestion.lastMerchant) {
+        setMerchantInput(suggestion.lastMerchant);
+      }
+      if (!amountInput.trim()) {
+        setAmountInput(String(suggestion.lastAmountMinor / 100));
+      }
+      if (suggestion.lastCategoryId && categories.some((c) => c.id === suggestion.lastCategoryId)) {
+        setTxCategoryId(suggestion.lastCategoryId);
+        setCategoryTouched(true);
+      }
     }
     setSuggestedCategoryHint(null);
   }
@@ -3012,31 +3061,65 @@ function MobileShell() {
             ) : null}
 
             {txType !== 'transfer' ? (
-              <View style={styles.inlineRow}>
-                <TextInput
-                  placeholder="Merchant"
-                  placeholderTextColor={palette.textMuted}
-                  value={merchantInput}
-                  onChangeText={setMerchantInput}
-                  style={[
-                    styles.input,
-                    styles.flex1,
-                    { borderColor: palette.border, color: palette.text, marginBottom: 0 },
-                  ]}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={handleSuggestCategory}
-                  style={[
-                    styles.chip,
-                    { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
-                  ]}
-                >
-                  <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
-                    Suggest
-                  </Text>
-                </Pressable>
-              </View>
+              <>
+                <View style={styles.inlineRow}>
+                  <TextInput
+                    placeholder="Merchant"
+                    placeholderTextColor={palette.textMuted}
+                    value={merchantInput}
+                    onChangeText={setMerchantInput}
+                    style={[
+                      styles.input,
+                      styles.flex1,
+                      { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                    ]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={handleSuggestCategory}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                      Suggest
+                    </Text>
+                  </Pressable>
+                </View>
+                {merchantSuggestions.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={[styles.chipRow, { marginBottom: 6 }]}
+                  >
+                    {merchantSuggestions.map((s) => {
+                      const catLabel = s.lastCategoryId
+                        ? categoryNameById.get(s.lastCategoryId)
+                        : null;
+                      return (
+                        <Pressable
+                          key={s.value}
+                          accessibilityRole="button"
+                          onPress={() => applyMerchantSuggestion(s)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: palette.surfaceMuted,
+                              borderColor: palette.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ color: palette.text, fontSize: 11 }}>
+                            {s.value} · {formatMoney(s.lastAmountMinor)}
+                            {catLabel ? ` · ${catLabel}` : ''}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
+              </>
             ) : null}
 
             {accounts.length > 0 ? (
@@ -3257,6 +3340,32 @@ function MobileShell() {
                 ]}
               />
             </View>
+            {noteSuggestions.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={[styles.chipRow, { marginBottom: 8 }]}
+              >
+                {noteSuggestions.map((s) => (
+                  <Pressable
+                    key={s.value}
+                    accessibilityRole="button"
+                    onPress={() => applyNoteSuggestion(s)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: palette.surfaceMuted,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: palette.text, fontSize: 11 }}>
+                      {s.value} · {formatMoney(s.lastAmountMinor)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
 
             <View style={styles.inlineRow}>
               <Pressable
