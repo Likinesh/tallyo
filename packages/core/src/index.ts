@@ -12,4 +12,5 @@ export * from './ledger.js';
 export * from './money.js';
 export * from './net-worth.js';
 export * from './recurring.js';
+export * from './templates.js';
 export * from './types.js';

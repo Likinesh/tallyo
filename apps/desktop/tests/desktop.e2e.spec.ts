@@ -133,6 +133,15 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
 
     await page.getByTestId('quick-add-btn').click();
     await expect(page.getByLabel('Account', { exact: true })).toHaveValue(walletOptionValue ?? '');
+
+    // 7. Repeat Last & Pin as Template (E-02)
+    await page.getByRole('button', { name: 'Repeat Last' }).click();
+    await expect(page.getByLabel('Merchant', { exact: true })).toHaveValue('Chai Point');
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('25');
+    await page.getByRole('button', { name: 'Pin as Template' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Chai Point ₹25.00', exact: true }),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
   } finally {
     await viteServer.close();

@@ -1,13 +1,19 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   addDays,
+  buildRepeatLastDraft,
   formatDate,
   formatMoney,
   parseMoney,
   parseMoneyExpression,
+  parseQuickTemplatesJson,
+  removeQuickTemplate,
+  serializeQuickTemplatesJson,
   toLocalDateString,
+  upsertQuickTemplate,
   type AccountType,
   type CsvColumnMapping,
+  type QuickTemplate,
   type RecurringFrequency,
   type Transaction,
 } from '@tallyo/core';
@@ -280,6 +286,7 @@ export function DesktopApp() {
     rawLastAccountId && accounts.some((a) => a.id === rawLastAccountId)
       ? rawLastAccountId
       : (accounts[0]?.id ?? '');
+  const quickTemplates = parseQuickTemplatesJson(settingsQuery.data?.quick_add_templates);
 
   const defaultAccountId = txAccountId || rememberedAccountId || accounts[0]?.id || '';
   const defaultToAccountId =
@@ -533,6 +540,98 @@ export function DesktopApp() {
         setSuggestedCategoryHint(`Auto: ${res.categoryName} (${res.source})`);
         setStatusBanner(`Suggested category: ${res.categoryName} (${res.source})`);
       }
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  function applyQuickTemplate(tpl: QuickTemplate) {
+    setTxType(tpl.type);
+    setTxAmount(String(tpl.amountMinor / 100));
+    setTxMerchant(tpl.merchant ?? '');
+    setTxNote(tpl.note ?? '');
+    setTxDate(getLocalToday());
+    if (tpl.accountId && accounts.some((a) => a.id === tpl.accountId)) {
+      setTxAccountId(tpl.accountId);
+    }
+    const matchedCat =
+      (tpl.categoryId ? categories.find((c) => c.id === tpl.categoryId) : undefined) ??
+      (tpl.categoryName
+        ? categories.find(
+            (c) => c.name.toLowerCase() === tpl.categoryName?.toLowerCase() && c.kind === tpl.type,
+          )
+        : undefined);
+    if (matchedCat) {
+      setTxCategoryId(matchedCat.id);
+      setCategoryTouched(true);
+    }
+    setSuggestedCategoryHint(null);
+  }
+
+  async function handleRepeatLast() {
+    try {
+      const recent = await bridge.transactions.search({ limit: 15, offset: 0 });
+      const draft = buildRepeatLastDraft(recent.items);
+      if (!draft) {
+        setStatusBanner('No recent non-transfer transaction to repeat.');
+        return;
+      }
+      setTxType(draft.type);
+      setTxAmount(String(draft.amountMinor / 100));
+      setTxMerchant(draft.merchant);
+      setTxNote(draft.note);
+      setTxDate(getLocalToday());
+      if (draft.accountId && accounts.some((a) => a.id === draft.accountId)) {
+        setTxAccountId(draft.accountId);
+      }
+      if (draft.categoryId) {
+        setTxCategoryId(draft.categoryId);
+        setCategoryTouched(true);
+      }
+      setSuggestedCategoryHint(null);
+      setStatusBanner('Filled from your latest transaction.');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handlePinTemplate() {
+    if (txType === 'transfer' || !txAmount.trim()) return;
+    try {
+      const absMinor = Math.abs(parseMoneyExpression(txAmount));
+      if (absMinor <= 0) {
+        setStatusBanner('Enter a positive amount to pin a template.');
+        return;
+      }
+      const cat = categories.find((c) => c.id === defaultCategoryId);
+      const baseName = txMerchant.trim() || cat?.name || (txType === 'income' ? 'Income' : 'Spend');
+      const priceTag = formatMoney(absMinor);
+      const maxBaseLen = Math.max(1, 38 - priceTag.length);
+      const label = `${baseName.slice(0, maxBaseLen)} ${priceTag}`.trim();
+      const next = upsertQuickTemplate(quickTemplates, {
+        id: `tpl-${Date.now().toString(36)}`,
+        label,
+        type: txType,
+        amountMinor: absMinor,
+        merchant: txMerchant.trim() || null,
+        categoryName: cat?.name ?? null,
+        categoryId: cat?.id ?? null,
+        accountId: defaultAccountId || null,
+        note: txNote.trim() || null,
+      });
+      await bridge.settings.set('quick_add_templates', serializeQuickTemplatesJson(next));
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      setStatusBanner(`Pinned template "${label}".`);
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleRemoveTemplate(id: string) {
+    try {
+      const next = removeQuickTemplate(quickTemplates, id);
+      await bridge.settings.set('quick_add_templates', serializeQuickTemplatesJson(next));
+      await qc.invalidateQueries({ queryKey: ['settings'] });
     } catch (err) {
       reportError(err);
     }
@@ -2083,6 +2182,38 @@ export function DesktopApp() {
                     />
                   </label>
                 ) : null}
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRepeatLast}
+                    className="rounded-md border border-accent bg-accent-muted px-2.5 py-1 text-xs font-semibold text-accent-text hover:opacity-90"
+                  >
+                    Repeat Last
+                  </button>
+                  {quickTemplates.map((tpl) => (
+                    <span
+                      key={tpl.id}
+                      className="inline-flex items-center rounded-md border border-line-subtle bg-raised text-xs text-ink-secondary"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => applyQuickTemplate(tpl)}
+                        className="px-2 py-1 font-medium hover:text-ink"
+                      >
+                        {tpl.label}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove template ${tpl.label}`}
+                        onClick={() => handleRemoveTemplate(tpl.id)}
+                        className="border-l border-line-subtle px-1.5 py-1 text-ink-muted hover:text-danger-text"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
               </div>
             ) : null}
 
@@ -2307,9 +2438,20 @@ export function DesktopApp() {
               </div>
             </div>
 
-            <button type="submit" data-testid="save-tx-btn" className="btn btn-primary w-full">
-              {editingTx ? 'Update Transaction' : 'Save Transaction'}
-            </button>
+            <div className="flex gap-2">
+              <button type="submit" data-testid="save-tx-btn" className="btn btn-primary flex-1">
+                {editingTx ? 'Update Transaction' : 'Save Transaction'}
+              </button>
+              {!editingTx && txType !== 'transfer' ? (
+                <button
+                  type="button"
+                  onClick={handlePinTemplate}
+                  className="btn btn-secondary text-xs text-accent-text"
+                >
+                  Pin as Template
+                </button>
+              ) : null}
+            </div>
           </form>
         </div>
       ) : null}

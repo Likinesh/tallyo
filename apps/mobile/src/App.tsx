@@ -16,14 +16,20 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import * as Updates from 'expo-updates';
 import {
   addDays,
+  buildRepeatLastDraft,
   formatDate,
   formatMoney,
   parseMoney,
   parseMoneyExpression,
+  parseQuickTemplatesJson,
+  removeQuickTemplate,
+  serializeQuickTemplatesJson,
   shiftMonthKey,
   toLocalDateString,
+  upsertQuickTemplate,
   type AccountType,
   type CsvColumnMapping,
+  type QuickTemplate,
   type RecurringFrequency,
   type Transaction,
 } from '@tallyo/core';
@@ -351,6 +357,7 @@ function MobileShell() {
     rawLastAccountId && accounts.some((a) => a.id === rawLastAccountId)
       ? rawLastAccountId
       : (accounts[0]?.id ?? '');
+  const quickTemplates = parseQuickTemplatesJson(settingsQuery.data?.quick_add_templates);
 
   const defaultAccountId = txAccountId || rememberedAccountId || accounts[0]?.id || '';
   const defaultToAccountId =
@@ -556,6 +563,99 @@ function MobileShell() {
         setSuggestedCategoryHint(`Auto: ${res.categoryName} (${res.source})`);
         setStatusMessage(`Suggested category: ${res.categoryName} (${res.source})`);
       }
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  function applyQuickTemplate(tpl: QuickTemplate) {
+    setTxType(tpl.type);
+    setAmountInput(String(tpl.amountMinor / 100));
+    setMerchantInput(tpl.merchant ?? '');
+    setTxNote(tpl.note ?? '');
+    setOccurredOnInput(getLocalToday());
+    if (tpl.accountId && accounts.some((a) => a.id === tpl.accountId)) {
+      setTxAccountId(tpl.accountId);
+    }
+    const matchedCat =
+      (tpl.categoryId ? categories.find((c) => c.id === tpl.categoryId) : undefined) ??
+      (tpl.categoryName
+        ? categories.find(
+            (c) => c.name.toLowerCase() === tpl.categoryName?.toLowerCase() && c.kind === tpl.type,
+          )
+        : undefined);
+    if (matchedCat) {
+      setTxCategoryId(matchedCat.id);
+      setCategoryTouched(true);
+    }
+    setSuggestedCategoryHint(null);
+  }
+
+  async function handleRepeatLast() {
+    try {
+      const recent = await bridge.transactions.search({ limit: 15, offset: 0 });
+      const draft = buildRepeatLastDraft(recent.items);
+      if (!draft) {
+        setStatusMessage('No recent non-transfer transaction to repeat.');
+        return;
+      }
+      setTxType(draft.type);
+      setAmountInput(String(draft.amountMinor / 100));
+      setMerchantInput(draft.merchant);
+      setTxNote(draft.note);
+      setOccurredOnInput(getLocalToday());
+      if (draft.accountId && accounts.some((a) => a.id === draft.accountId)) {
+        setTxAccountId(draft.accountId);
+      }
+      if (draft.categoryId) {
+        setTxCategoryId(draft.categoryId);
+        setCategoryTouched(true);
+      }
+      setSuggestedCategoryHint(null);
+      setStatusMessage('Filled from your latest transaction.');
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handlePinTemplate() {
+    if (txType === 'transfer' || !amountInput.trim()) return;
+    try {
+      const absMinor = Math.abs(parseMoneyExpression(amountInput));
+      if (absMinor <= 0) {
+        setStatusMessage('Enter a positive amount to pin a template.');
+        return;
+      }
+      const cat = categories.find((c) => c.id === defaultCategoryId);
+      const baseName =
+        merchantInput.trim() || cat?.name || (txType === 'income' ? 'Income' : 'Spend');
+      const priceTag = formatMoney(absMinor);
+      const maxBaseLen = Math.max(1, 38 - priceTag.length);
+      const label = `${baseName.slice(0, maxBaseLen)} ${priceTag}`.trim();
+      const next = upsertQuickTemplate(quickTemplates, {
+        id: `tpl-${Date.now().toString(36)}`,
+        label,
+        type: txType,
+        amountMinor: absMinor,
+        merchant: merchantInput.trim() || null,
+        categoryName: cat?.name ?? null,
+        categoryId: cat?.id ?? null,
+        accountId: defaultAccountId || null,
+        note: txNote.trim() || null,
+      });
+      await bridge.settings.set('quick_add_templates', serializeQuickTemplatesJson(next));
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      setStatusMessage(`Pinned template "${label}".`);
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
+  async function handleRemoveTemplate(id: string) {
+    try {
+      const next = removeQuickTemplate(quickTemplates, id);
+      await bridge.settings.set('quick_add_templates', serializeQuickTemplatesJson(next));
+      await qc.invalidateQueries({ queryKey: ['settings'] });
     } catch (err) {
       reportError(err);
     }
@@ -2815,6 +2915,51 @@ function MobileShell() {
                     </Pressable>
                   </View>
                 ) : null}
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={[styles.chipRow, { marginBottom: 8 }]}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={handleRepeatLast}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: palette.surfaceMuted, borderColor: palette.primary },
+                    ]}
+                  >
+                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                      Repeat Last
+                    </Text>
+                  </Pressable>
+                  {quickTemplates.map((tpl) => (
+                    <View
+                      key={tpl.id}
+                      style={[
+                        styles.chip,
+                        {
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          backgroundColor: palette.surfaceMuted,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <Pressable accessibilityRole="button" onPress={() => applyQuickTemplate(tpl)}>
+                        <Text style={{ color: palette.text, fontSize: 12 }}>{tpl.label}</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove template ${tpl.label}`}
+                        onPress={() => handleRemoveTemplate(tpl.id)}
+                      >
+                        <Text style={{ color: palette.textMuted, fontSize: 12 }}>×</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </ScrollView>
               </View>
             ) : null}
 
@@ -3136,6 +3281,24 @@ function MobileShell() {
                   {editingTx ? 'Update Transaction' : 'Save Transaction'}
                 </Text>
               </Pressable>
+              {!editingTx && txType !== 'transfer' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handlePinTemplate}
+                  style={[
+                    styles.tabPill,
+                    {
+                      backgroundColor: palette.surfaceMuted,
+                      borderColor: palette.border,
+                      borderWidth: 1,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: palette.primary, fontWeight: '600', fontSize: 12 }}>
+                    Pin
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </ScrollView>
         </View>
