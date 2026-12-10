@@ -296,6 +296,7 @@ export async function createMobileBridge(options: {
         });
       },
       getByTransactionId: (transactionId) => repos.receipts.getByTransactionId(transactionId),
+      removeByTransactionId: (transactionId) => repos.receipts.removeByTransactionId(transactionId),
     },
     merchantRules: {
       list: () => repos.merchantRules.list(),

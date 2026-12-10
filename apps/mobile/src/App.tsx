@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -18,6 +19,8 @@ import {
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import * as Updates from 'expo-updates';
 import * as Notifications from 'expo-notifications';
+import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
+import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import {
   DEFAULT_SAVED_VIEWS,
   addDays,
@@ -27,6 +30,7 @@ import {
   buildOnboardingChecklist,
   buildRepeatLastDraft,
   buildSyntheticDemoDataset,
+  enqueueInboxItems,
   filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
@@ -45,6 +49,7 @@ import {
   removeSavedView,
   serializeImportBatchesJson,
   serializeQuickTemplatesJson,
+  serializeReviewInboxJson,
   serializeSavedViewsJson,
   shiftMonthKey,
   toLocalDateString,
@@ -103,6 +108,16 @@ import { createExpoSqliteExecutor, mobileSecureKeychain } from './db/expo-sqlite
 import { createMobileBridge } from './services/mobile-bridge.js';
 
 const queryClient = new QueryClient();
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  }),
+});
 
 const ACCOUNT_TYPES: readonly AccountType[] = [
   'bank',
@@ -243,6 +258,7 @@ function MonthSwitcher(props: {
 function MobileShell() {
   const bridge = useTallyoBridge();
   const qc = useQueryClient();
+  const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
   const notifiedAlertIds = useRef<Set<string>>(new Set());
   const {
     activeTab,
@@ -268,6 +284,20 @@ function MobileShell() {
     theme === 'light' || (theme === 'system' && systemScheme === 'light') ? 'latte' : 'mocha';
   const palette = effectiveThemeName === 'latte' ? TALLYO_TOKENS.light : TALLYO_TOKENS.dark;
   const [hideAmounts, setHideAmounts] = useState(false);
+  const [voiceRecognizing, setVoiceRecognizing] = useState(false);
+
+  useSpeechRecognitionEvent('start', () => setVoiceRecognizing(true));
+  useSpeechRecognitionEvent('end', () => setVoiceRecognizing(false));
+  useSpeechRecognitionEvent('result', (event) => {
+    const transcript = event.results[0]?.transcript;
+    if (transcript) {
+      setNlPhrase(transcript);
+    }
+  });
+  useSpeechRecognitionEvent('error', (event) => {
+    setVoiceRecognizing(false);
+    setStatusMessage(`Voice entry failed: ${event.error}.`);
+  });
 
   const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -324,6 +354,7 @@ function MobileShell() {
 
   // Transaction modal state (add, edit, transfer, NL, receipt)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [editingReceiptBase64, setEditingReceiptBase64] = useState<string | null>(null);
   const [nlPhrase, setNlPhrase] = useState('');
   const [receiptInputOpen, setReceiptInputOpen] = useState(false);
   const [receiptText, setReceiptText] = useState('');
@@ -436,39 +467,158 @@ function MobileShell() {
   });
 
   useEffect(() => {
+    if (!hasShareIntent || !shareIntent || !settingsQuery.isSuccess) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const incoming = shareIntent.files?.[0];
+        if (incoming?.mimeType.startsWith('image/') && bridge.ai.ocrReceipt) {
+          const response = await fetch(incoming.path);
+          const imageBuffer = await response.arrayBuffer();
+          const bytes = new Uint8Array(imageBuffer);
+          let binary = '';
+          for (const byte of bytes) binary += String.fromCharCode(byte);
+          const imageBase64 = btoa(binary);
+          const draft = await bridge.ai.ocrReceipt(imageBase64);
+          if (!cancelled && draft.amountMinor) {
+            const existing = parseReviewInboxJson(settingsQuery.data?.review_inbox_items);
+            const next = enqueueInboxItems(existing, [
+              {
+                id: `share-receipt-${Date.now().toString(36)}`,
+                source: 'receipt',
+                createdAt: Date.now(),
+                type: 'expense',
+                amountMinor: Math.abs(draft.amountMinor),
+                merchant: draft.merchant ?? incoming.fileName ?? 'Receipt',
+                occurredOn: draft.occurredOn,
+                accountId: rememberedAccountId || null,
+                categoryId: null,
+                accountHint: null,
+                note: draft.rawText.slice(0, 500),
+                confidence: 0.85,
+                receiptImageBase64: imageBase64,
+              },
+            ]);
+            await bridge.settings.set('review_inbox_items', serializeReviewInboxJson(next));
+            await qc.invalidateQueries({ queryKey: ['settings'] });
+            setActiveTab('inbox');
+            setStatusMessage('Shared receipt added to Inbox for review.');
+          }
+        } else if (incoming?.mimeType === 'application/pdf') {
+          if (!cancelled) {
+            setStatusMessage(
+              'PDF received. PDF text extraction is not available yet; use CSV or a receipt image.',
+            );
+          }
+        } else if (shareIntent.text?.trim()) {
+          const parsed = bridge.ai.parseSmsAlert
+            ? await bridge.ai.parseSmsAlert(shareIntent.text)
+            : null;
+          if (!cancelled && parsed) {
+            const existing = parseReviewInboxJson(settingsQuery.data?.review_inbox_items);
+            const next = enqueueInboxItems(existing, [
+              {
+                id: `share-text-${Date.now().toString(36)}`,
+                source: 'share',
+                createdAt: Date.now(),
+                type: parsed.type,
+                amountMinor: parsed.amountMinor,
+                merchant: parsed.merchant,
+                occurredOn: parsed.occurredOn,
+                accountId: rememberedAccountId || null,
+                categoryId: null,
+                accountHint: parsed.accountHint,
+                note: null,
+                confidence: parsed.confidence,
+              },
+            ]);
+            await bridge.settings.set('review_inbox_items', serializeReviewInboxJson(next));
+            await qc.invalidateQueries({ queryKey: ['settings'] });
+            setActiveTab('inbox');
+            setStatusMessage('Shared transaction text added to Inbox for review.');
+          }
+        }
+      } catch (error) {
+        reportError(error);
+      } finally {
+        if (!cancelled) resetShareIntent();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    hasShareIntent,
+    shareIntent,
+    resetShareIntent,
+    settingsQuery.data,
+    settingsQuery.isSuccess,
+    bridge,
+    qc,
+  ]);
+
+  useEffect(() => {
     const storedIds = settingsQuery.data?.local_notification_ids;
     if (!settingsQuery.data || settingsQuery.data.local_notifications_enabled !== 'true') return;
     for (const id of (storedIds ?? '').split(',')) {
       if (id) notifiedAlertIds.current.add(id);
     }
-    void Notifications.getPermissionsAsync().then((permission) => {
+    void Notifications.getPermissionsAsync().then(async (permission) => {
       if (!permission.granted) return;
+      const currentBillIds = new Set(
+        (recurringQuery.data ?? [])
+          .filter((rule) => !rule.deletedAt && rule.nextDueOn >= getLocalToday())
+          .map((rule) => `alert-bill-${rule.id}-${rule.nextDueOn}`),
+      );
+      void Notifications.getAllScheduledNotificationsAsync().then(async (scheduled) => {
+        for (const notification of scheduled) {
+          if (
+            notification.identifier.startsWith('tallyo-bill-') &&
+            !currentBillIds.has(notification.identifier.slice('tallyo-bill-'.length))
+          ) {
+            await Notifications.cancelScheduledNotificationAsync(notification.identifier);
+          }
+        }
+        for (const rule of recurringQuery.data ?? []) {
+          if (rule.deletedAt || rule.nextDueOn < getLocalToday()) continue;
+          const alertId = `alert-bill-${rule.id}-${rule.nextDueOn}`;
+          const identifier = `tallyo-bill-${alertId}`;
+          if (scheduled.some((notification) => notification.identifier === identifier)) continue;
+          const dueAt = new Date(`${rule.nextDueOn}T09:00:00`);
+          if (dueAt.getTime() <= Date.now()) continue;
+          await Notifications.scheduleNotificationAsync({
+            identifier,
+            content: { title: 'Tallyo reminder', body: 'A recurring item is due today.' },
+            trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: dueAt },
+          });
+        }
+      });
       const freshAlerts = localAlerts
+        .filter((alert) => alert.kind !== 'upcoming_bill')
         .filter((alert) => !notifiedAlertIds.current.has(alert.id))
         .slice(0, 4);
-      if (freshAlerts.length === 0) return;
       for (const alert of freshAlerts) {
         notifiedAlertIds.current.add(alert.id);
         const body =
-          alert.kind === 'upcoming_bill'
-            ? 'A recurring item is due soon.'
-            : alert.kind === 'budget_warning'
-              ? 'A budget is nearing its limit.'
-              : alert.kind === 'stale_backup'
-                ? 'Your encrypted backup needs attention.'
-                : alert.kind === 'sync_stuck'
-                  ? 'Some changes are waiting to sync.'
-                  : 'Review recent activity in the app.';
-        void Notifications.scheduleNotificationAsync({
+          alert.kind === 'budget_warning'
+            ? 'A budget is nearing its limit.'
+            : alert.kind === 'stale_backup'
+              ? 'Your encrypted backup needs attention.'
+              : alert.kind === 'sync_stuck'
+                ? 'Some changes are waiting to sync.'
+                : 'Review recent activity in the app.';
+        await Notifications.scheduleNotificationAsync({
           identifier: alert.id,
           content: { title: 'Tallyo reminder', body },
           trigger: null,
         });
       }
-      void bridge.settings.set(
-        'local_notification_ids',
-        [...notifiedAlertIds.current].slice(-200).join(','),
-      );
+      if (freshAlerts.length > 0) {
+        await bridge.settings.set(
+          'local_notification_ids',
+          [...notifiedAlertIds.current].slice(-200).join(','),
+        );
+      }
     });
   }, [bridge.settings, localAlerts, settingsQuery.data]);
 
@@ -613,6 +763,13 @@ function MobileShell() {
 
   function openEditModal(tx: Transaction) {
     setEditingTx(tx);
+    setEditingReceiptBase64(null);
+    void bridge.receipts
+      .getByTransactionId(tx.id)
+      .then((receipt) => {
+        setEditingReceiptBase64(receipt?.imageBytes ?? null);
+      })
+      .catch(reportError);
     setNlPhrase('');
     setReceiptText('');
     setReceiptInputOpen(false);
@@ -1745,6 +1902,7 @@ function MobileShell() {
 
         {activeTab === 'inbox' && (
           <MobileInboxTab
+            today={getLocalToday()}
             items={inboxItems}
             categories={categories}
             lockedMonths={lockedMonths}
@@ -3731,6 +3889,26 @@ function MobileShell() {
               </Pressable>
             </View>
 
+            {editingTx && editingReceiptBase64 ? (
+              <View style={{ marginBottom: 8 }}>
+                <Image
+                  source={{ uri: `data:image/jpeg;base64,${editingReceiptBase64}` }}
+                  accessibilityLabel="Attached receipt"
+                  resizeMode="contain"
+                  style={{ width: '100%', height: 180 }}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    await bridge.receipts.removeByTransactionId(editingTx.id);
+                    setEditingReceiptBase64(null);
+                  }}
+                >
+                  <Text style={{ color: palette.expense, fontSize: 12 }}>Remove receipt</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
             {!editingTx ? (
               <View>
                 <View style={styles.inlineRow}>
@@ -3752,6 +3930,43 @@ function MobileShell() {
                     style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
                   >
                     <Text style={{ color: palette.primaryText }}>Parse</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={voiceRecognizing ? 'Stop voice entry' : 'Start voice entry'}
+                    onPress={async () => {
+                      try {
+                        if (voiceRecognizing) {
+                          ExpoSpeechRecognitionModule.stop();
+                          return;
+                        }
+                        const permission =
+                          await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+                        if (!permission.granted) {
+                          setStatusMessage('Microphone and speech permission are required.');
+                          return;
+                        }
+                        if (!ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
+                          setStatusMessage(
+                            'On-device speech recognition is unavailable on this device.',
+                          );
+                          return;
+                        }
+                        ExpoSpeechRecognitionModule.start({
+                          lang: 'en-IN',
+                          interimResults: true,
+                          continuous: false,
+                          requiresOnDeviceRecognition: true,
+                        });
+                      } catch (error) {
+                        reportError(error);
+                      }
+                    }}
+                    style={[styles.chip, { borderColor: palette.border }]}
+                  >
+                    <Text style={{ color: palette.primary, fontWeight: '700' }}>
+                      {voiceRecognizing ? 'Stop' : 'Voice'}
+                    </Text>
                   </Pressable>
                 </View>
 
@@ -4360,11 +4575,13 @@ export function MobileApp() {
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <TallyoBridgeProvider bridge={bridge}>
-        <MobileShell />
-      </TallyoBridgeProvider>
-    </QueryClientProvider>
+    <ShareIntentProvider>
+      <QueryClientProvider client={queryClient}>
+        <TallyoBridgeProvider bridge={bridge}>
+          <MobileShell />
+        </TallyoBridgeProvider>
+      </QueryClientProvider>
+    </ShareIntentProvider>
   );
 }
 

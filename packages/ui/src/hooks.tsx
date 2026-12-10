@@ -107,6 +107,7 @@ export interface TallyoClientBridge {
       extractedText?: string | null;
     }): Promise<void>;
     getByTransactionId(transactionId: string): Promise<{ imageBytes: string | null } | null>;
+    removeByTransactionId(transactionId: string): Promise<void>;
   };
   merchantRules: {
     list(): Promise<MerchantRule[]>;
@@ -195,6 +196,7 @@ export interface TallyoClientBridge {
     pickScheduledFolder?(): Promise<string | null>;
     runScheduledNow?(passphrase: string): Promise<{ filePath: string; prunedCount: number } | null>;
     scheduleForSession?(passphrase: string | null): Promise<boolean>;
+    scheduleStatus?(): Promise<boolean>;
   };
   auth: {
     getState(): Promise<{ signedIn: boolean; email: string | null; deviceId: string }>;

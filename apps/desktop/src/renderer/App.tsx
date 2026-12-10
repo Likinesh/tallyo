@@ -196,6 +196,7 @@ export function DesktopApp() {
 
   // Transaction modal state (add or edit)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [editingReceiptBase64, setEditingReceiptBase64] = useState<string | null>(null);
   const [txType, setTxType] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [txAmount, setTxAmount] = useState('');
   const [txMerchant, setTxMerchant] = useState('');
@@ -546,6 +547,13 @@ export function DesktopApp() {
 
   function openEditModal(tx: Transaction) {
     setEditingTx(tx);
+    setEditingReceiptBase64(null);
+    void bridge.receipts
+      .getByTransactionId(tx.id)
+      .then((receipt) => {
+        setEditingReceiptBase64(receipt?.imageBytes ?? null);
+      })
+      .catch(reportError);
     setTxType(tx.amountMinor < 0 ? 'expense' : 'income');
     setTxAmount(String(Math.abs(tx.amountMinor) / 100));
     setTxMerchant(tx.merchant ?? '');
@@ -3116,6 +3124,26 @@ export function DesktopApp() {
                 Close
               </button>
             </div>
+
+            {editingTx && editingReceiptBase64 ? (
+              <div className="space-y-2" aria-label="Receipt Attachment">
+                <img
+                  src={`data:image/jpeg;base64,${editingReceiptBase64}`}
+                  alt="Attached receipt"
+                  className="max-h-48 rounded border border-line-subtle object-contain"
+                />
+                <button
+                  type="button"
+                  className="text-xs text-danger hover:underline"
+                  onClick={async () => {
+                    await bridge.receipts.removeByTransactionId(editingTx.id);
+                    setEditingReceiptBase64(null);
+                  }}
+                >
+                  Remove receipt
+                </button>
+              </div>
+            ) : null}
 
             {!editingTx ? (
               <div className="space-y-2">

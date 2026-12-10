@@ -313,6 +313,10 @@ export async function createDesktopBackendService(options: {
         await vault.persist();
       },
       getByTransactionId: (transactionId) => repos.receipts.getByTransactionId(transactionId),
+      removeByTransactionId: async (transactionId) => {
+        await repos.receipts.removeByTransactionId(transactionId);
+        await vault.persist();
+      },
     },
     budgets: {
       listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),

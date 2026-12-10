@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     attach: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_ATTACH, input),
     getByTransactionId: (transactionId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_GET, transactionId),
+    removeByTransactionId: (transactionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_REMOVE, transactionId),
   },
   merchantRules: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_LIST),
@@ -109,6 +111,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
       ipcRenderer.invoke(IPC_CHANNELS.BACKUP_RUN_SCHEDULED, passphrase),
     scheduleForSession: (passphrase: string | null) =>
       ipcRenderer.invoke(IPC_CHANNELS.BACKUP_SCHEDULE_SESSION, passphrase),
+    scheduleStatus: () => ipcRenderer.invoke(IPC_CHANNELS.BACKUP_SCHEDULE_STATUS),
   },
   auth: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_GET_STATE),

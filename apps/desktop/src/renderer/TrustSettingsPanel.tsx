@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   formatRecoveryKeyFromHex,
   getBackupHealth,
@@ -46,6 +46,7 @@ export function TrustSettingsPanel({
 
   const [lockPassInput, setLockPassInput] = useState('');
   const [generatedRecoveryKey, setGeneratedRecoveryKey] = useState<string | null>(null);
+  const [backupSchedulePassphrase, setBackupSchedulePassphrase] = useState('');
   const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
   const [diagnosticsText, setDiagnosticsText] = useState<string | null>(null);
 
@@ -60,6 +61,20 @@ export function TrustSettingsPanel({
   const backupHealth = getBackupHealth(settings.last_backup_exported_at, Date.now());
   const scheduledDir = settings.scheduled_backup_dir;
   const scheduleBackupForSession = bridge.backup.scheduleForSession;
+  const [backupScheduleActive, setBackupScheduleActive] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void bridge.backup
+      .scheduleStatus?.()
+      .then((scheduled) => {
+        if (active) setBackupScheduleActive(scheduled);
+      })
+      .catch(onError);
+    return () => {
+      active = false;
+    };
+  }, [bridge.backup, onError]);
 
   async function handleEnableAppLock() {
     if (!isPassphraseValidFormat(lockPassInput)) {
@@ -184,21 +199,33 @@ export function TrustSettingsPanel({
             </button>
           ) : null}
           {scheduleBackupForSession && scheduledDir ? (
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await scheduleBackupForSession(backupPassphrase);
-                  onStatus('Daily encrypted backups enabled until Tallyo closes.');
-                } catch (err) {
-                  onError(err);
-                }
-              }}
-              disabled={backupPassphrase.length < 6}
-              className="btn btn-secondary text-xs"
-            >
-              Enable Daily Backups (This Session)
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="password"
+                aria-label="Daily backup passphrase"
+                placeholder="Passphrase to resume daily backups"
+                value={backupSchedulePassphrase}
+                onChange={(event) => setBackupSchedulePassphrase(event.target.value)}
+                className="input w-auto text-xs"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await scheduleBackupForSession(backupSchedulePassphrase);
+                    setBackupSchedulePassphrase('');
+                    setBackupScheduleActive(true);
+                    onStatus('Daily encrypted backups resumed for this session.');
+                  } catch (err) {
+                    onError(err);
+                  }
+                }}
+                disabled={backupSchedulePassphrase.length < 6}
+                className="btn btn-secondary text-xs"
+              >
+                Resume Daily Backups
+              </button>
+            </div>
           ) : null}
           {scheduleBackupForSession ? (
             <button
@@ -206,6 +233,7 @@ export function TrustSettingsPanel({
               onClick={async () => {
                 try {
                   await scheduleBackupForSession(null);
+                  setBackupScheduleActive(false);
                   onStatus('Daily backups paused and the session passphrase cleared.');
                 } catch (err) {
                   onError(err);
@@ -219,8 +247,9 @@ export function TrustSettingsPanel({
         </div>
         {scheduledDir ? (
           <div className="text-xs text-ink-muted">
-            Folder: {scheduledDir}. Daily scheduling lasts only while Tallyo is open; the passphrase
-            is kept in memory and cleared on exit.
+            Folder: {scheduledDir}. Daily backups are {backupScheduleActive ? 'active' : 'paused'}{' '}
+            for this session. After restart, enter the passphrase again to resume; it stays in
+            memory only and is cleared when Tallyo closes.
           </div>
         ) : null}
       </div>

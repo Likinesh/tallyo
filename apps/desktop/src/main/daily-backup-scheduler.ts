@@ -25,6 +25,10 @@ export class DailyBackupScheduler {
     this.passphrase = null;
   }
 
+  isActive(): boolean {
+    return this.passphrase !== null;
+  }
+
   private async runBackup(): Promise<void> {
     const passphrase = this.passphrase;
     if (!passphrase || this.running) return;

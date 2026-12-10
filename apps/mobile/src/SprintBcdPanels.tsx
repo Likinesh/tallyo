@@ -178,6 +178,7 @@ export function MobileInboxTab(props: {
   palette: MobilePalette;
   onStatus: (msg: string) => void;
   onError: (err: unknown) => void;
+  today: string;
 }) {
   const bridge = useTallyoBridge();
   const qc = useQueryClient();
@@ -191,8 +192,9 @@ export function MobileInboxTab(props: {
   }
 
   async function queueDueRecurring() {
-    const today = new Date().toISOString().slice(0, 10);
-    const due = props.recurringRules.filter((rule) => !rule.deletedAt && rule.nextDueOn <= today);
+    const due = props.recurringRules.filter(
+      (rule) => !rule.deletedAt && rule.nextDueOn <= props.today,
+    );
     const drafts: ReviewInboxItem[] = due.map((rule) => ({
       id: `inb-rec-${rule.id}-${rule.nextDueOn}`,
       source: 'recurring',
@@ -377,27 +379,31 @@ export function MobileInboxTab(props: {
           Review Queue ({props.items.length})
         </Text>
         {props.items.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={async () => {
-              for (const item of props.items) {
-                await approveItem(item);
-              }
-            }}
-          >
-            <Text style={{ color: props.palette.primary, fontWeight: '700', fontSize: 12 }}>
-              Approve All
-            </Text>
-          </Pressable>
+          <View style={styles.inlineRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={async () => {
+                for (const item of props.items) await approveItem(item);
+              }}
+            >
+              <Text style={{ color: props.palette.primary, fontWeight: '700', fontSize: 12 }}>
+                Approve All
+              </Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void saveQueue([])}>
+              <Text style={{ color: props.palette.expense, fontWeight: '700', fontSize: 12 }}>
+                Reject All
+              </Text>
+            </Pressable>
+          </View>
         ) : null}
       </View>
       <Pressable accessibilityRole="button" onPress={() => void queueDueRecurring()}>
         <Text style={{ color: props.palette.primary, fontWeight: '700', fontSize: 12 }}>
           Review Due Recurring (
           {
-            props.recurringRules.filter(
-              (rule) => !rule.deletedAt && rule.nextDueOn <= new Date().toISOString().slice(0, 10),
-            ).length
+            props.recurringRules.filter((rule) => !rule.deletedAt && rule.nextDueOn <= props.today)
+              .length
           }
           )
         </Text>

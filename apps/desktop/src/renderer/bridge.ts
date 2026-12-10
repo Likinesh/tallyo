@@ -78,6 +78,8 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
     receipts: {
       attach: (input) => call('receipts.attach', input),
       getByTransactionId: (transactionId) => call('receipts.getByTransactionId', transactionId),
+      removeByTransactionId: (transactionId) =>
+        call('receipts.removeByTransactionId', transactionId),
     },
     merchantRules: {
       list: () => call('merchantRules.list'),
@@ -129,6 +131,7 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
       verifyBase64: (base64Payload, passphrase) => call('backup.verify', base64Payload, passphrase),
       restoreBase64: (base64Payload, passphrase) =>
         call('backup.restore', base64Payload, passphrase),
+      scheduleStatus: () => call('backup.scheduleStatus'),
     },
     auth: {
       getState: () => call('auth.getState'),

@@ -105,6 +105,12 @@ export async function startLocalBridgeServer(options: {
           args[1] as Parameters<typeof service.transactions.importCsvCustom>[1],
           args[2] as string,
         );
+      case 'receipts.attach':
+        return service.receipts.attach(args[0] as Parameters<typeof service.receipts.attach>[0]);
+      case 'receipts.getByTransactionId':
+        return service.receipts.getByTransactionId(args[0] as string);
+      case 'receipts.removeByTransactionId':
+        return service.receipts.removeByTransactionId(args[0] as string);
       case 'merchantRules.list':
         return service.merchantRules.list();
       case 'merchantRules.upsert':
@@ -170,6 +176,8 @@ export async function startLocalBridgeServer(options: {
         return service.backup.verifyBase64(args[0] as string, args[1] as string);
       case 'backup.restore':
         return service.backup.restoreBase64(args[0] as string, args[1] as string);
+      case 'backup.scheduleStatus':
+        return false;
       case 'auth.getState':
         return service.auth.getState();
       case 'auth.signUp':

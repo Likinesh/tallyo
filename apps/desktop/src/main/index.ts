@@ -148,6 +148,9 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   handleTrusted(IPC_CHANNELS.RECEIPT_GET, (_event, transactionId: string) =>
     service.receipts.getByTransactionId(transactionId),
   );
+  handleTrusted(IPC_CHANNELS.RECEIPT_REMOVE, (_event, transactionId: string) =>
+    service.receipts.removeByTransactionId(transactionId),
+  );
 
   ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_LIST, () => service.merchantRules.list());
   ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_UPSERT, (_e, input) =>
@@ -266,6 +269,7 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     dailyBackupScheduler.start(passphrase);
     return true;
   });
+  handleTrusted(IPC_CHANNELS.BACKUP_SCHEDULE_STATUS, () => dailyBackupScheduler.isActive());
 
   ipcMain.handle(IPC_CHANNELS.AUTH_GET_STATE, () => service.auth.getState());
   ipcMain.handle(IPC_CHANNELS.AUTH_SIGN_UP, (_e, email: string, password: string, name?: string) =>

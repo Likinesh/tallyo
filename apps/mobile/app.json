@@ -21,21 +21,7 @@
         "projectId": "0d2df0c0-5d9d-4e95-8c3c-8f4ffd12ec37"
       }
     },
-    "android": {
-      "package": "app.tallyo.mobile",
-      "intentFilters": [
-        {
-          "action": "SEND",
-          "category": ["DEFAULT"],
-          "data": [{ "mimeType": "text/plain" }]
-        },
-        {
-          "action": "SEND",
-          "category": ["DEFAULT"],
-          "data": [{ "mimeType": "image/*" }]
-        }
-      ]
-    },
+    "android": { "package": "app.tallyo.mobile" },
     "ios": {
       "bundleIdentifier": "app.tallyo.mobile"
     },
@@ -49,6 +35,19 @@
       "expo-secure-store",
       "expo-updates",
       "expo-notifications",
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": ["text/*", "image/*", "application/pdf"]
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Tallyo to transcribe a transaction draft on this device.",
+          "speechRecognitionPermission": "Allow on-device speech recognition for transaction entry."
+        }
+      ],
       [
         "expo-image-picker",
         {

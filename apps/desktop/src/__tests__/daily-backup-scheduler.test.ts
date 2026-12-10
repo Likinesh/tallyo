@@ -12,11 +12,13 @@ describe('DailyBackupScheduler', () => {
     const scheduler = new DailyBackupScheduler(createBackup, vi.fn(), 1000);
 
     scheduler.start('session-passphrase');
+    expect(scheduler.isActive()).toBe(true);
     await vi.waitFor(() => expect(createBackup).toHaveBeenCalledTimes(1));
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(createBackup).toHaveBeenNthCalledWith(2, 'session-passphrase');
     scheduler.stop();
+    expect(scheduler.isActive()).toBe(false);
   });
 
   it('stops future backups and clears the session passphrase', async () => {
@@ -30,6 +32,7 @@ describe('DailyBackupScheduler', () => {
     await vi.advanceTimersByTimeAsync(3000);
 
     expect(createBackup).toHaveBeenCalledTimes(1);
+    expect(scheduler.isActive()).toBe(false);
   });
 
   it('rejects short passphrases without scheduling a backup', () => {

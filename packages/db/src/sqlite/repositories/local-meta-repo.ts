@@ -140,5 +140,12 @@ export function createReceiptsRepo(db: TallyoSqliteDb) {
         .limit(1);
       return rows[0] ?? null;
     },
+
+    /** Remove a local-only receipt attachment from the encrypted vault. */
+    async removeByTransactionId(transactionId: string): Promise<void> {
+      await db
+        .delete(receiptAttachmentsTable)
+        .where(eq(receiptAttachmentsTable.transactionId, transactionId));
+    },
   };
 }
