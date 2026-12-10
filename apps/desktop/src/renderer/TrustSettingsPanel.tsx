@@ -17,6 +17,7 @@ interface TrustSettingsPanelProps {
   backupPayload: string;
   backupPassphrase: string;
   onLockNow: () => void;
+  onRefreshSignIn: () => void;
   onStatus: (msg: string) => void;
   onError: (err: unknown) => void;
 }
@@ -37,6 +38,7 @@ export function TrustSettingsPanel({
   backupPayload,
   backupPassphrase,
   onLockNow,
+  onRefreshSignIn,
   onStatus,
   onError,
 }: TrustSettingsPanelProps) {
@@ -448,9 +450,14 @@ export function TrustSettingsPanel({
             </button>
           </div>
         ) : (
-          <p className="text-xs text-ink-muted">
-            Sign in above to view active devices or revoke sessions remotely.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Sign in above to view active devices or revoke sessions remotely.
+            </p>
+            <button type="button" onClick={onRefreshSignIn} className="btn btn-secondary text-xs text-accent-text">
+              Refresh Sign In
+            </button>
+          </div>
         )}
       </div>
     </div>

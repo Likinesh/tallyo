@@ -505,6 +505,41 @@ export function createTransactionsRepo(ctx: RepoContext) {
       });
     },
 
+    /** Permanently remove a transaction already in Trash (and linked transfer legs). */
+    async permanentlyDelete(id: string): Promise<{ deletedCount: number }> {
+      return ctx.db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(transactionsTable)
+          .where(and(eq(transactionsTable.id, id), isNotNull(transactionsTable.deletedAt)))
+          .limit(1);
+        const existing = rows[0];
+        if (!existing) {
+          throw new NotFoundError('Transaction', id);
+        }
+
+        const targets = existing.transferGroupId
+          ? await tx
+              .select()
+              .from(transactionsTable)
+              .where(
+                and(
+                  eq(transactionsTable.transferGroupId, existing.transferGroupId),
+                  isNotNull(transactionsTable.deletedAt),
+                ),
+              )
+          : [existing];
+
+        for (const target of targets) {
+          await tx
+            .delete(transactionTagsTable)
+            .where(eq(transactionTagsTable.transactionId, target.id));
+          await tx.delete(transactionsTable).where(eq(transactionsTable.id, target.id));
+        }
+        return { deletedCount: targets.length };
+      });
+    },
+
     /** Create two linked transfer rows in one atomic transaction. */
     async createTransfer(
       rawInput: CreateTransferInput,

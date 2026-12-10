@@ -103,11 +103,21 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'settings', label: 'Settings' },
 ];
 
+const SIDEBAR_GROUPS: readonly { label: string; tabIds: readonly TallyoTab[] }[] = [
+  { label: 'Overview', tabIds: ['dashboard', 'inbox', 'canvas'] },
+  { label: 'Money Management', tabIds: ['transactions', 'accounts', 'categories'] },
+  { label: 'Planning', tabIds: ['budgets', 'goals'] },
+  { label: 'Insights', tabIds: ['reports', 'forecast', 'anomalies', 'subscriptions'] },
+  { label: 'Data & Sync', tabIds: ['import-export', 'sync-backup'] },
+  { label: 'Intelligence', tabIds: ['insights', 'finance-chat'] },
+  { label: 'System', tabIds: ['settings'] },
+];
+
 function DesktopAccessGate(props: {
   bridge: TallyoClientBridge;
   onComplete: () => void;
 }) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -115,6 +125,10 @@ function DesktopAccessGate(props: {
   const submit = async () => {
     try {
       setError(null);
+      if (mode === 'forgot') {
+        setError('Password reset is not connected to the server yet.');
+        return;
+      }
       if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
       else await props.bridge.auth.signIn(email, password);
       await props.bridge.settings.set('access_mode', 'signed-in');
@@ -139,12 +153,14 @@ function DesktopAccessGate(props: {
           <p className="mt-6 text-sm text-ink-muted">Private local-first finance tracking with sync only when you choose it.</p>
         </div>
         <div className="card space-y-4">
-          <h2 className="text-2xl font-bold">{mode === 'signin' ? 'Welcome back' : 'Create your account'}</h2>
+          <h2 className="text-2xl font-bold">{mode === 'signin' ? 'Welcome back' : mode === 'forgot' ? 'Reset your password' : 'Create your account'}</h2>
+          {mode === 'forgot' ? <p className="text-sm text-ink-muted">Enter your email to request a password reset link.</p> : null}
           {mode === 'signup' ? <input className="input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} /> : null}
           <input className="input" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <input className="input" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          {mode !== 'forgot' ? <input className="input" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} /> : null}
           {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-          <button type="button" className="btn btn-primary w-full" onClick={() => void submit()}>{mode === 'signin' ? 'Sign in' : 'Create account'}</button>
+          <button type="button" className="btn btn-primary w-full" onClick={() => void submit()}>{mode === 'signin' ? 'Sign in' : mode === 'forgot' ? 'Request reset link' : 'Create account'}</button>
+          {mode === 'signin' ? <button type="button" className="w-full text-sm font-semibold text-accent-text" onClick={() => setMode('forgot')}>Forgot password?</button> : null}
           <button type="button" className="btn btn-secondary w-full" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>{mode === 'signin' ? 'Create an account' : 'Back to sign in'}</button>
           <button type="button" className="w-full text-sm font-semibold text-accent-text" onClick={() => void continueAsGuest()}>Continue as guest · local data expires in 48 hours</button>
         </div>
@@ -207,6 +223,7 @@ export function DesktopApp() {
   const [customViewName, setCustomViewName] = useState('');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
   const [pageOffset, setPageOffset] = useState(0);
   const pageSize = 50;
@@ -290,6 +307,23 @@ export function DesktopApp() {
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [suggestedCategoryHint, setSuggestedCategoryHint] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!statusBanner) return;
+    const timeoutId = window.setTimeout(() => setStatusBanner(null), 7000);
+    return () => window.clearTimeout(timeoutId);
+  }, [statusBanner]);
+
+  useEffect(() => {
+    const activeGroup = SIDEBAR_GROUPS.find((group) => group.tabIds.includes(activeTab));
+    if (!activeGroup) return;
+    setCollapsedGroups((current) => {
+      if (!current.has(activeGroup.label)) return current;
+      const next = new Set(current);
+      next.delete(activeGroup.label);
+      return next;
+    });
+  }, [activeTab]);
 
   // Account creation & edit form state
   const [newAccName, setNewAccName] = useState('');
@@ -1125,13 +1159,13 @@ export function DesktopApp() {
 
   return (
     <div style={{ fontSize: `${Math.round(16 * fontScale)}px` }}>
-      <div className="flex min-h-screen bg-base text-ink">
+      <div className="flex h-screen min-h-0 overflow-hidden bg-base text-ink">
         {/* Sidebar */}
         <aside
           aria-label="Primary Navigation"
-          className="w-60 shrink-0 border-r border-line-subtle bg-surface p-4"
+          className="tallyo-sidebar flex h-full w-60 shrink-0 flex-col overflow-hidden border-r border-line-subtle bg-surface p-4"
         >
-          <div className="mb-6 flex items-center justify-between gap-2">
+          <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
             <div>
               <h1 className="font-display text-xl font-semibold text-accent-text">Tallyo</h1>
               <p className="text-xs text-ink-muted">Private Ledger</p>
@@ -1149,29 +1183,53 @@ export function DesktopApp() {
             type="button"
             data-testid="quick-add-btn"
             onClick={openAddModal}
-            className="btn btn-primary mb-4 w-full"
+            className="btn btn-primary mb-4 w-full shrink-0"
           >
             + Add Transaction
           </button>
 
-          <nav className="space-y-1">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`nav-${tab.id}`}
-                aria-current={activeTab === tab.id ? 'page' : undefined}
-                onClick={() => setActiveTab(tab.id)}
-                className="nav-item w-full text-left text-sm font-medium"
-              >
-                {tab.id === 'inbox' && inboxItems.length > 0
-                  ? `${tab.label} (${inboxItems.length})`
-                  : tab.label}
-              </button>
+          <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1">
+            {SIDEBAR_GROUPS.map((group) => (
+              <div key={group.label} className="sidebar-group">
+                <button
+                  type="button"
+                  className="sidebar-group-label w-full text-left"
+                  aria-expanded={!collapsedGroups.has(group.label)}
+                  onClick={() =>
+                    setCollapsedGroups((current) => {
+                      const next = new Set(current);
+                      if (next.has(group.label)) next.delete(group.label);
+                      else next.add(group.label);
+                      return next;
+                    })
+                  }
+                >
+                  <span>{group.label}</span>
+                  <span aria-hidden="true">{collapsedGroups.has(group.label) ? '+' : '−'}</span>
+                </button>
+                {!collapsedGroups.has(group.label) && group.tabIds.map((tabId) => {
+                  const tab = TABS.find((item) => item.id === tabId);
+                  if (!tab) return null;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      data-testid={`nav-${tab.id}`}
+                      aria-current={activeTab === tab.id ? 'page' : undefined}
+                      onClick={() => setActiveTab(tab.id)}
+                      className="nav-item w-full text-left text-sm font-medium"
+                    >
+                      {tab.id === 'inbox' && inboxItems.length > 0
+                        ? `${tab.label} (${inboxItems.length})`
+                        : tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             ))}
           </nav>
 
-          <div className="mt-6 space-y-3 border-t border-line-subtle pt-4">
+          <div className="mt-6 shrink-0 space-y-3 border-t border-line-subtle pt-4">
             <label className="block text-xs font-medium text-ink-muted">
               Active Month
               <input
@@ -1236,7 +1294,8 @@ export function DesktopApp() {
         </aside>
 
         {/* Main content */}
-        <main className="mx-auto max-w-[1200px] flex-1 p-6">
+        <main className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[1200px] p-6">
           {statusBanner ? (
             <div
               role="status"
@@ -1576,6 +1635,22 @@ export function DesktopApp() {
                               className="text-xs font-semibold text-accent-text hover:underline"
                             >
                               Restore
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm('Permanently delete this transaction? This cannot be undone.')) return;
+                                try {
+                                  await bridge.transactions.permanentlyDelete(tx.id);
+                                  await qc.invalidateQueries();
+                                  setStatusBanner('Transaction permanently deleted.');
+                                } catch (err) {
+                                  reportError(err);
+                                }
+                              }}
+                              className="text-xs font-semibold text-danger hover:underline"
+                            >
+                              Permanently Delete
                             </button>
                           </div>
                         </div>
@@ -2894,17 +2969,35 @@ export function DesktopApp() {
             </section>
           )}
 
-          {(activeTab === 'reports' || activeTab === 'forecast') && (
-            <section className="space-y-4" aria-label={activeTab === 'reports' ? 'Reports' : 'Forecast'}>
+          {activeTab === 'reports' && (
+            <section className="space-y-4" aria-label="Reports">
               <h2 className="text-2xl font-bold">
-                {activeTab === 'reports' ? 'Reports & Trends' : 'Forecast & Safe-to-spend'}
+                Reports &amp; Trends
               </h2>
               <div className="grid gap-4 md:grid-cols-3">
-                <div className="card"><div className="kpi-label">Projected month-end</div><div className="kpi-value mt-2">{money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}</div></div>
-                <div className="card"><div className="kpi-label">Safe to spend today</div><div className="kpi-value mt-2 text-accent-text">{money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}</div></div>
+                <div className="card"><div className="kpi-label">Income this month</div><div className="kpi-value mt-2 text-positive">{money(dashboardQuery.data?.totals.incomeMinor ?? 0)}</div></div>
+                <div className="card"><div className="kpi-label">Spent this month</div><div className="kpi-value mt-2">{money(dashboardQuery.data?.totals.expenseMinor ?? 0)}</div></div>
                 <div className="card"><div className="kpi-label">Top category</div><div className="mt-2 font-semibold">{dashboardQuery.data?.breakdown[0]?.categoryName ?? 'No data'}</div></div>
               </div>
               <div className="card"><h3 className="mb-3 font-semibold">Monthly trend</h3><div className="grid gap-2 md:grid-cols-6">{(dashboardQuery.data?.trends ?? []).map((pt) => <div key={pt.month} className="rounded-lg border border-line-subtle bg-raised p-3 text-xs"><div className="font-semibold text-ink-muted">{pt.month}</div><div className="num text-positive">+{money(pt.incomeMinor)}</div><div className="num">−{money(pt.expenseMinor)}</div></div>)}</div></div>
+            </section>
+          )}
+
+          {activeTab === 'forecast' && (
+            <section className="space-y-4" aria-label="Forecast and Safe-to-spend">
+              <header>
+                <h2 className="text-2xl font-bold">Forecast &amp; Safe-to-spend</h2>
+                <p className="mt-1 text-sm text-ink-muted">Plan ahead using your current balance and upcoming commitments.</p>
+              </header>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="card"><div className="kpi-label">Safe to spend today</div><div className="kpi-value mt-2 text-accent-text">{money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}</div><p className="mt-2 text-xs text-ink-muted">Daily variable-spend allowance</p></div>
+                <div className="card"><div className="kpi-label">Projected month-end</div><div className="kpi-value mt-2">{money(dashboardQuery.data?.forecast.projectedEndBalanceMinor ?? 0)}</div><p className="mt-2 text-xs text-ink-muted">{dashboardQuery.data?.forecast.daysRemainingInMonth ?? 0} days remaining</p></div>
+                <div className="card"><div className="kpi-label">Upcoming recurring</div><div className="kpi-value mt-2">{money(dashboardQuery.data?.forecast.upcomingRecurringNetMinor ?? 0)}</div><p className="mt-2 text-xs text-ink-muted">Scheduled net impact</p></div>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="card"><h3 className="mb-3 font-semibold">Confidence range</h3><div className="flex flex-wrap items-end gap-3"><div className="kpi-value">{money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)}</div><span className="pb-1 text-ink-muted">to</span><div className="kpi-value text-accent-text">{money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}</div></div><p className="mt-3 text-sm text-ink-muted">A range accounts for normal spending variation.</p></div>
+                <div className="card"><h3 className="mb-3 font-semibold">Forecast inputs</h3><div className="space-y-2 text-sm"><div className="flex justify-between"><span>Current balance</span><span className="num font-semibold">{money(dashboardQuery.data?.forecast.currentBalanceMinor ?? 0)}</span></div><div className="flex justify-between"><span>Average daily variable spend</span><span className="num font-semibold">{money(dashboardQuery.data?.forecast.averageDailyVariableSpendMinor ?? 0)}</span></div></div></div>
+              </div>
             </section>
           )}
 
@@ -2924,10 +3017,50 @@ export function DesktopApp() {
             <section className="space-y-4" aria-label="Subscriptions"><h2 className="text-2xl font-bold">Subscriptions</h2><SubscriptionManagerPanel detections={dashboardQuery.data?.anomalies.subscriptions ?? []} plans={parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans)} onSave={async (plan) => { const plans = parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans); await bridge.settings.set('subscription_plans', JSON.stringify(upsertSubscriptionPlan(plans, plan))); await qc.invalidateQueries({ queryKey: ['settings'] }); }} /></section>
           )}
 
-          {(activeTab === 'import-export' || activeTab === 'sync-backup') && (
-            <section className="space-y-4" aria-label={activeTab === 'import-export' ? 'Import and Export' : 'Sync and Backup'}>
-              <h2 className="text-2xl font-bold">{activeTab === 'import-export' ? 'Import & Export' : 'Sync, Devices & Backup'}</h2>
-              <div className="card space-y-3"><p className="text-sm text-ink-2">{activeTab === 'import-export' ? 'Import HDFC, ICICI, SBI, UPI, or Tallyo CSV statements and export a round-trip copy.' : 'Manage encrypted backups, connected devices, offline changes, and cloud sync.'}</p><div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" onClick={() => setActiveTab(activeTab === 'import-export' ? 'transactions' : 'settings')}>{activeTab === 'import-export' ? 'Open transaction import' : 'Open sync & backup settings'}</button></div></div>
+          {activeTab === 'import-export' && (
+            <section className="space-y-4" aria-label="Import and Export">
+              <header>
+                <h2 className="text-2xl font-bold">Transactions</h2>
+                <p className="mt-1 text-sm text-ink-muted">Bring statements in and take data out</p>
+              </header>
+              <div className="card min-h-[640px] space-y-6 rounded-[22px] p-8">
+                <div>
+                  <h3 className="text-xl font-bold">csv</h3>
+                  <p className="mt-2 text-sm text-ink-muted">Bring statements in and take data out</p>
+                </div>
+                <div className="space-y-4">
+                  {[
+                    ['Upload statement', 'Review and continue', 'transactions'],
+                    ['Map columns', 'View details', 'transactions'],
+                    ['Review duplicates', 'View details', 'transactions'],
+                  ].map(([title, detail, destination], index) => (
+                    <button
+                      key={title}
+                      type="button"
+                      onClick={() => setActiveTab(destination as TallyoTab)}
+                      className={`design-flow-row ${index === 0 ? 'design-flow-row-active' : ''}`}
+                    >
+                      <span>
+                        <span className="block text-base font-semibold text-ink">{title}</span>
+                        <span className="mt-1 block text-xs text-ink-muted">{detail}</span>
+                      </span>
+                      <span className="text-2xl font-bold text-accent-text">›</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-1 items-end justify-end">
+                  <button type="button" className="btn btn-primary min-w-56" onClick={() => setActiveTab('transactions')}>
+                    Continue
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'sync-backup' && (
+            <section className="space-y-4" aria-label="Sync and Backup">
+              <h2 className="text-2xl font-bold">Sync, Devices & Backup</h2>
+              <div className="card space-y-3"><p className="text-sm text-ink-2">Manage encrypted backups, connected devices, offline changes, and cloud sync.</p><div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" onClick={() => setActiveTab('settings')}>Open sync & backup settings</button></div></div>
             </section>
           )}
 
@@ -3221,11 +3354,13 @@ export function DesktopApp() {
                 backupPayload={backupPayload}
                 backupPassphrase={backupPassphrase}
                 onLockNow={() => setAppLocked(true)}
+                onRefreshSignIn={() => setAccessRequired(true)}
                 onStatus={setStatusBanner}
                 onError={reportError}
               />
             </section>
           )}
+          </div>
         </main>
       </div>
 

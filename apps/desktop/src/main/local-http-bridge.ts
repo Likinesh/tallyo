@@ -75,6 +75,8 @@ export async function startLocalBridgeServer(options: {
         return service.transactions.listTrash(args[0] as number | undefined);
       case 'transactions.restore':
         return service.transactions.restore(args[0] as string);
+      case 'transactions.permanentlyDelete':
+        return service.transactions.permanentlyDelete(args[0] as string);
       case 'transactions.createTransfer':
         return service.transactions.createTransfer(
           args[0] as Parameters<typeof service.transactions.createTransfer>[0],

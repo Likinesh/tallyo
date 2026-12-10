@@ -75,6 +75,7 @@ export interface TallyoClientBridge {
     bulkSoftDelete(ids: readonly string[]): Promise<{ deletedCount: number }>;
     listTrash(limit?: number): Promise<Transaction[]>;
     restore(id: string): Promise<Transaction[]>;
+    permanentlyDelete(id: string): Promise<{ deletedCount: number }>;
     createTransfer(
       input: CreateTransferInput,
     ): Promise<{ outgoing: Transaction; incoming: Transaction }>;

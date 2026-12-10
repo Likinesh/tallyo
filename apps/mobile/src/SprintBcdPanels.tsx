@@ -855,6 +855,7 @@ export function MobileTrustSettingsSection(props: {
   backupPassphrase: string;
   palette: MobilePalette;
   onLockNow: () => void;
+  onRefreshSignIn: () => void;
   onStatus: (msg: string) => void;
   onError: (err: unknown) => void;
 }) {
@@ -1091,7 +1092,17 @@ export function MobileTrustSettingsSection(props: {
               Sign Out Everywhere
             </Text>
           </Pressable>
-        ) : null}
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={props.onRefreshSignIn}
+            style={{ marginTop: 8 }}
+          >
+            <Text style={{ color: props.palette.primary, fontWeight: '700', fontSize: 12 }}>
+              Refresh Sign In
+            </Text>
+          </Pressable>
+        )}
       </View>
     </>
   );

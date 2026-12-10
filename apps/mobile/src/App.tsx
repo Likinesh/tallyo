@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
+  Alert,
   Modal,
   Platform,
   Pressable,
@@ -131,7 +132,7 @@ const ACCOUNT_TYPES: readonly AccountType[] = [
 ];
 
 function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -139,6 +140,10 @@ function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =>
   const submit = async () => {
     try {
       setError(null);
+      if (mode === 'forgot') {
+        setError('Password reset is not connected to the server yet.');
+        return;
+      }
       if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
       else await props.bridge.auth.signIn(email, password);
       await props.bridge.settings.set('access_mode', 'signed-in');
@@ -154,7 +159,7 @@ function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =>
     await props.bridge.settings.set('access_mode', 'guest');
     props.onComplete();
   };
-  return <SafeAreaView style={{ flex: 1, backgroundColor: '#1a120e', padding: 24, justifyContent: 'center' }}><Text style={{ color: '#d4af6a', fontSize: 34, fontWeight: '800' }}>Tallyo</Text><Text style={{ color: '#f4eadb', fontSize: 22, fontWeight: '700', marginTop: 12 }}>A calmer way to understand your money.</Text><View style={{ backgroundColor: '#241812', borderRadius: 20, padding: 20, marginTop: 28, gap: 10 }}>{mode === 'signup' ? <TextInput placeholder="Name" placeholderTextColor="#9c8872" value={name} onChangeText={setName} style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /> : null}<TextInput placeholder="Email" placeholderTextColor="#9c8872" value={email} onChangeText={setEmail} autoCapitalize="none" style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /><TextInput placeholder="Password" placeholderTextColor="#9c8872" value={password} onChangeText={setPassword} secureTextEntry style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} />{error ? <Text style={{ color: '#d0584b' }}>{error}</Text> : null}<Pressable onPress={() => void submit()} style={{ backgroundColor: '#d4af6a', padding: 14, borderRadius: 10 }}><Text style={{ color: '#1a120e', fontWeight: '800', textAlign: 'center' }}>{mode === 'signin' ? 'Sign in' : 'Create account'}</Text></Pressable><Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}><Text style={{ color: '#e4c98a', textAlign: 'center' }}>{mode === 'signin' ? 'Create an account' : 'Back to sign in'}</Text></Pressable><Pressable onPress={() => void guest()}><Text style={{ color: '#9bb07a', textAlign: 'center', fontWeight: '700' }}>Continue as guest · expires in 48 hours</Text></Pressable></View></SafeAreaView>;
+  return <SafeAreaView style={{ flex: 1, backgroundColor: '#1a120e', padding: 24, justifyContent: 'center' }}><Text style={{ color: '#d4af6a', fontSize: 34, fontWeight: '800' }}>Tallyo</Text><Text style={{ color: '#f4eadb', fontSize: 22, fontWeight: '700', marginTop: 12 }}>A calmer way to understand your money.</Text><View style={{ backgroundColor: '#241812', borderRadius: 20, padding: 20, marginTop: 28, gap: 10 }}>{mode === 'signup' ? <TextInput placeholder="Name" placeholderTextColor="#9c8872" value={name} onChangeText={setName} style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /> : null}<TextInput placeholder="Email" placeholderTextColor="#9c8872" value={email} onChangeText={setEmail} autoCapitalize="none" style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} />{mode !== 'forgot' ? <TextInput placeholder="Password" placeholderTextColor="#9c8872" value={password} onChangeText={setPassword} secureTextEntry style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /> : null}{error ? <Text style={{ color: '#d0584b' }}>{error}</Text> : null}<Pressable onPress={() => void submit()} style={{ backgroundColor: '#d4af6a', padding: 14, borderRadius: 10 }}><Text style={{ color: '#1a120e', fontWeight: '800', textAlign: 'center' }}>{mode === 'signin' ? 'Sign in' : mode === 'forgot' ? 'Request reset link' : 'Create account'}</Text></Pressable>{mode === 'signin' ? <Pressable onPress={() => setMode('forgot')}><Text style={{ color: '#e4c98a', textAlign: 'center' }}>Forgot password?</Text></Pressable> : null}<Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}><Text style={{ color: '#e4c98a', textAlign: 'center' }}>{mode === 'signin' ? 'Create an account' : 'Back to sign in'}</Text></Pressable><Pressable onPress={() => void guest()}><Text style={{ color: '#9bb07a', textAlign: 'center', fontWeight: '700' }}>Continue as guest · expires in 48 hours</Text></Pressable></View></SafeAreaView>;
 }
 const RECURRING_FREQUENCIES: readonly RecurringFrequency[] = [
   'daily',
@@ -342,6 +347,7 @@ function MobileShell() {
   const [bulkCategoryId, setBulkCategoryId] = useState('');
   const [customViewName, setCustomViewName] = useState('');
   const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
@@ -473,6 +479,12 @@ function MobileShell() {
 
   // Settings / Sync / Backup / OTA state
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!statusMessage) return;
+    const timeoutId = setTimeout(() => setStatusMessage(null), 7000);
+    return () => clearTimeout(timeoutId);
+  }, [statusMessage]);
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [backupPayload, setBackupPayload] = useState('');
   const [authEmail, setAuthEmail] = useState('');
@@ -1646,6 +1658,14 @@ function MobileShell() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
       <View style={[styles.header, { borderBottomColor: palette.border }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open navigation menu"
+          onPress={() => setMobileMenuOpen(true)}
+          style={[styles.menuButton, { backgroundColor: palette.surfaceMuted, borderColor: palette.border }]}
+        >
+          <Text style={{ color: palette.text, fontSize: 22, fontWeight: '700' }}>☰</Text>
+        </Pressable>
         <View>
           <Text
             accessibilityRole="header"
@@ -1720,32 +1740,6 @@ function MobileShell() {
           </Pressable>
         </View>
       ) : null}
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabBar}>
-        {tabs.map((t) => (
-          <Pressable
-            key={t.id}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === t.id }}
-            onPress={() => setActiveTab(t.id)}
-            style={[
-              styles.tabPill,
-              {
-                backgroundColor: activeTab === t.id ? palette.primary : palette.surfaceMuted,
-              },
-            ]}
-          >
-            <Text
-              style={{
-                color: activeTab === t.id ? palette.primaryText : palette.text,
-                fontWeight: '600',
-              }}
-            >
-              {t.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
 
       <View style={styles.body}>
         {activeTab === 'dashboard' && (
@@ -2068,6 +2062,35 @@ function MobileShell() {
                       >
                         <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
                           Restore
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() =>
+                          Alert.alert(
+                            'Permanently delete?',
+                            'This transaction cannot be recovered.',
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Delete permanently',
+                                style: 'destructive',
+                                onPress: () =>
+                                  void bridge.transactions
+                                    .permanentlyDelete(tx.id)
+                                    .then(async () => {
+                                      triggerHaptic();
+                                      await qc.invalidateQueries();
+                                      setStatusMessage('Transaction permanently deleted.');
+                                    })
+                                    .catch(reportError),
+                              },
+                            ],
+                          )
+                        }
+                      >
+                        <Text style={{ color: palette.expense, fontWeight: '700', fontSize: 12 }}>
+                          Delete permanently
                         </Text>
                       </Pressable>
                     </View>
@@ -3940,6 +3963,7 @@ function MobileShell() {
               settings={settingsQuery.data ?? {}}
               signedIn={Boolean(authStateQuery.data?.signedIn)}
               currentDeviceId={authStateQuery.data?.deviceId ?? ''}
+              onRefreshSignIn={() => setAccessRequired(true)}
               backupPayload={backupPayload}
               backupPassphrase={backupPassphrase}
               palette={palette}
@@ -3969,6 +3993,58 @@ function MobileShell() {
           </ScrollView>
         )}
       </View>
+
+      <Modal
+        visible={mobileMenuOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setMobileMenuOpen(false)}
+      >
+        <View style={styles.drawerBackdrop}>
+          <View style={[styles.drawer, { backgroundColor: palette.surface }]}>
+            <View style={styles.rowBetween}>
+              <View>
+                <Text style={{ color: palette.primary, fontSize: 24, fontWeight: '800' }}>Tallyo</Text>
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>Private Ledger</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close navigation menu" onPress={() => setMobileMenuOpen(false)} style={styles.menuButton}>
+                <Text style={{ color: palette.text, fontSize: 20 }}>×</Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={{ paddingVertical: 16 }}>
+              {[
+                ['Overview', ['dashboard', 'inbox', 'canvas']],
+                ['Money Management', ['transactions', 'accounts', 'categories']],
+                ['Planning', ['budgets', 'goals']],
+                ['Insights', ['reports', 'forecast', 'anomalies', 'subscriptions']],
+                ['Data & Sync', ['import-export', 'sync-backup']],
+                ['Intelligence', ['insights', 'finance-chat']],
+                ['System', ['settings']],
+              ].map(([group, ids]) => (
+                <View key={String(group)} style={styles.drawerGroup}>
+                  <Text style={{ color: palette.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 1 }}>{String(group).toUpperCase()}</Text>
+                  {(ids as string[]).map((id) => {
+                    const tab = tabs.find((item) => item.id === id);
+                    if (!tab) return null;
+                    return (
+                      <Pressable
+                        key={id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: activeTab === tab.id }}
+                        onPress={() => { setActiveTab(tab.id); setMobileMenuOpen(false); }}
+                        style={[styles.drawerItem, { backgroundColor: activeTab === tab.id ? palette.primary : 'transparent' }]}
+                      >
+                        <Text style={{ color: activeTab === tab.id ? palette.primaryText : palette.text, fontWeight: '700', fontSize: 14 }}>{tab.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+          <Pressable style={styles.drawerDismiss} accessibilityLabel="Close navigation menu" onPress={() => setMobileMenuOpen(false)} />
+        </View>
+      </Modal>
 
       {/* Fast Add / Edit / Transfer Transaction Bottom Sheet */}
       <Modal visible={quickAddOpen} animationType="slide" transparent>
@@ -4703,6 +4779,12 @@ const styles = StyleSheet.create({
   tabBar: { maxHeight: 52, paddingHorizontal: 12, paddingVertical: 8 },
   tabPill: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, marginRight: 8 },
   body: { flex: 1, padding: 16 },
+  menuButton: { minWidth: 44, minHeight: 44, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: 8 },
+  drawerBackdrop: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.45)' },
+  drawer: { width: '82%', padding: 20, paddingTop: 16 },
+  drawerDismiss: { flex: 1 },
+  drawerGroup: { marginBottom: 18, gap: 4 },
+  drawerItem: { minHeight: 44, borderRadius: 10, justifyContent: 'center', paddingHorizontal: 14 },
   card: { padding: 16, borderRadius: 12, borderWidth: 1, marginBottom: 12 },
   rowCard: {
     flexDirection: 'row',

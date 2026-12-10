@@ -210,6 +210,7 @@ export async function createMobileBridge(options: {
       bulkSoftDelete: (ids: readonly string[]) => repos.transactions.bulkSoftDelete(ids),
       listTrash: (limit?: number) => repos.transactions.listTrash(limit),
       restore: (id: string) => repos.transactions.restore(id),
+      permanentlyDelete: (id: string) => repos.transactions.permanentlyDelete(id),
       createTransfer: (input: CreateTransferInput) => repos.transactions.createTransfer(input),
       exportCsv: async () => {
         const [accounts, categories, allTxs] = await Promise.all([

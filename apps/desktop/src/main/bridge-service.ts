@@ -199,6 +199,8 @@ export async function createDesktopBackendService(options: {
         persistWrite(() => repos.transactions.bulkSoftDelete(ids)),
       listTrash: (limit?: number) => repos.transactions.listTrash(limit),
       restore: (id: string) => persistWrite(() => repos.transactions.restore(id)),
+      permanentlyDelete: (id: string) =>
+        persistWrite(() => repos.transactions.permanentlyDelete(id)),
       createTransfer: (input: CreateTransferInput) =>
         persistWrite(() => repos.transactions.createTransfer(input)),
       exportCsv: async () => {

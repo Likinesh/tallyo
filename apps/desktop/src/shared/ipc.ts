@@ -17,6 +17,7 @@ export const IPC_CHANNELS = {
   TX_BULK_DELETE: 'tallyo:transactions:bulkSoftDelete',
   TX_LIST_TRASH: 'tallyo:transactions:listTrash',
   TX_RESTORE: 'tallyo:transactions:restore',
+  TX_PERMANENT_DELETE: 'tallyo:transactions:permanentDelete',
   TX_CREATE_TRANSFER: 'tallyo:transactions:createTransfer',
   TX_EXPORT_CSV: 'tallyo:transactions:exportCsv',
   TX_PREVIEW_CSV: 'tallyo:transactions:previewCsv',

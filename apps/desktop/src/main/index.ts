@@ -121,6 +121,9 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     service.transactions.listTrash(limit),
   );
   ipcMain.handle(IPC_CHANNELS.TX_RESTORE, (_e, id: string) => service.transactions.restore(id));
+  ipcMain.handle(IPC_CHANNELS.TX_PERMANENT_DELETE, (_e, id: string) =>
+    service.transactions.permanentlyDelete(id),
+  );
   ipcMain.handle(IPC_CHANNELS.TX_CREATE_TRANSFER, (_e, input) =>
     service.transactions.createTransfer(input),
   );

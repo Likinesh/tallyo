@@ -350,6 +350,12 @@ describe('SQLite repositories and change_log invariants', () => {
       expect(restored?.deletedAt).toBeNull();
       expect(restored?.categoryId).toBe(travelCatId);
 
+      await repos.transactions.softDelete(smallUncat.id);
+      expect((await repos.transactions.listTrash()).map((t) => t.id)).toEqual([smallUncat.id]);
+      await repos.transactions.permanentlyDelete(smallUncat.id);
+      expect(await repos.transactions.getById(smallUncat.id)).toBeNull();
+      expect(await repos.transactions.listTrash()).toEqual([]);
+
       const activity = await repos.changeLog.listRecent(0, 50);
       expect(activity.length).toBeGreaterThan(0);
     } finally {

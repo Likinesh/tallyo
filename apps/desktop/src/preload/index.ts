@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
       ipcRenderer.invoke(IPC_CHANNELS.TX_BULK_DELETE, ids),
     listTrash: (limit?: number) => ipcRenderer.invoke(IPC_CHANNELS.TX_LIST_TRASH, limit),
     restore: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.TX_RESTORE, id),
+    permanentlyDelete: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.TX_PERMANENT_DELETE, id),
     createTransfer: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.TX_CREATE_TRANSFER, input),
     exportCsv: () => ipcRenderer.invoke(IPC_CHANNELS.TX_EXPORT_CSV),
     previewCsv: (csvText: string, preset: string, accountId: string) =>

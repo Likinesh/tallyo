@@ -64,6 +64,7 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
       bulkSoftDelete: (ids) => call('transactions.bulkSoftDelete', ids),
       listTrash: (limit) => call('transactions.listTrash', limit),
       restore: (id) => call('transactions.restore', id),
+      permanentlyDelete: (id) => call('transactions.permanentlyDelete', id),
       createTransfer: (input) => call('transactions.createTransfer', input),
       exportCsv: () => call('transactions.exportCsv'),
       previewCsv: (csvText, preset, accountId) =>
