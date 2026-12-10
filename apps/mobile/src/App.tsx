@@ -2014,22 +2014,36 @@ function MobileShell() {
               </ScrollView>
             ) : txSubView === 'activity' ? (
               <ScrollView>
-                {(activityQuery.data ?? []).map((entry) => (
-                  <View
-                    key={entry.seq}
-                    style={[
-                      styles.rowCard,
-                      { backgroundColor: palette.surface, borderColor: palette.border },
-                    ]}
-                  >
-                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
-                      {entry.op.toUpperCase()} · {entry.tableName}
-                    </Text>
-                    <Text style={{ color: palette.textMuted, fontSize: 11 }}>
-                      {new Date(entry.createdAt).toLocaleString()}
-                    </Text>
-                  </View>
-                ))}
+                {(activityQuery.data ?? []).length === 0 ? (
+                  <Text style={{ color: palette.textMuted, textAlign: 'center', marginTop: 20 }}>
+                    No recorded local activity yet.
+                  </Text>
+                ) : (
+                  (activityQuery.data ?? []).map((entry) => (
+                    <View
+                      key={entry.seq}
+                      style={[
+                        styles.rowCard,
+                        { backgroundColor: palette.surface, borderColor: palette.border },
+                      ]}
+                    >
+                      <View style={[styles.rowBetween, { alignItems: 'flex-start' }]}>
+                        <Text
+                          numberOfLines={1}
+                          style={{ color: palette.primary, fontWeight: '700', fontSize: 12, flex: 1 }}
+                        >
+                          {entry.op.toUpperCase()} · {entry.tableName} · {entry.rowId.slice(0, 8)}…
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={{ color: palette.textMuted, fontSize: 10, marginLeft: 8 }}
+                        >
+                          {new Date(entry.createdAt).toLocaleString()}
+                        </Text>
+                      </View>
+                    </View>
+                  ))
+                )}
               </ScrollView>
             ) : (
               <View style={styles.flex1}>

@@ -1503,20 +1503,20 @@ export function DesktopApp() {
                   {(activityQuery.data ?? []).length === 0 ? (
                     <p className="text-xs text-ink-muted">No recorded local activity yet.</p>
                   ) : (
-                    <div className="max-h-96 space-y-1 overflow-y-auto text-xs">
+                    <div className="max-h-[min(60vh,36rem)] space-y-1 overflow-y-auto overscroll-contain pb-2 pr-1 text-xs">
                       {(activityQuery.data ?? []).map((entry) => (
                         <div
                           key={entry.seq}
-                          className="flex items-center justify-between border-b border-line-subtle py-1.5"
+                          className="grid min-h-10 grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 border-b border-line-subtle px-1 py-2"
                         >
-                          <span>
+                          <span className="min-w-0 truncate">
                             <span className="mr-2 rounded bg-raised px-1.5 py-0.5 font-mono uppercase text-accent-text">
                               {entry.op}
                             </span>
                             <span className="font-medium text-ink">{entry.tableName}</span>{' '}
                             <span className="text-ink-muted">({entry.rowId.slice(0, 8)}…)</span>
                           </span>
-                          <span className="text-ink-muted">
+                          <span className="whitespace-nowrap text-right text-ink-muted">
                             {new Date(entry.createdAt).toLocaleString()}
                           </span>
                         </div>
