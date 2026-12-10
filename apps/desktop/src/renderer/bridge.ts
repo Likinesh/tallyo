@@ -122,6 +122,9 @@ function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
       getAll: () => call('settings.getAll'),
       set: (key, value) => call('settings.set', key, value),
     },
+    localData: {
+      clear: () => call('localData.clear'),
+    },
     sync: {
       getStatus: () => call('sync.getStatus'),
       syncNow: () => call('sync.syncNow'),

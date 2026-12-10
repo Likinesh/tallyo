@@ -450,6 +450,9 @@ export async function createMobileBridge(options: {
       getAll: () => repos.settings.getAll(),
       set: (key, value) => repos.settings.set(key, value),
     },
+    localData: {
+      clear: () => repos.localData.clear(),
+    },
     sync: {
       getStatus: async (): Promise<SyncStatusSnapshot> => {
         const pendingCount = await repos.changeLog.countUnpushed();

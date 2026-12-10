@@ -476,6 +476,9 @@ export async function createDesktopBackendService(options: {
       getAll: () => repos.settings.getAll(),
       set: (key, value) => persistWrite(() => repos.settings.set(key, value)),
     },
+    localData: {
+      clear: () => persistWrite(() => repos.localData.clear()),
+    },
     sync: {
       getStatus: async (): Promise<SyncStatusSnapshot> => {
         const pendingCount = await repos.changeLog.countUnpushed();

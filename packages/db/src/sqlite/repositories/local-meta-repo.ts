@@ -1,9 +1,18 @@
 import { asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import {
+  accountsTable,
+  budgetsTable,
+  categoriesTable,
   changeLogTable,
+  goalsTable,
+  merchantRulesTable,
   receiptAttachmentsTable,
+  recurringRulesTable,
   settingsTable,
   syncStateTable,
+  tagsTable,
+  transactionTagsTable,
+  transactionsTable,
 } from '../schema.js';
 import type { TallyoSqliteDb } from '../connection.js';
 
@@ -106,6 +115,29 @@ export function createSettingsRepo(db: TallyoSqliteDb) {
         result[r.key] = r.value;
       }
       return result;
+    },
+  };
+}
+
+/** Permanently clear all local finance data for an expired guest session. */
+export function createLocalDataRepo(db: TallyoSqliteDb) {
+  return {
+    async clear(): Promise<void> {
+      await db.transaction(async (tx) => {
+        await tx.delete(receiptAttachmentsTable);
+        await tx.delete(transactionTagsTable);
+        await tx.delete(changeLogTable);
+        await tx.delete(syncStateTable);
+        await tx.delete(settingsTable);
+        await tx.delete(transactionsTable);
+        await tx.delete(budgetsTable);
+        await tx.delete(goalsTable);
+        await tx.delete(merchantRulesTable);
+        await tx.delete(recurringRulesTable);
+        await tx.delete(tagsTable);
+        await tx.delete(categoriesTable);
+        await tx.delete(accountsTable);
+      });
     },
   };
 }

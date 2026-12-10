@@ -5,6 +5,7 @@ import type { RepoContext } from './sqlite/repositories/context.js';
 import { createGoalsRepo } from './sqlite/repositories/goals-repo.js';
 import {
   createChangeLogRepo,
+  createLocalDataRepo,
   createReceiptsRepo,
   createSettingsRepo,
   createSyncStateRepo,
@@ -55,6 +56,7 @@ export function createRepositories(ctx: RepoContext) {
     changeLog: createChangeLogRepo(ctx.db),
     syncState: createSyncStateRepo(ctx.db),
     settings: createSettingsRepo(ctx.db),
+    localData: createLocalDataRepo(ctx.db),
     receipts: createReceiptsRepo(ctx.db),
   };
 }

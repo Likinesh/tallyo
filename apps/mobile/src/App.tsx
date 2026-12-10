@@ -34,6 +34,8 @@ import {
   filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
+  guestSessionExpiresAt,
+  isGuestSessionExpired,
   isDateInLockedMonth,
   parseAppLockConfigJson,
   parseImportBatchesJson,
@@ -127,6 +129,33 @@ const ACCOUNT_TYPES: readonly AccountType[] = [
   'loan',
   'investment',
 ];
+
+function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    try {
+      setError(null);
+      if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
+      else await props.bridge.auth.signIn(email, password);
+      await props.bridge.settings.set('access_mode', 'signed-in');
+      props.onComplete();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to continue');
+    }
+  };
+  const guest = async () => {
+    const startedAt = Date.now();
+    await props.bridge.settings.set('guest_started_at', String(startedAt));
+    await props.bridge.settings.set('guest_expires_at', String(guestSessionExpiresAt(startedAt)));
+    await props.bridge.settings.set('access_mode', 'guest');
+    props.onComplete();
+  };
+  return <SafeAreaView style={{ flex: 1, backgroundColor: '#1a120e', padding: 24, justifyContent: 'center' }}><Text style={{ color: '#d4af6a', fontSize: 34, fontWeight: '800' }}>Tallyo</Text><Text style={{ color: '#f4eadb', fontSize: 22, fontWeight: '700', marginTop: 12 }}>A calmer way to understand your money.</Text><View style={{ backgroundColor: '#241812', borderRadius: 20, padding: 20, marginTop: 28, gap: 10 }}>{mode === 'signup' ? <TextInput placeholder="Name" placeholderTextColor="#9c8872" value={name} onChangeText={setName} style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /> : null}<TextInput placeholder="Email" placeholderTextColor="#9c8872" value={email} onChangeText={setEmail} autoCapitalize="none" style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /><TextInput placeholder="Password" placeholderTextColor="#9c8872" value={password} onChangeText={setPassword} secureTextEntry style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} />{error ? <Text style={{ color: '#d0584b' }}>{error}</Text> : null}<Pressable onPress={() => void submit()} style={{ backgroundColor: '#d4af6a', padding: 14, borderRadius: 10 }}><Text style={{ color: '#1a120e', fontWeight: '800', textAlign: 'center' }}>{mode === 'signin' ? 'Sign in' : 'Create account'}</Text></Pressable><Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}><Text style={{ color: '#e4c98a', textAlign: 'center' }}>{mode === 'signin' ? 'Create an account' : 'Back to sign in'}</Text></Pressable><Pressable onPress={() => void guest()}><Text style={{ color: '#9bb07a', textAlign: 'center', fontWeight: '700' }}>Continue as guest · expires in 48 hours</Text></Pressable></View></SafeAreaView>;
+}
 const RECURRING_FREQUENCIES: readonly RecurringFrequency[] = [
   'daily',
   'weekly',
@@ -330,6 +359,8 @@ function MobileShell() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const [accessReady, setAccessReady] = useState(false);
+  const [accessRequired, setAccessRequired] = useState(false);
   const trashQuery = useTrashTransactions(100);
   const activityQuery = useRecentActivity(30);
   const recentHistoryQuery = useTransactionsSearch({ limit: 200, offset: 0 });
@@ -346,6 +377,23 @@ function MobileShell() {
     limit: pageSize,
     offset: pageOffset,
   });
+
+  useEffect(() => {
+    if (!settingsQuery.isSuccess || !authStateQuery.isSuccess) return;
+    if (authStateQuery.data.signedIn) {
+      setAccessRequired(false);
+      setAccessReady(true);
+      return;
+    }
+    const expiresAt = Number(settingsQuery.data?.guest_expires_at ?? 0);
+    if (expiresAt > 0 && isGuestSessionExpired(expiresAt, Date.now())) {
+      void bridge.localData.clear().then(() => qc.invalidateQueries());
+      setAccessRequired(true);
+    } else {
+      setAccessRequired(settingsQuery.data?.access_mode !== 'guest');
+    }
+    setAccessReady(true);
+  }, [authStateQuery.data, authStateQuery.isSuccess, bridge, qc, settingsQuery.data, settingsQuery.isSuccess]);
 
   const createTx = useCreateTransaction();
   const updateTx = useUpdateTransaction();
@@ -1566,6 +1614,13 @@ function MobileShell() {
             ? `Pending (${syncSnap.pendingCount})`
             : 'Offline Ready';
 
+  if (!accessReady) {
+    return <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}><View style={styles.loading}><Text style={{ color: palette.text }}>Loading Tallyo…</Text></View></SafeAreaView>;
+  }
+  if (accessRequired) {
+    return <MobileAccessGate bridge={bridge} onComplete={() => { setAccessRequired(false); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['auth-state'] }); }} />;
+  }
+
   const tabs: { id: TallyoTab; label: string }[] = [
     { id: 'dashboard', label: 'Home' },
     { id: 'inbox', label: inboxItems.length > 0 ? `Inbox (${inboxItems.length})` : 'Inbox' },
@@ -1575,7 +1630,14 @@ function MobileShell() {
     { id: 'budgets', label: 'Budgets' },
     { id: 'categories', label: 'Categories' },
     { id: 'goals', label: 'Goals' },
+    { id: 'reports', label: 'Reports' },
+    { id: 'forecast', label: 'Forecast' },
+    { id: 'anomalies', label: 'Anomalies' },
+    { id: 'subscriptions', label: 'Subscriptions' },
+    { id: 'import-export', label: 'Import/Export' },
+    { id: 'sync-backup', label: 'Sync/Backup' },
     { id: 'insights', label: 'Insights' },
+    { id: 'finance-chat', label: 'Chat' },
     { id: 'settings', label: 'Settings' },
   ];
 
@@ -3481,6 +3543,33 @@ function MobileShell() {
               ))}
             </View>
           </ScrollView>
+        )}
+
+        {(activeTab === 'reports' || activeTab === 'forecast') && (
+          <ScrollView>
+            <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+              <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>{activeTab === 'reports' ? 'Reports & Trends' : 'Forecast & Safe-to-spend'}</Text>
+              <Text style={{ color: palette.textMuted, marginTop: 8 }}>Projected month-end: {formatMoney(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}</Text>
+              <Text style={{ color: palette.primary, marginTop: 6 }}>Safe to spend today: {formatMoney(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}</Text>
+            </View>
+            {(dashboardQuery.data?.trends ?? []).map((pt) => <View key={pt.month} style={[styles.rowCard, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text }}>{pt.month}</Text><Text style={{ color: palette.textMuted }}>+{formatMoney(pt.incomeMinor)} / −{formatMoney(pt.expenseMinor)}</Text></View>)}
+          </ScrollView>
+        )}
+
+        {activeTab === 'anomalies' && (
+          <ScrollView><View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>Anomalies & Subscriptions</Text><Text style={{ color: palette.textMuted, marginTop: 10 }}>Duplicates: {dashboardQuery.data?.anomalies.duplicates.length ?? 0}</Text><Text style={{ color: palette.textMuted, marginTop: 6 }}>Unusual amounts: {dashboardQuery.data?.anomalies.unusualAmounts.length ?? 0}</Text><Text style={{ color: palette.textMuted, marginTop: 6 }}>Recurring charges: {dashboardQuery.data?.anomalies.subscriptions.length ?? 0}</Text></View></ScrollView>
+        )}
+
+        {activeTab === 'subscriptions' && (
+          <ScrollView><MobileSubscriptionManager detections={dashboardQuery.data?.anomalies.subscriptions ?? []} settings={settingsQuery.data ?? {}} palette={palette} onSaved={() => void qc.invalidateQueries({ queryKey: ['settings'] })} onError={reportError} /></ScrollView>
+        )}
+
+        {(activeTab === 'import-export' || activeTab === 'sync-backup') && (
+          <ScrollView><View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>{activeTab === 'import-export' ? 'Import & Export' : 'Sync, Devices & Backup'}</Text><Text style={{ color: palette.textMuted, marginTop: 8 }}>{activeTab === 'import-export' ? 'Open Transactions to import statements or export your ledger.' : 'Open Settings to manage encrypted backups and device sync.'}</Text><Pressable accessibilityRole="button" onPress={() => setActiveTab(activeTab === 'import-export' ? 'transactions' : 'settings')} style={[styles.primaryBtn, { backgroundColor: palette.primary, marginTop: 16 }]}><Text style={{ color: palette.primaryText, fontWeight: '700' }}>Open {activeTab === 'import-export' ? 'Transactions' : 'Settings'}</Text></Pressable></View></ScrollView>
+        )}
+
+        {activeTab === 'finance-chat' && (
+          <ScrollView><View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>Finance Chat</Text><View style={styles.inlineRow}><TextInput value={chatQuestion} onChangeText={setChatQuestion} placeholder="Ask about your finances" placeholderTextColor={palette.textMuted} style={[styles.input, styles.flex1, { borderColor: palette.border, color: palette.text }]} /><Pressable accessibilityRole="button" onPress={async () => { if (!chatQuestion.trim()) return; const res = await bridge.ai.askChat(chatQuestion); setChatAnswer(res.answer); }} style={[styles.primaryBtn, { backgroundColor: palette.primary }]}><Text style={{ color: palette.primaryText, fontWeight: '700' }}>Ask</Text></Pressable></View>{chatAnswer ? <Text style={{ color: palette.text, marginTop: 8 }}>{chatAnswer}</Text> : null}</View></ScrollView>
         )}
 
         {activeTab === 'insights' && (

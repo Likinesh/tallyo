@@ -11,6 +11,8 @@ import {
   filterAutocompleteSuggestions,
   formatDate,
   formatMoney,
+  guestSessionExpiresAt,
+  isGuestSessionExpired,
   isDateInLockedMonth,
   parseAppLockConfigJson,
   parseImportBatchesJson,
@@ -64,6 +66,7 @@ import {
   useUpdateTransaction,
   type TallyoTab,
   type ThemeName,
+  type TallyoClientBridge,
 } from '@tallyo/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { subscribeDesktopQuickAdd, subscribeDesktopSystemLock } from './bridge.js';
@@ -89,9 +92,66 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'budgets', label: 'Budgets & Recurring' },
   { id: 'categories', label: 'Categories' },
   { id: 'goals', label: 'Goals & Net Worth' },
+  { id: 'reports', label: 'Reports & Trends' },
+  { id: 'forecast', label: 'Forecast & Safe-to-spend' },
+  { id: 'anomalies', label: 'Anomalies' },
+  { id: 'subscriptions', label: 'Subscriptions' },
+  { id: 'import-export', label: 'Import & Export' },
+  { id: 'sync-backup', label: 'Sync & Backup' },
   { id: 'insights', label: 'Insights & Chat' },
+  { id: 'finance-chat', label: 'Finance Chat' },
   { id: 'settings', label: 'Settings' },
 ];
+
+function DesktopAccessGate(props: {
+  bridge: TallyoClientBridge;
+  onComplete: () => void;
+}) {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    try {
+      setError(null);
+      if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
+      else await props.bridge.auth.signIn(email, password);
+      await props.bridge.settings.set('access_mode', 'signed-in');
+      props.onComplete();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to continue');
+    }
+  };
+  const continueAsGuest = async () => {
+    const startedAt = Date.now();
+    await props.bridge.settings.set('guest_started_at', String(startedAt));
+    await props.bridge.settings.set('guest_expires_at', String(guestSessionExpiresAt(startedAt)));
+    await props.bridge.settings.set('access_mode', 'guest');
+    props.onComplete();
+  };
+  return (
+    <div className="min-h-screen bg-base p-8 text-ink">
+      <div className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-5xl items-center gap-8 md:grid-cols-2">
+        <div className="rounded-3xl bg-surface p-10 shadow-xl">
+          <h1 className="font-display text-4xl font-semibold text-accent-text">Tallyo</h1>
+          <p className="mt-3 text-lg text-ink-2">A calmer way to understand your money.</p>
+          <p className="mt-6 text-sm text-ink-muted">Private local-first finance tracking with sync only when you choose it.</p>
+        </div>
+        <div className="card space-y-4">
+          <h2 className="text-2xl font-bold">{mode === 'signin' ? 'Welcome back' : 'Create your account'}</h2>
+          {mode === 'signup' ? <input className="input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} /> : null}
+          <input className="input" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="input" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+          <button type="button" className="btn btn-primary w-full" onClick={() => void submit()}>{mode === 'signin' ? 'Sign in' : 'Create account'}</button>
+          <button type="button" className="btn btn-secondary w-full" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>{mode === 'signin' ? 'Create an account' : 'Back to sign in'}</button>
+          <button type="button" className="w-full text-sm font-semibold text-accent-text" onClick={() => void continueAsGuest()}>Continue as guest · local data expires in 48 hours</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function getLocalToday(): string {
   return toLocalDateString(Date.now(), -new Date().getTimezoneOffset());
@@ -172,6 +232,8 @@ export function DesktopApp() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const [accessReady, setAccessReady] = useState(false);
+  const [accessRequired, setAccessRequired] = useState(false);
   const trashQuery = useTrashTransactions(100);
   const activityQuery = useRecentActivity(30);
   const recentHistoryQuery = useTransactionsSearch({ limit: 200, offset: 0 });
@@ -193,6 +255,25 @@ export function DesktopApp() {
   const createTx = useCreateTransaction();
   const updateTx = useUpdateTransaction();
   const deleteTx = useDeleteTransaction();
+
+  useEffect(() => {
+    if (!settingsQuery.isSuccess || !authStateQuery.isSuccess) return;
+    if (authStateQuery.data.signedIn) {
+      setAccessRequired(false);
+      setAccessReady(true);
+      return;
+    }
+    const expiresAt = Number(settingsQuery.data?.guest_expires_at ?? 0);
+    if (expiresAt > 0 && isGuestSessionExpired(expiresAt, Date.now())) {
+      void bridge.localData.clear().then(() => qc.invalidateQueries());
+      setAccessRequired(true);
+    } else if (settingsQuery.data?.access_mode === 'guest' && expiresAt > Date.now()) {
+      setAccessRequired(false);
+    } else {
+      setAccessRequired(true);
+    }
+    setAccessReady(true);
+  }, [authStateQuery.data, authStateQuery.isSuccess, bridge, qc, settingsQuery.data, settingsQuery.isSuccess]);
 
   // Transaction modal state (add or edit)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -1034,6 +1115,13 @@ export function DesktopApp() {
           : syncSnap.pendingCount > 0 && authStateQuery.data?.signedIn
             ? `Pending (${syncSnap.pendingCount})`
             : 'Offline Ready';
+
+  if (!accessReady) {
+    return <div className="flex min-h-screen items-center justify-center bg-base text-ink">Loading Tallyo…</div>;
+  }
+  if (accessRequired) {
+    return <DesktopAccessGate bridge={bridge} onComplete={() => { setAccessRequired(false); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['auth-state'] }); }} />;
+  }
 
   return (
     <div style={{ fontSize: `${Math.round(16 * fontScale)}px` }}>
@@ -2804,6 +2892,47 @@ export function DesktopApp() {
                 </div>
               </div>
             </section>
+          )}
+
+          {(activeTab === 'reports' || activeTab === 'forecast') && (
+            <section className="space-y-4" aria-label={activeTab === 'reports' ? 'Reports' : 'Forecast'}>
+              <h2 className="text-2xl font-bold">
+                {activeTab === 'reports' ? 'Reports & Trends' : 'Forecast & Safe-to-spend'}
+              </h2>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="card"><div className="kpi-label">Projected month-end</div><div className="kpi-value mt-2">{money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}</div></div>
+                <div className="card"><div className="kpi-label">Safe to spend today</div><div className="kpi-value mt-2 text-accent-text">{money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}</div></div>
+                <div className="card"><div className="kpi-label">Top category</div><div className="mt-2 font-semibold">{dashboardQuery.data?.breakdown[0]?.categoryName ?? 'No data'}</div></div>
+              </div>
+              <div className="card"><h3 className="mb-3 font-semibold">Monthly trend</h3><div className="grid gap-2 md:grid-cols-6">{(dashboardQuery.data?.trends ?? []).map((pt) => <div key={pt.month} className="rounded-lg border border-line-subtle bg-raised p-3 text-xs"><div className="font-semibold text-ink-muted">{pt.month}</div><div className="num text-positive">+{money(pt.incomeMinor)}</div><div className="num">−{money(pt.expenseMinor)}</div></div>)}</div></div>
+            </section>
+          )}
+
+          {activeTab === 'anomalies' && (
+            <section className="space-y-4" aria-label="Anomalies">
+              <h2 className="text-2xl font-bold">Anomalies & Duplicate Detection</h2>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="card"><div className="kpi-label">Duplicates</div><div className="kpi-value mt-2">{dashboardQuery.data?.anomalies.duplicates.length ?? 0}</div></div>
+                <div className="card"><div className="kpi-label">Unusual amounts</div><div className="kpi-value mt-2">{dashboardQuery.data?.anomalies.unusualAmounts.length ?? 0}</div></div>
+                <div className="card"><div className="kpi-label">Recurring charges</div><div className="kpi-value mt-2">{dashboardQuery.data?.anomalies.subscriptions.length ?? 0}</div></div>
+              </div>
+              <div className="card"><p className="text-sm text-ink-2">Review flagged transactions before changing your budget or recurring rules.</p></div>
+            </section>
+          )}
+
+          {activeTab === 'subscriptions' && (
+            <section className="space-y-4" aria-label="Subscriptions"><h2 className="text-2xl font-bold">Subscriptions</h2><SubscriptionManagerPanel detections={dashboardQuery.data?.anomalies.subscriptions ?? []} plans={parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans)} onSave={async (plan) => { const plans = parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans); await bridge.settings.set('subscription_plans', JSON.stringify(upsertSubscriptionPlan(plans, plan))); await qc.invalidateQueries({ queryKey: ['settings'] }); }} /></section>
+          )}
+
+          {(activeTab === 'import-export' || activeTab === 'sync-backup') && (
+            <section className="space-y-4" aria-label={activeTab === 'import-export' ? 'Import and Export' : 'Sync and Backup'}>
+              <h2 className="text-2xl font-bold">{activeTab === 'import-export' ? 'Import & Export' : 'Sync, Devices & Backup'}</h2>
+              <div className="card space-y-3"><p className="text-sm text-ink-2">{activeTab === 'import-export' ? 'Import HDFC, ICICI, SBI, UPI, or Tallyo CSV statements and export a round-trip copy.' : 'Manage encrypted backups, connected devices, offline changes, and cloud sync.'}</p><div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" onClick={() => setActiveTab(activeTab === 'import-export' ? 'transactions' : 'settings')}>{activeTab === 'import-export' ? 'Open transaction import' : 'Open sync & backup settings'}</button></div></div>
+            </section>
+          )}
+
+          {activeTab === 'finance-chat' && (
+            <section className="space-y-4" aria-label="Finance Chat"><h2 className="text-2xl font-bold">Chat with Your Finances</h2><div className="card"><form onSubmit={async (e) => { e.preventDefault(); if (!chatQuestion.trim()) return; const res = await bridge.ai.askChat(chatQuestion); setChatAnswer(res.answer); }} className="flex gap-2"><input className="input flex-1" value={chatQuestion} onChange={(e) => setChatQuestion(e.target.value)} placeholder="Ask about your own transactions" /><button type="submit" className="btn btn-primary">Ask</button></form>{chatAnswer ? <p className="mt-3 text-sm">{chatAnswer}</p> : null}</div></section>
           )}
 
           {activeTab === 'insights' && (

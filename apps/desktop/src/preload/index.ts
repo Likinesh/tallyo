@@ -95,6 +95,9 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     getAll: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_ALL),
     set: (key: string, value: string) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET, key, value),
   },
+  localData: {
+    clear: () => ipcRenderer.invoke(IPC_CHANNELS.LOCAL_DATA_CLEAR),
+  },
   sync: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_STATUS),
     syncNow: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_NOW),

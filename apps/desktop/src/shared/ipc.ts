@@ -51,6 +51,7 @@ export const IPC_CHANNELS = {
   AI_PARSE_SMS: 'tallyo:ai:parseSmsAlert',
   SETTINGS_GET_ALL: 'tallyo:settings:getAll',
   SETTINGS_SET: 'tallyo:settings:set',
+  LOCAL_DATA_CLEAR: 'tallyo:local-data:clear',
   SYNC_STATUS: 'tallyo:sync:status',
   SYNC_NOW: 'tallyo:sync:now',
   BACKUP_EXPORT: 'tallyo:backup:export',

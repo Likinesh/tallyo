@@ -13,6 +13,13 @@ export type TallyoTab =
   | 'categories'
   | 'goals'
   | 'insights'
+  | 'reports'
+  | 'forecast'
+  | 'anomalies'
+  | 'subscriptions'
+  | 'import-export'
+  | 'sync-backup'
+  | 'finance-chat'
   | 'settings';
 
 /** UI theme preference. */

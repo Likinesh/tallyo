@@ -166,6 +166,8 @@ export async function startLocalBridgeServer(options: {
         return service.settings.getAll();
       case 'settings.set':
         return service.settings.set(args[0] as string, args[1] as string);
+      case 'localData.clear':
+        return service.localData.clear();
       case 'sync.getStatus':
         return service.sync.getStatus();
       case 'sync.syncNow':

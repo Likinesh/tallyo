@@ -216,6 +216,7 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   ipcMain.handle(IPC_CHANNELS.SETTINGS_SET, (_e, key: string, value: string) =>
     service.settings.set(key, value),
   );
+  ipcMain.handle(IPC_CHANNELS.LOCAL_DATA_CLEAR, () => service.localData.clear());
 
   ipcMain.handle(IPC_CHANNELS.SYNC_STATUS, () => service.sync.getStatus());
   ipcMain.handle(IPC_CHANNELS.SYNC_NOW, () => service.sync.syncNow());

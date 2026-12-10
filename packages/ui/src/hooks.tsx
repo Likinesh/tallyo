@@ -179,6 +179,9 @@ export interface TallyoClientBridge {
     getAll(): Promise<Record<string, string>>;
     set(key: string, value: string): Promise<void>;
   };
+  localData: {
+    clear(): Promise<void>;
+  };
   sync: {
     getStatus(): Promise<SyncStatusSnapshot>;
     syncNow(): Promise<{ pushed: number; pulled: number }>;
