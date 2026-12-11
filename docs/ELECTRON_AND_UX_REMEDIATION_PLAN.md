@@ -86,3 +86,31 @@ Before treating these design changes as final, run short task-based reviews on d
 - export a backup and understand whether sync is healthy.
 
 Record completion time, errors, wrong turns, and any label users cannot explain. The flow is ready when first-time users can complete the core tasks without coaching and can distinguish local saved data from data that has synced.
+
+## 3. Implementation status
+
+Updated 2026-12-12. The product navigation consolidation is implemented in desktop and mobile. Phase 6 remains open; a checkbox is only closed when its test and release evidence exist.
+
+### Completed in this pass
+
+- Packaged IPC sender checks now require the exact renderer HTML path and main frame. Development accepts only the configured local origin; lookalike hosts and arbitrary local files are rejected.
+- Every registered IPC call is routed through a local guarded registrar. A shared Zod boundary bounds argument count, nesting, string size, array size, object fields, and finite numeric values; CSV payloads have explicit size limits. Existing feature schemas still validate selected payloads.
+- Packaged desktop startup fixes the API host to the production endpoint and does not load `.env.local` or accept an arbitrary API URL. Development endpoints are limited to loopback HTTP or the approved HTTPS host.
+- electron-builder is configured to disable Node CLI/environment entry points, enable cookie encryption and embedded ASAR integrity, require ASAR loading, and remove extra `file://` privileges; the emitted executable still needs fuse inspection.
+- Navigation targets are denied outside the configured development origin; permissions, popups, and webviews are denied by the app hardening layer.
+- `T6.3` and `SEC-5` are checked in their source checklists with tests/evidence noted.
+
+### Still open or blocked
+
+- `T6.1` needs an Electron-level malicious-frame test proving every channel is denied before dispatch. The shared guard is implemented, but that release evidence is not present.
+- `T6.2` needs semantic Zod schemas for every channel. The new generic size guard and existing schemas reduce risk but do not meet the full acceptance criteria.
+- `T6.4` still needs packaged navigation/redirect/frame regression coverage and endpoint response validation.
+- `T6.5`, `T6.10`, `T6.11`, `T6.12`, and `T6.13` need the keychain failure/recovery, shutdown race, startup recovery, response-schema, and RPC exclusion/security tests described above.
+- `T6.6` remains open because the renderer uses inline style attributes. Removing `unsafe-inline` requires a renderer-wide style audit and packaged CSP test; setting the stricter header without that evidence may break the UI.
+- `T6.7` is configured through electron-builder's fuse support; the packaged executable still needs fuse-value inspection before this gate can be closed.
+- `T6.8` is blocked by the documented no-NSIS constraint and unavailable signing certificate. A self-signed certificate is also insufficient for a clean-machine trusted distribution check.
+- `T6.9` and `T6.15` require a configured GitHub release feed, signing/update metadata, CI artifact inspection, and release credentials.
+- `T6.14` needs an Electron binary launch test. This machine's WDAC restriction previously blocked native Electron execution; the browser-only Playwright suite cannot substitute for it.
+- `SEC-4` is not complete: the current lock screen does not remove the decrypted vault key from main-process memory. `SEC-6` needs Neon production credentials, a safe branch migration, and RLS integration evidence. `SEC-7`/`SEC-8` still need secret scanning and pinned CI action revisions. `SEC-10` needs a tested audit of amount masking across every screen and native surface.
+
+The complete product backlog audit is in `docs/NEXT_PHASE_STATUS.md`. Remaining SMS capture, reconciliation, trips/projects, split/owed, goal what-if, advanced trends and native widgets are separate feature work.

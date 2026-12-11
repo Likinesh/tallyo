@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryKeychainProvider } from '@tallyo/db/node';
 import { createDesktopBackendService } from '../main/bridge-service.js';
-import { isAllowedExternalUrl, isTrustedRendererUrl } from '../main/security.js';
+import {
+  isAllowedExternalUrl,
+  isTrustedRendererUrl,
+  resolveDesktopApiUrl,
+} from '../main/security.js';
+import { assertBoundedIpcArguments } from '../shared/ipc.js';
 
 const tempDirs: string[] = [];
 
@@ -90,10 +95,35 @@ describe('DesktopBackendService', () => {
   });
 
   it('enforces trusted Electron renderer origins and allowed external URLs (SEC-1, SEC-2)', () => {
-    expect(isTrustedRendererUrl('file:///C:/Tallyo/index.html')).toBe(true);
-    expect(isTrustedRendererUrl('http://127.0.0.1:5173/')).toBe(true);
+    expect(isTrustedRendererUrl('file:///C:/Tallyo/index.html')).toBe(false);
+    expect(
+      isTrustedRendererUrl('file:///C:/Tallyo/index.html', undefined, 'C:/Tallyo/index.html'),
+    ).toBe(true);
+    expect(
+      isTrustedRendererUrl('file:///C:/Other/index.html', undefined, 'C:/Tallyo/index.html'),
+    ).toBe(false);
+    expect(isTrustedRendererUrl('http://127.0.0.1:5173/', 'http://127.0.0.1:5173')).toBe(true);
+    expect(isTrustedRendererUrl('http://127.0.0.1.evil.test:5173/', 'http://127.0.0.1:5173')).toBe(
+      false,
+    );
     expect(isTrustedRendererUrl('https://evil.example.com/')).toBe(false);
+    expect(resolveDesktopApiUrl('https://tallyo-livid.vercel.app/api', true)).toBe(
+      'https://tallyo-livid.vercel.app',
+    );
+    expect(resolveDesktopApiUrl('http://evil.example', true)).toBe(
+      'https://tallyo-livid.vercel.app',
+    );
+    expect(() => resolveDesktopApiUrl('https://evil.example', false)).toThrow(/not approved/);
     expect(isAllowedExternalUrl('https://tallyo-livid.vercel.app/')).toBe(true);
     expect(isAllowedExternalUrl('https://evil.example.com/')).toBe(false);
+  });
+
+  it('rejects oversized, deeply nested, and non-finite IPC payloads', () => {
+    expect(() => assertBoundedIpcArguments(Array.from({ length: 13 }, () => null))).toThrow();
+    expect(() => assertBoundedIpcArguments(['x'.repeat(12_000_001)])).toThrow(/permitted size/);
+    expect(() => assertBoundedIpcArguments([Number.NaN])).toThrow(/finite/);
+    const tooDeep = Array.from({ length: 13 }).reduce<unknown>((inner) => [inner], null);
+    expect(() => assertBoundedIpcArguments([tooDeep])).toThrow(/nested/);
+    expect(() => assertBoundedIpcArguments([{ amount: 12 }])).not.toThrow();
   });
 });

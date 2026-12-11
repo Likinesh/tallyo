@@ -208,7 +208,7 @@ Do one per session, using the same session prompt as `DESKTOP_UI.md`.
 - [ ] **SEC-2 IPC audit.** Section 3. Done: every handler checks the sender and validates input; no path or URL from the renderer is used unchecked.
 - [ ] **SEC-3 Vault review.** Section 4 verify items (no plaintext temp files, unique nonces, atomic writes). Done: tests for corruption and a failed write.
 - [ ] **SEC-4 App lock.** Passphrase wrapping, recovery key, idle and OS-lock triggers, lock screen. Done: tests for wrong passphrase, recovery, and lock clearing memory.
-- [ ] **SEC-5 Session and PWA cookies.** Section 5. Done: PWA no longer stores a token in `sessionStorage`.
+- [x] **SEC-5 Session and PWA cookies.** Section 5. Desktop auth tokens use the OS-protected keychain; server sign-in sets an HttpOnly cookie and the PWA does not store a token in `sessionStorage`.
 - [ ] **SEC-6 Neon separation and RLS.** Section 6. Done: production uses its own branch; a test proves user B cannot read user A's rows even without the `WHERE` clause.
 - [ ] **SEC-7 Repo hygiene.** Section 7: `.gitignore`, secret scanner, scrub docs of personal data.
 - [ ] **SEC-8 Supply chain.** Section 8 in CI once the workflow can be pushed.

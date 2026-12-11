@@ -79,7 +79,7 @@ Priority order:
 
 - [ ] **T6.1 P0 — Lock down every IPC handler.** Every `ipcMain.handle` call must verify the sender origin before touching data, credentials, backups, AI, sync, or destructive actions.
 - [ ] **T6.2 P0 — Validate every IPC payload with Zod.** Add bounded schemas for all IDs, filters, settings, transaction inputs, backup payloads, OCR data, auth inputs, and bulk operations; reject malformed and oversized requests.
-- [ ] **T6.3 P0 — Replace broad `file://` trust.** Serve the renderer through a restricted `app://tallyo` protocol or verify the exact packaged renderer path; arbitrary local files must never receive the preload bridge.
+- [x] **T6.3 P0 — Replace broad `file://` trust.** Packaged IPC now accepts only the resolved bundled `dist/index.html`; development accepts only the configured loopback origin. Regression checks reject a different local path and deceptive lookalike host.
 - [ ] **T6.4 P0 — Harden navigation and external content.** Block all unexpected navigation, frames, webviews, redirects, and insecure endpoints; allow only the documented production API and explicitly approved external origins.
 - [ ] **T6.5 P0 — Remove plaintext key fallback.** Refuse startup when OS `safeStorage` is unavailable instead of writing database or auth keys as plaintext files; add keychain failure and recovery tests.
 - [ ] **T6.6 P1 — Harden the CSP.** Remove `unsafe-inline`, restrict `default-src`, add `base-uri`, `form-action`, `object-src`, `font-src`, and verify the packaged renderer does not require unsafe exceptions.

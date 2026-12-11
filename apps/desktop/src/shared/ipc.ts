@@ -75,16 +75,52 @@ export const IPC_CHANNELS = {
   ON_SYSTEM_LOCK: 'tallyo:ui:systemLock',
 } as const;
 
+/** Bounds structured-clone input size before any IPC handler receives it. */
+export const IpcArgumentsSchema = z.array(z.unknown()).max(12);
+
+/** Reject pathological payloads before channel-specific validation or repository work. */
+export function assertBoundedIpcArguments(rawArgs: unknown[]): void {
+  const args = IpcArgumentsSchema.parse(rawArgs);
+  let totalCharacters = 0;
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 12) throw new Error('IPC payload is too deeply nested.');
+    if (typeof value === 'string') {
+      totalCharacters += value.length;
+      if (value.length > 12_000_000 || totalCharacters > 16_000_000) {
+        throw new Error('IPC payload exceeds the permitted size.');
+      }
+      return;
+    }
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      throw new Error('IPC numeric values must be finite.');
+    }
+    if (Array.isArray(value)) {
+      if (value.length > 10_000) throw new Error('IPC arrays exceed the permitted item count.');
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+    if (value && typeof value === 'object') {
+      const entries = Object.entries(value);
+      if (entries.length > 500) throw new Error('IPC objects exceed the permitted field count.');
+      for (const [key, item] of entries) {
+        totalCharacters += key.length;
+        visit(item, depth + 1);
+      }
+    }
+  };
+  visit(args, 0);
+}
+
 /** Zod schema validating CSV import IPC arguments. */
 export const ImportCsvArgsSchema = z.object({
-  csvText: z.string().min(1),
+  csvText: z.string().min(1).max(10_000_000),
   preset: z.enum(['tallyo', 'hdfc', 'icici', 'sbi', 'upi']),
   accountId: z.string().min(1),
 });
 
 /** Zod schema validating custom column-mapping CSV import IPC arguments. */
 export const ImportCsvCustomArgsSchema = z.object({
-  csvText: z.string().min(1),
+  csvText: z.string().min(1).max(10_000_000),
   mapping: z.object({
     name: z.string().min(1),
     dateColumn: z.string().min(1),

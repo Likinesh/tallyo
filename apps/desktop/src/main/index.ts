@@ -13,7 +13,7 @@ import {
   BrowserWindow,
   dialog,
   globalShortcut,
-  ipcMain,
+  ipcMain as electronIpcMain,
   Menu,
   nativeImage,
   Notification,
@@ -28,6 +28,7 @@ import type { KeychainProvider } from '@tallyo/db/node';
 import { sanitizeErrorForReporting } from '@tallyo/ui';
 import {
   IPC_CHANNELS,
+  assertBoundedIpcArguments,
   ImportCsvArgsSchema,
   ImportCsvCustomArgsSchema,
   LocalNotificationSchema,
@@ -35,14 +36,16 @@ import {
 } from '../shared/ipc.js';
 import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
 import { DailyBackupScheduler } from './daily-backup-scheduler.js';
-import { assertTrustedSender, hardenElectronApp } from './security.js';
+import { assertTrustedSender, hardenElectronApp, resolveDesktopApiUrl } from './security.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function createElectronKeychainProvider(keyFilePath: string): KeychainProvider {
   const requireProtectedStorage = (): void => {
     if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error('Secure OS storage is unavailable. Tallyo will not store encryption keys in plaintext.');
+      throw new Error(
+        'Secure OS storage is unavailable. Tallyo will not store encryption keys in plaintext.',
+      );
     }
   };
   const readStore = (): Record<string, string> => {
@@ -80,20 +83,30 @@ function handleTrusted<TArgs extends unknown[], TResult>(
   channel: string,
   fn: (event: IpcMainInvokeEvent, ...args: TArgs) => TResult | Promise<TResult>,
 ): void {
-  ipcMain.handle(channel, (event, ...args) => {
-    assertTrustedSender(event, process.env.VITE_DEV_SERVER_URL);
+  electronIpcMain.handle(channel, (event, ...args) => {
+    assertTrustedSender(
+      event,
+      app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL,
+      join(__dirname, '../../dist/index.html'),
+    );
+    assertBoundedIpcArguments(args);
     return fn(event, ...(args as TArgs));
   });
 }
 
 function registerIpcHandlers(service: DesktopBackendService): void {
-  const electronHandle = ipcMain.handle.bind(ipcMain);
-  const guardedHandle: typeof ipcMain.handle = (channel, listener) =>
-    electronHandle(channel, (event, ...args) => {
-      assertTrustedSender(event, process.env.VITE_DEV_SERVER_URL);
+  // Keep every registration visibly routed through the same sender guard.
+  const ipcMain = Object.create(electronIpcMain) as typeof electronIpcMain;
+  ipcMain.handle = (channel, listener) =>
+    electronIpcMain.handle(channel, (event, ...args) => {
+      assertTrustedSender(
+        event,
+        app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL,
+        join(__dirname, '../../dist/index.html'),
+      );
+      assertBoundedIpcArguments(args);
       return listener(event, ...args);
     });
-  ipcMain.handle = guardedHandle;
 
   handleTrusted(IPC_CHANNELS.NOTIFICATION_SHOW, (_event, rawNotification: unknown) => {
     const notification = LocalNotificationSchema.parse(rawNotification);
@@ -304,11 +317,12 @@ function registerIpcHandlers(service: DesktopBackendService): void {
 async function createMainWindow(): Promise<BrowserWindow> {
   // Enforce strict Content Security Policy (CLAUDE.md security rule)
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const devConnectSource = app.isPackaged ? '' : ' http://localhost:3000 http://127.0.0.1:3000';
     callback({
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:* https://*.vercel.app;",
+          `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://tallyo-livid.vercel.app${devConnectSource}; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';`,
         ],
       },
     });
@@ -335,9 +349,12 @@ async function createMainWindow(): Promise<BrowserWindow> {
   // Block external navigation and popups (QUALITY.md security checklist)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event, targetUrl) => {
-    const devOrigin = process.env.VITE_DEV_SERVER_URL;
-    if (devOrigin && targetUrl.startsWith(devOrigin)) return;
-    if (targetUrl.startsWith('file://')) return;
+    const devOrigin = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
+    try {
+      if (devOrigin && new URL(targetUrl).origin === new URL(devOrigin).origin) return;
+    } catch {
+      // Malformed navigation targets are denied below.
+    }
     event.preventDefault();
   });
 
@@ -422,7 +439,7 @@ app
     powerMonitor.on('lock-screen', notifySystemLock);
     powerMonitor.on('suspend', notifySystemLock);
 
-    if (!process.env.TALLYO_API_URL) {
+    if (!app.isPackaged && !process.env.TALLYO_API_URL) {
       const envCandidates = [
         resolve(process.cwd(), '.env.local'),
         resolve(__dirname, '../../../.env.local'),
@@ -442,7 +459,7 @@ app
     activeService = await createDesktopBackendService({
       vaultPath,
       keychain,
-      serverBaseUrl: process.env.TALLYO_API_URL ?? 'https://tallyo-livid.vercel.app',
+      serverBaseUrl: resolveDesktopApiUrl(process.env.TALLYO_API_URL, app.isPackaged),
     });
     registerIpcHandlers(activeService);
     mainWindow = await createMainWindow();
@@ -507,7 +524,10 @@ app.on('before-quit', (event) => {
   if (shutdownStarted || !activeService) return;
   event.preventDefault();
   shutdownStarted = true;
-  void activeService.close().catch((err) => {
-    console.error('Desktop shutdown persistence failed:', sanitizeErrorForReporting(err));
-  }).finally(() => app.quit());
+  void activeService
+    .close()
+    .catch((err) => {
+      console.error('Desktop shutdown persistence failed:', sanitizeErrorForReporting(err));
+    })
+    .finally(() => app.quit());
 });

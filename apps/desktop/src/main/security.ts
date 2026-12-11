@@ -1,24 +1,64 @@
 import type { App, IpcMainInvokeEvent, Session } from 'electron';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ALLOWED_EXTERNAL_ORIGINS = new Set(['https://tallyo-livid.vercel.app']);
+const PRODUCTION_API_URL = 'https://tallyo-livid.vercel.app';
+
+/** Reject insecure or unapproved API endpoints, with localhost permitted only in development. */
+export function resolveDesktopApiUrl(rawUrl: string | undefined, packaged: boolean): string {
+  const candidate = packaged ? PRODUCTION_API_URL : (rawUrl ?? 'http://localhost:3000');
+  try {
+    const parsed = new URL(candidate);
+    const trustedProduction = parsed.origin === PRODUCTION_API_URL;
+    const trustedDevelopment =
+      !packaged &&
+      parsed.protocol === 'http:' &&
+      ['localhost', '127.0.0.1'].includes(parsed.hostname);
+    if ((!trustedProduction && !trustedDevelopment) || parsed.username || parsed.password) {
+      throw new Error('Desktop API endpoint is not approved.');
+    }
+    return parsed.origin;
+  } catch {
+    throw new Error('Desktop API endpoint is not approved.');
+  }
+}
 
 /** Validate whether a renderer frame URL originates from Tallyo's packaged bundle or local dev server (SEC-1 / SEC-2). */
-export function isTrustedRendererUrl(url: string, devOrigin?: string): boolean {
+export function isTrustedRendererUrl(
+  url: string,
+  devOrigin?: string,
+  packagedRendererPath?: string,
+): boolean {
   if (!url) return false;
-  if (url.startsWith('file:///')) return true;
-  if (url.startsWith('http://localhost:') || url.startsWith('http://127.0.0.1:')) {
-    return true;
+  try {
+    const parsed = new URL(url);
+    if (packagedRendererPath && parsed.protocol === 'file:') {
+      const actualPath = resolve(fileURLToPath(parsed));
+      const expectedPath = resolve(packagedRendererPath);
+      return process.platform === 'win32'
+        ? actualPath.toLowerCase() === expectedPath.toLowerCase()
+        : actualPath === expectedPath;
+    }
+    if (!devOrigin || parsed.origin !== new URL(devOrigin).origin) return false;
+    return parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname);
+  } catch {
+    return false;
   }
-  if (devOrigin && url.startsWith(devOrigin)) {
-    return true;
-  }
-  return false;
 }
 
 /** Throw if an Electron IPC call arrives from an untrusted webContents origin (SEC-2). */
-export function assertTrustedSender(event: IpcMainInvokeEvent, devOrigin?: string): void {
+export function assertTrustedSender(
+  event: IpcMainInvokeEvent,
+  devOrigin?: string,
+  packagedRendererPath?: string,
+): void {
   const frameUrl = event.senderFrame?.url ?? '';
-  if (!isTrustedRendererUrl(frameUrl, devOrigin)) {
+  if (
+    !event.senderFrame ||
+    event.senderFrame !== event.sender.mainFrame ||
+    !isTrustedRendererUrl(frameUrl, devOrigin, packagedRendererPath)
+  ) {
     throw new Error('Untrusted IPC sender origin');
   }
 }
