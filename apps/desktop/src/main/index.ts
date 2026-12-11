@@ -40,6 +40,11 @@ import { assertTrustedSender, hardenElectronApp } from './security.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function createElectronKeychainProvider(keyFilePath: string): KeychainProvider {
+  const requireProtectedStorage = (): void => {
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw new Error('Secure OS storage is unavailable. Tallyo will not store encryption keys in plaintext.');
+    }
+  };
   const readStore = (): Record<string, string> => {
     if (!existsSync(keyFilePath)) return {};
     return JSON.parse(readFileSync(keyFilePath, 'utf8')) as Record<string, string>;
@@ -47,21 +52,18 @@ function createElectronKeychainProvider(keyFilePath: string): KeychainProvider {
 
   return {
     async getKey(alias) {
+      requireProtectedStorage();
       const store = readStore();
       const encoded = store[alias];
       if (!encoded) return null;
       const buf = Buffer.from(encoded, 'base64');
-      if (safeStorage.isEncryptionAvailable()) {
-        return safeStorage.decryptString(buf);
-      }
-      return buf.toString('utf8');
+      return safeStorage.decryptString(buf);
     },
     async setKey(alias, hexKey) {
+      requireProtectedStorage();
       mkdirSync(dirname(keyFilePath), { recursive: true });
       const store = readStore();
-      const encrypted = safeStorage.isEncryptionAvailable()
-        ? safeStorage.encryptString(hexKey)
-        : Buffer.from(hexKey, 'utf8');
+      const encrypted = safeStorage.encryptString(hexKey);
       store[alias] = encrypted.toString('base64');
       writeFileSync(keyFilePath, JSON.stringify(store), 'utf8');
     },
@@ -85,6 +87,14 @@ function handleTrusted<TArgs extends unknown[], TResult>(
 }
 
 function registerIpcHandlers(service: DesktopBackendService): void {
+  const electronHandle = ipcMain.handle.bind(ipcMain);
+  const guardedHandle: typeof ipcMain.handle = (channel, listener) =>
+    electronHandle(channel, (event, ...args) => {
+      assertTrustedSender(event, process.env.VITE_DEV_SERVER_URL);
+      return listener(event, ...args);
+    });
+  ipcMain.handle = guardedHandle;
+
   handleTrusted(IPC_CHANNELS.NOTIFICATION_SHOW, (_event, rawNotification: unknown) => {
     const notification = LocalNotificationSchema.parse(rawNotification);
     if (Notification.isSupported()) new Notification(notification).show();
@@ -492,8 +502,12 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('before-quit', () => {
-  if (activeService) {
-    void activeService.close();
-  }
+let shutdownStarted = false;
+app.on('before-quit', (event) => {
+  if (shutdownStarted || !activeService) return;
+  event.preventDefault();
+  shutdownStarted = true;
+  void activeService.close().catch((err) => {
+    console.error('Desktop shutdown persistence failed:', sanitizeErrorForReporting(err));
+  }).finally(() => app.quit());
 });

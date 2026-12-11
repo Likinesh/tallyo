@@ -3994,6 +3994,17 @@ function MobileShell() {
         )}
       </View>
 
+      {!quickAddOpen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add transaction"
+          onPress={() => setQuickAddOpen(true)}
+          style={[styles.addFab, { backgroundColor: palette.primary }]}
+        >
+          <Text style={{ color: palette.primaryText, fontSize: 28, fontWeight: '800' }}>+</Text>
+        </Pressable>
+      ) : null}
+
       <Modal
         visible={mobileMenuOpen}
         animationType="slide"
@@ -4013,13 +4024,11 @@ function MobileShell() {
             </View>
             <ScrollView contentContainerStyle={{ paddingVertical: 16 }}>
               {[
-                ['Overview', ['dashboard', 'inbox', 'canvas']],
-                ['Money Management', ['transactions', 'accounts', 'categories']],
-                ['Planning', ['budgets', 'goals']],
-                ['Insights', ['reports', 'forecast', 'anomalies', 'subscriptions']],
-                ['Data & Sync', ['import-export', 'sync-backup']],
-                ['Intelligence', ['insights', 'finance-chat']],
-                ['System', ['settings']],
+                ['Home', ['dashboard']],
+                ['Activity', ['transactions', 'inbox', 'canvas']],
+                ['Plan', ['budgets', 'goals', 'forecast']],
+                ['Insights', ['reports', 'anomalies', 'subscriptions', 'insights', 'finance-chat']],
+                ['Settings & Data', ['accounts', 'categories', 'import-export', 'sync-backup', 'settings']],
               ].map(([group, ids]) => (
                 <View key={String(group)} style={styles.drawerGroup}>
                   <Text style={{ color: palette.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 1 }}>{String(group).toUpperCase()}</Text>
@@ -4780,6 +4789,7 @@ const styles = StyleSheet.create({
   tabPill: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, marginRight: 8 },
   body: { flex: 1, padding: 16 },
   menuButton: { minWidth: 44, minHeight: 44, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: 8 },
+  addFab: { position: 'absolute', right: 22, bottom: 26, width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', elevation: 8, zIndex: 10 },
   drawerBackdrop: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.45)' },
   drawer: { width: '82%', padding: 20, paddingTop: 16 },
   drawerDismiss: { flex: 1 },

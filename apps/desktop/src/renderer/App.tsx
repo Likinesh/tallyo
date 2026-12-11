@@ -104,13 +104,11 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
 ];
 
 const SIDEBAR_GROUPS: readonly { label: string; tabIds: readonly TallyoTab[] }[] = [
-  { label: 'Overview', tabIds: ['dashboard', 'inbox', 'canvas'] },
-  { label: 'Money Management', tabIds: ['transactions', 'accounts', 'categories'] },
-  { label: 'Planning', tabIds: ['budgets', 'goals'] },
-  { label: 'Insights', tabIds: ['reports', 'forecast', 'anomalies', 'subscriptions'] },
-  { label: 'Data & Sync', tabIds: ['import-export', 'sync-backup'] },
-  { label: 'Intelligence', tabIds: ['insights', 'finance-chat'] },
-  { label: 'System', tabIds: ['settings'] },
+  { label: 'Home', tabIds: ['dashboard'] },
+  { label: 'Activity', tabIds: ['transactions', 'inbox', 'canvas'] },
+  { label: 'Plan', tabIds: ['budgets', 'goals', 'forecast'] },
+  { label: 'Insights', tabIds: ['reports', 'anomalies', 'subscriptions', 'insights', 'finance-chat'] },
+  { label: 'Settings & Data', tabIds: ['accounts', 'categories', 'import-export', 'sync-backup', 'settings'] },
 ];
 
 function DesktopAccessGate(props: {
