@@ -548,7 +548,7 @@ export async function createMobileBridge(options: {
           body: JSON.stringify({ email, password, name }),
         });
         if (!res.ok) {
-          throw new Error(`Sign up failed (${res.status}): ${await res.text()}`);
+          throw new Error(`Sign up failed (${res.status}).`);
         }
         const data = (await res.json()) as { token: string; user: { email: string } };
         await storage.set(AUTH_TOKEN_KEY, data.token);
@@ -570,7 +570,7 @@ export async function createMobileBridge(options: {
           body: JSON.stringify({ email, password }),
         });
         if (!res.ok) {
-          throw new Error(`Sign in failed (${res.status}): ${await res.text()}`);
+          throw new Error(`Sign in failed (${res.status}).`);
         }
         const data = (await res.json()) as { token: string; user: { email: string } };
         await storage.set(AUTH_TOKEN_KEY, data.token);

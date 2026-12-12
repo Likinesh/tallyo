@@ -18,6 +18,8 @@ import {
 } from './schemas.js';
 import { processPull, processPushBatch, processSnapshot } from './server-engine.js';
 
+const MAX_SYNC_RESPONSE_BYTES = 16 * 1024 * 1024;
+
 /** Transport abstraction separating sync protocol logic from HTTP/fetch or in-process mocks. */
 export interface SyncTransport {
   /** Push up to 500 change records to the server. */
@@ -81,11 +83,30 @@ export function createHttpSyncTransport(options: {
     }
 
     if (!res.ok) {
-      const bodyText = await res.text();
-      throw new SyncError(`Sync request failed (${res.status}): ${bodyText}`);
+      throw new SyncError(`Sync request failed (${res.status}).`);
     }
 
-    return res.json();
+    const contentLength = res.headers.get('Content-Length');
+    const declaredLength = contentLength ? Number.parseInt(contentLength, 10) : null;
+    if (
+      declaredLength !== null &&
+      Number.isFinite(declaredLength) &&
+      declaredLength > MAX_SYNC_RESPONSE_BYTES
+    ) {
+      throw new SyncError('Sync response exceeded the permitted size.');
+    }
+
+    const responseText = await res.text();
+    const responseBytes = new TextEncoder().encode(responseText).byteLength;
+    if (responseBytes > MAX_SYNC_RESPONSE_BYTES) {
+      throw new SyncError('Sync response exceeded the permitted size.');
+    }
+
+    try {
+      return JSON.parse(responseText) as unknown;
+    } catch (error) {
+      throw new SyncError('Sync response was invalid JSON.', undefined, error);
+    }
   }
 
   return {

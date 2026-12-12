@@ -118,7 +118,7 @@ export class GeminiFreeProvider implements CloudAiProvider {
       }),
     });
     if (!res.ok) {
-      throw new Error(`Gemini API failed (${res.status}): ${await res.text()}`);
+      throw new Error(`Gemini API failed (${res.status}).`);
     }
     const json = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
@@ -237,7 +237,7 @@ export class OpenAiCompatibleProvider implements CloudAiProvider {
       }),
     });
     if (!res.ok) {
-      throw new Error(`${this.name} API failed (${res.status}): ${await res.text()}`);
+      throw new Error(`${this.name} API failed (${res.status}).`);
     }
     const json = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
@@ -347,7 +347,7 @@ export class ServerProxyAiProvider implements CloudAiProvider {
       body: JSON.stringify(body),
     });
     if (!res.ok) {
-      throw new Error(`Server AI proxy failed (${res.status}): ${await res.text()}`);
+      throw new Error(`Server AI proxy failed (${res.status}).`);
     }
     return (await res.json()) as T;
   }
