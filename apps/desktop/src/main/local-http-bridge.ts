@@ -1,14 +1,31 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { resolve } from 'node:path';
+import { z } from 'zod';
 import { createMemoryKeychainProvider } from '@tallyo/db/node';
 import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
+import { assertBoundedIpcArguments } from '../shared/ipc.js';
+
+const MAX_RPC_BODY_BYTES = 16_000_000;
+const RpcPayloadSchema = z
+  .object({
+    method: z.string().trim().min(1).max(100),
+    args: z.array(z.unknown()).max(12).default([]),
+  })
+  .strict();
+const LoopbackOriginPattern = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
 
 /** Start a local loopback RPC server exposing DesktopBackendService for Playwright/browser testing. */
 export async function startLocalBridgeServer(options: {
   vaultPath: string;
   port?: number;
-}): Promise<{ port: number; service: DesktopBackendService; close: () => Promise<void> }> {
+}): Promise<{
+  port: number;
+  capability: string;
+  service: DesktopBackendService;
+  close: () => Promise<void>;
+}> {
   if (!process.env.TALLYO_API_URL) {
     const envCandidates = [
       resolve(process.cwd(), '.env.local'),
@@ -27,6 +44,7 @@ export async function startLocalBridgeServer(options: {
     keychain,
     serverBaseUrl: process.env.TALLYO_API_URL,
   });
+  const capability = randomBytes(32).toString('base64url');
 
   const dispatch = async (method: string, args: unknown[]): Promise<unknown> => {
     switch (method) {
@@ -208,10 +226,22 @@ export async function startLocalBridgeServer(options: {
   };
 
   const server: Server = createServer(async (req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const origin = req.headers.origin;
+    if (origin && !LoopbackOriginPattern.test(origin)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Tallyo-RPC-Capability');
     if (req.method === 'OPTIONS') {
+      if (req.headers['x-tallyo-rpc-capability'] !== capability) {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
       res.writeHead(204);
       res.end();
       return;
@@ -223,16 +253,35 @@ export async function startLocalBridgeServer(options: {
       return;
     }
 
+    if (req.headers['x-tallyo-rpc-capability'] !== capability) {
+      res.writeHead(401);
+      res.end();
+      return;
+    }
+    const contentLength = Number(req.headers['content-length'] ?? 0);
+    if (contentLength > MAX_RPC_BODY_BYTES) {
+      res.writeHead(413);
+      res.end();
+      return;
+    }
+
     const chunks: Buffer[] = [];
+    let totalBytes = 0;
     for await (const chunk of req) {
-      chunks.push(chunk as Buffer);
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += bytes.length;
+      if (totalBytes > MAX_RPC_BODY_BYTES) {
+        res.writeHead(413);
+        res.end();
+        req.destroy();
+        return;
+      }
+      chunks.push(bytes);
     }
     try {
-      const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        method: string;
-        args?: unknown[];
-      };
-      const result = await dispatch(payload.method, payload.args ?? []);
+      const payload = RpcPayloadSchema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      assertBoundedIpcArguments(payload.args);
+      const result = await dispatch(payload.method, payload.args);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, result }));
     } catch (err) {
@@ -254,6 +303,7 @@ export async function startLocalBridgeServer(options: {
 
   return {
     port,
+    capability,
     service,
     close: async () => {
       await new Promise<void>((resolve, reject) => {

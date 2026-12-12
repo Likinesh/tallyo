@@ -19,7 +19,9 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
   try {
     const resolvedUrls = viteServer.resolvedUrls?.local ?? [];
     const baseUrl = resolvedUrls[0] ?? 'http://localhost:5173/';
-    await page.goto(`${baseUrl}?rpcPort=${bridge.port}`);
+    await page.goto(
+      `${baseUrl}?rpcPort=${bridge.port}&rpcCapability=${encodeURIComponent(bridge.capability)}`,
+    );
 
     // Verify offline badge and initial dashboard load
     await expect(page.getByTestId('sync-status-badge')).toHaveText('Offline Ready');

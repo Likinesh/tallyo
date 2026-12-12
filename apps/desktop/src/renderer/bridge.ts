@@ -28,11 +28,14 @@ export function subscribeDesktopSystemLock(callback: () => void): () => void {
   return () => undefined;
 }
 
-function createHttpRpcBridge(rpcUrl: string): TallyoClientBridge {
+function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientBridge {
   async function call<T>(method: string, ...args: unknown[]): Promise<T> {
     const res = await fetch(rpcUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(capability ? { 'X-Tallyo-RPC-Capability': capability } : {}),
+      },
       body: JSON.stringify({ method, args }),
     });
     const json = (await res.json()) as { ok: boolean; result?: T; error?: string };
@@ -157,8 +160,9 @@ export function resolveDesktopBridge(): TallyoClientBridge {
   }
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const rpcPort = params?.get('rpcPort');
+  const rpcCapability = params?.get('rpcCapability') ?? undefined;
   const rpcUrl =
     (typeof window !== 'undefined' ? window.__TALLYO_RPC_URL__ : undefined) ??
     (rpcPort ? `http://127.0.0.1:${rpcPort}/rpc` : 'http://127.0.0.1:43210/rpc');
-  return createHttpRpcBridge(rpcUrl);
+  return createHttpRpcBridge(rpcUrl, rpcCapability);
 }
