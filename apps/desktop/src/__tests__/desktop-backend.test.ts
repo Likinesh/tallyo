@@ -9,7 +9,7 @@ import {
   isTrustedRendererUrl,
   resolveDesktopApiUrl,
 } from '../main/security.js';
-import { assertBoundedIpcArguments } from '../shared/ipc.js';
+import { IPC_CHANNELS, assertBoundedIpcArguments, parseIpcArguments } from '../shared/ipc.js';
 
 const tempDirs: string[] = [];
 
@@ -125,5 +125,33 @@ describe('DesktopBackendService', () => {
     const tooDeep = Array.from({ length: 13 }).reduce<unknown>((inner) => [inner], null);
     expect(() => assertBoundedIpcArguments([tooDeep])).toThrow(/nested/);
     expect(() => assertBoundedIpcArguments([{ amount: 12 }])).not.toThrow();
+  });
+
+  it('validates channel-specific IPC payloads before service dispatch (T6.2)', () => {
+    expect(
+      parseIpcArguments(IPC_CHANNELS.TX_CREATE, [
+        {
+          accountId: 'account-1',
+          amountMinor: -4500,
+          occurredOn: '2026-12-08',
+          merchant: 'Cafe',
+        },
+      ]),
+    ).toHaveLength(1);
+    expect(() =>
+      parseIpcArguments(IPC_CHANNELS.TX_CREATE, [
+        {
+          accountId: 'account-1',
+          amountMinor: 12.5,
+          occurredOn: 'not-a-date',
+        },
+      ]),
+    ).toThrow();
+    expect(() =>
+      parseIpcArguments(IPC_CHANNELS.ACCOUNTS_CREATE, [
+        { name: 'Bank', type: 'bank', unexpectedPath: 'C:\\secrets' },
+      ]),
+    ).toThrow();
+    expect(() => parseIpcArguments(IPC_CHANNELS.BACKUP_RESTORE, ['payload', 'short'])).toThrow();
   });
 });

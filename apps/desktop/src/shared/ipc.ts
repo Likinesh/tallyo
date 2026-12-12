@@ -1,4 +1,14 @@
 import { z } from 'zod';
+import {
+  AccountTypeSchema,
+  CategoryKindSchema,
+  CurrencyCodeSchema,
+  LocalDateSchema,
+  MinorUnitsSchema,
+  MonthKeySchema,
+  RecurringFrequencySchema,
+  TransactionSourceSchema,
+} from '@tallyo/core';
 
 /** Allow-listed Electron IPC channel names (contextIsolation + zero raw SQL exposure). */
 export const IPC_CHANNELS = {
@@ -149,3 +159,198 @@ export const ReceiptAttachSchema = z.object({
   imageBytesBase64: z.string().min(1).max(12_000_000),
   extractedText: z.string().max(20_000).nullable().optional(),
 });
+
+const IpcIdSchema = z.string().trim().min(1).max(100);
+const IpcTextSchema = z.string().trim().max(20_000);
+const IpcPassphraseSchema = z.string().min(8).max(512);
+const IpcMonthSchema = z.union([MonthKeySchema, z.literal('ALL')]);
+const IpcDateSchema = LocalDateSchema;
+const IpcStrictObject = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
+
+const AccountCreateSchema = IpcStrictObject({
+  id: IpcIdSchema.optional(),
+  name: z.string().trim().min(1).max(100),
+  type: AccountTypeSchema,
+  currency: CurrencyCodeSchema.optional(),
+  openingBalanceMinor: MinorUnitsSchema.optional(),
+  archived: z.boolean().optional(),
+});
+const AccountUpdateSchema = IpcStrictObject({
+  name: z.string().trim().min(1).max(100).optional(),
+  type: AccountTypeSchema.optional(),
+  currency: CurrencyCodeSchema.optional(),
+  openingBalanceMinor: MinorUnitsSchema.optional(),
+  archived: z.boolean().optional(),
+});
+const CategoryCreateSchema = IpcStrictObject({
+  id: IpcIdSchema.optional(),
+  name: z.string().trim().min(1).max(80),
+  parentId: IpcIdSchema.nullable().optional(),
+  kind: CategoryKindSchema,
+  icon: z.string().max(40).nullable().optional(),
+  color: z.string().max(20).nullable().optional(),
+});
+const TransactionCreateSchema = IpcStrictObject({
+  id: IpcIdSchema.optional(),
+  accountId: IpcIdSchema,
+  categoryId: IpcIdSchema.nullable().optional(),
+  amountMinor: MinorUnitsSchema,
+  currency: CurrencyCodeSchema.optional(),
+  occurredOn: IpcDateSchema,
+  merchant: z.string().trim().max(200).nullable().optional(),
+  note: z.string().trim().max(1000).nullable().optional(),
+  transferGroupId: IpcIdSchema.nullable().optional(),
+  recurringRuleId: IpcIdSchema.nullable().optional(),
+  source: TransactionSourceSchema.optional(),
+  aiCategoryConfidence: z.number().min(0).max(1).nullable().optional(),
+  tagIds: z.array(IpcIdSchema).max(100).optional(),
+});
+const TransactionUpdateSchema = TransactionCreateSchema.partial().omit({ id: true });
+const TransferCreateSchema = IpcStrictObject({
+  fromAccountId: IpcIdSchema,
+  toAccountId: IpcIdSchema,
+  amountMinor: MinorUnitsSchema.positive(),
+  currency: CurrencyCodeSchema.optional(),
+  occurredOn: IpcDateSchema,
+  note: z.string().trim().max(1000).nullable().optional(),
+});
+const SearchFilterSchema = IpcStrictObject({
+  text: z.string().trim().max(120).optional(),
+  fromDate: IpcDateSchema.optional(),
+  toDate: IpcDateSchema.optional(),
+  categoryId: IpcIdSchema.optional(),
+  accountId: IpcIdSchema.optional(),
+  minAmountMinor: MinorUnitsSchema.optional(),
+  maxAmountMinor: MinorUnitsSchema.optional(),
+  absMinAmountMinor: MinorUnitsSchema.nonnegative().optional(),
+  uncategorizedOnly: z.boolean().optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  offset: z.number().int().min(0).max(1_000_000).optional(),
+});
+const MerchantRuleSchema = IpcStrictObject({
+  pattern: z.string().trim().min(1).max(150),
+  categoryId: IpcIdSchema,
+});
+const MerchantRuleUpdateSchema = MerchantRuleSchema.partial().extend({
+  hits: z.number().int().min(1).optional(),
+});
+const BudgetSchema = IpcStrictObject({
+  id: IpcIdSchema.optional(),
+  categoryId: IpcIdSchema,
+  month: MonthKeySchema,
+  limitMinor: MinorUnitsSchema.nonnegative(),
+  rollover: z.boolean().optional(),
+});
+const RecurringSchema = IpcStrictObject({
+  id: IpcIdSchema.optional(),
+  template: IpcStrictObject({
+    accountId: IpcIdSchema,
+    categoryId: IpcIdSchema.nullable().optional(),
+    amountMinor: MinorUnitsSchema,
+    currency: CurrencyCodeSchema.optional(),
+    merchant: z.string().trim().max(200).nullable().optional(),
+    note: z.string().trim().max(1000).nullable().optional(),
+  }),
+  frequency: RecurringFrequencySchema,
+  intervalN: z.number().int().positive().max(365).optional(),
+  nextDueOn: IpcDateSchema,
+  endsOn: IpcDateSchema.nullable().optional(),
+});
+const GoalSchema = IpcStrictObject({
+  id: IpcIdSchema.optional(),
+  name: z.string().trim().min(1).max(120),
+  targetMinor: MinorUnitsSchema.positive(),
+  savedMinor: MinorUnitsSchema.nonnegative().optional(),
+  dueOn: IpcDateSchema.nullable().optional(),
+});
+const ArgTuple = z.tuple;
+const IpcArgumentSchemas: Partial<
+  Record<(typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS], z.ZodType>
+> = {
+  [IPC_CHANNELS.CATEGORIES_LIST]: ArgTuple([]),
+  [IPC_CHANNELS.ACCOUNTS_LIST]: ArgTuple([z.boolean().optional()]),
+  [IPC_CHANNELS.ACCOUNTS_CREATE]: ArgTuple([AccountCreateSchema]),
+  [IPC_CHANNELS.ACCOUNTS_UPDATE]: ArgTuple([IpcIdSchema, AccountUpdateSchema]),
+  [IPC_CHANNELS.ACCOUNTS_DELETE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.CATEGORIES_CREATE]: ArgTuple([CategoryCreateSchema]),
+  [IPC_CHANNELS.CATEGORIES_DELETE]: ArgTuple([IpcIdSchema, IpcIdSchema.optional()]),
+  [IPC_CHANNELS.TX_SEARCH]: ArgTuple([SearchFilterSchema]),
+  [IPC_CHANNELS.TX_CREATE]: ArgTuple([TransactionCreateSchema]),
+  [IPC_CHANNELS.TX_UPDATE]: ArgTuple([IpcIdSchema, TransactionUpdateSchema]),
+  [IPC_CHANNELS.TX_DELETE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.TX_BULK_CATEGORY]: ArgTuple([
+    z.array(IpcIdSchema).min(1).max(500),
+    IpcIdSchema.nullable(),
+  ]),
+  [IPC_CHANNELS.TX_BULK_DELETE]: ArgTuple([z.array(IpcIdSchema).min(1).max(500)]),
+  [IPC_CHANNELS.TX_LIST_TRASH]: ArgTuple([z.number().int().min(1).max(500).optional()]),
+  [IPC_CHANNELS.TX_RESTORE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.TX_PERMANENT_DELETE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.TX_CREATE_TRANSFER]: ArgTuple([TransferCreateSchema]),
+  [IPC_CHANNELS.TX_EXPORT_CSV]: ArgTuple([]),
+  [IPC_CHANNELS.TX_PREVIEW_CSV]: ArgTuple([ImportCsvArgsSchema]),
+  [IPC_CHANNELS.TX_PREVIEW_CSV_CUSTOM]: ArgTuple([ImportCsvCustomArgsSchema]),
+  [IPC_CHANNELS.TX_IMPORT_CSV]: ArgTuple([ImportCsvArgsSchema]),
+  [IPC_CHANNELS.TX_IMPORT_CSV_CUSTOM]: ArgTuple([ImportCsvCustomArgsSchema]),
+  [IPC_CHANNELS.RECEIPT_ATTACH]: ArgTuple([ReceiptAttachSchema]),
+  [IPC_CHANNELS.RECEIPT_GET]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.RECEIPT_REMOVE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.MERCHANT_RULES_LIST]: ArgTuple([]),
+  [IPC_CHANNELS.MERCHANT_RULES_UPSERT]: ArgTuple([MerchantRuleSchema]),
+  [IPC_CHANNELS.MERCHANT_RULES_UPDATE]: ArgTuple([IpcIdSchema, MerchantRuleUpdateSchema]),
+  [IPC_CHANNELS.MERCHANT_RULES_DELETE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.MERCHANT_RULES_APPLY]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.ACTIVITY_RECENT]: ArgTuple([z.number().int().min(1).max(365).optional()]),
+  [IPC_CHANNELS.BUDGETS_PROGRESS]: ArgTuple([MonthKeySchema]),
+  [IPC_CHANNELS.BUDGETS_UPSERT]: ArgTuple([BudgetSchema]),
+  [IPC_CHANNELS.RECURRING_CREATE]: ArgTuple([RecurringSchema]),
+  [IPC_CHANNELS.RECURRING_LIST]: ArgTuple([]),
+  [IPC_CHANNELS.RECURRING_DELETE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.RECURRING_GENERATE]: ArgTuple([IpcDateSchema.optional()]),
+  [IPC_CHANNELS.GOALS_CREATE]: ArgTuple([GoalSchema]),
+  [IPC_CHANNELS.GOALS_LIST]: ArgTuple([]),
+  [IPC_CHANNELS.GOALS_CONTRIBUTE]: ArgTuple([IpcIdSchema, MinorUnitsSchema]),
+  [IPC_CHANNELS.REPORTS_DASHBOARD]: ArgTuple([MonthKeySchema]),
+  [IPC_CHANNELS.REPORTS_CANVAS]: ArgTuple([IpcMonthSchema.optional()]),
+  [IPC_CHANNELS.AI_SUGGEST_CATEGORY]: ArgTuple([z.string().trim().max(200), MinorUnitsSchema]),
+  [IPC_CHANNELS.AI_PARSE_NL]: ArgTuple([IpcTextSchema.max(2_000)]),
+  [IPC_CHANNELS.AI_MONTHLY_SUMMARY]: ArgTuple([MonthKeySchema]),
+  [IPC_CHANNELS.AI_CHAT]: ArgTuple([IpcTextSchema.max(4_000)]),
+  [IPC_CHANNELS.AI_OCR_RECEIPT]: ArgTuple([z.string().min(1).max(12_000_000)]),
+  [IPC_CHANNELS.AI_PARSE_SMS]: ArgTuple([IpcTextSchema.max(10_000)]),
+  [IPC_CHANNELS.SETTINGS_SET]: ArgTuple([
+    z.string().trim().min(1).max(100),
+    z.string().max(20_000),
+  ]),
+  [IPC_CHANNELS.SETTINGS_GET_ALL]: ArgTuple([]),
+  [IPC_CHANNELS.LOCAL_DATA_CLEAR]: ArgTuple([]),
+  [IPC_CHANNELS.SYNC_STATUS]: ArgTuple([]),
+  [IPC_CHANNELS.SYNC_NOW]: ArgTuple([]),
+  [IPC_CHANNELS.BACKUP_EXPORT]: ArgTuple([IpcPassphraseSchema]),
+  [IPC_CHANNELS.BACKUP_VERIFY]: ArgTuple([z.string().min(1).max(16_000_000), IpcPassphraseSchema]),
+  [IPC_CHANNELS.BACKUP_RESTORE]: ArgTuple([z.string().min(1).max(16_000_000), IpcPassphraseSchema]),
+  [IPC_CHANNELS.BACKUP_PICK_FOLDER]: ArgTuple([]),
+  [IPC_CHANNELS.BACKUP_RUN_SCHEDULED]: ArgTuple([IpcPassphraseSchema]),
+  [IPC_CHANNELS.BACKUP_SCHEDULE_SESSION]: ArgTuple([IpcPassphraseSchema.nullable()]),
+  [IPC_CHANNELS.BACKUP_SCHEDULE_STATUS]: ArgTuple([]),
+  [IPC_CHANNELS.AUTH_GET_STATE]: ArgTuple([]),
+  [IPC_CHANNELS.AUTH_SIGN_UP]: ArgTuple([
+    z.string().email().max(320),
+    z.string().min(8).max(512),
+    z.string().trim().max(120).optional(),
+  ]),
+  [IPC_CHANNELS.AUTH_SIGN_IN]: ArgTuple([z.string().email().max(320), z.string().min(1).max(512)]),
+  [IPC_CHANNELS.AUTH_SIGN_OUT]: ArgTuple([]),
+  [IPC_CHANNELS.AUTH_DEVICES_LIST]: ArgTuple([]),
+  [IPC_CHANNELS.AUTH_DEVICE_RENAME]: ArgTuple([IpcIdSchema, z.string().trim().min(1).max(120)]),
+  [IPC_CHANNELS.AUTH_DEVICE_REVOKE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.AUTH_SIGN_OUT_EVERYWHERE]: ArgTuple([]),
+  [IPC_CHANNELS.NOTIFICATION_SHOW]: ArgTuple([LocalNotificationSchema]),
+};
+
+/** Parse and bound arguments for a specific Electron IPC channel before any service call. */
+export function parseIpcArguments(channel: string, rawArgs: unknown[]): unknown[] {
+  const schema = IpcArgumentSchemas[channel as keyof typeof IpcArgumentSchemas];
+  if (!schema) return rawArgs;
+  return schema.parse(rawArgs) as unknown[];
+}

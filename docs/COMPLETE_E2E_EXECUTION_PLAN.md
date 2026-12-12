@@ -43,6 +43,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - Added an isolated native Electron Playwright config with `passWithNoTests` until the packaged-process harness is implemented in Phase C.
 - A1 remains open until CI uploads reports and the root lanes run successfully in a clean environment.
 - CI now installs Chromium, runs the browser E2E lane separately, and uploads its Playwright HTML report; the first clean CI run is still required as evidence.
+- B1 progress: IPC dispatch now applies channel-specific Zod validation for all mutating and data-bearing channels, and explicit zero-argument schemas reject unexpected extras. Native trusted/untrusted-frame coverage and response schemas remain open.
 
 ### A1. Normalize test commands
 

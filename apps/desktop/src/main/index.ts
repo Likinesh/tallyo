@@ -32,6 +32,7 @@ import {
   ImportCsvArgsSchema,
   ImportCsvCustomArgsSchema,
   LocalNotificationSchema,
+  parseIpcArguments,
   ReceiptAttachSchema,
 } from '../shared/ipc.js';
 import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
@@ -90,7 +91,8 @@ function handleTrusted<TArgs extends unknown[], TResult>(
       join(__dirname, '../../dist/index.html'),
     );
     assertBoundedIpcArguments(args);
-    return fn(event, ...(args as TArgs));
+    const parsedArgs = parseIpcArguments(channel, args);
+    return fn(event, ...(parsedArgs as TArgs));
   });
 }
 
@@ -105,7 +107,8 @@ function registerIpcHandlers(service: DesktopBackendService): void {
         join(__dirname, '../../dist/index.html'),
       );
       assertBoundedIpcArguments(args);
-      return listener(event, ...args);
+      const parsedArgs = parseIpcArguments(channel, args);
+      return listener(event, ...parsedArgs);
     });
 
   handleTrusted(IPC_CHANNELS.NOTIFICATION_SHOW, (_event, rawNotification: unknown) => {
