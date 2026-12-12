@@ -95,6 +95,21 @@ describe('DesktopBackendService', () => {
     }
   });
 
+  it('rejects new writes after shutdown begins and closes idempotently (T6.10)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-desktop-shutdown-'));
+    tempDirs.push(dir);
+    const service = await createDesktopBackendService({
+      vaultPath: join(dir, 'desktop.vault'),
+      keychain: createMemoryKeychainProvider(),
+    });
+
+    await service.close();
+    await expect(service.accounts.create({ name: 'After Close', type: 'cash' })).rejects.toThrow(
+      /shutting down/i,
+    );
+    await expect(service.close()).resolves.toBeUndefined();
+  });
+
   it('enforces trusted Electron renderer origins and allowed external URLs (SEC-1, SEC-2)', () => {
     expect(isTrustedRendererUrl('file:///C:/Tallyo/index.html')).toBe(false);
     expect(

@@ -49,6 +49,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - F3 progress: artifact verification now checks required CSP/API markers and rejects unsafe-eval, secrets, and the test-only RPC bridge in the packaged ASAR.
 - Verification snapshot: repository-wide Vitest passed 30 files / 160 tests; desktop, mobile, and server TypeScript checks passed; all ten workspace ESLint checks passed.
 - D1 progress: added `apps/mobile/maestro/full-flow.yaml`, covering clean guest entry, every mobile drawer destination, offline quick-add/review, privacy, pull-to-sync, backup, and app-lock surfaces. It remains device-gated until Maestro runs on a clean Android emulator.
+- B2 progress: desktop writes now reject after shutdown begins, in-flight persisted writes are awaited, vault persistence completes before close, and repeated close calls are idempotent; the T6.10 regression test passes.
 
 ### A1. Normalize test commands
 

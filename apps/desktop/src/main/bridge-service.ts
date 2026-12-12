@@ -127,6 +127,10 @@ export async function createDesktopBackendService(options: {
     }),
   });
 
+  let closing = false;
+  const inFlightWrites = new Set<Promise<unknown>>();
+  let closePromise: Promise<void> | null = null;
+
   async function resolveCloudAiProvider(): Promise<{
     provider: ServerProxyAiProvider | null;
     enabled: boolean;
@@ -142,9 +146,18 @@ export async function createDesktopBackendService(options: {
   }
 
   async function persistWrite<T>(fn: () => Promise<T>): Promise<T> {
-    const res = await fn();
-    await vault.persist();
-    return res;
+    if (closing) throw new Error('Tallyo is shutting down; new writes are not accepted.');
+    const operation = (async () => {
+      const res = await fn();
+      await vault.persist();
+      return res;
+    })();
+    inFlightWrites.add(operation);
+    try {
+      return await operation;
+    } finally {
+      inFlightWrites.delete(operation);
+    }
   }
 
   return {
@@ -487,6 +500,7 @@ export async function createDesktopBackendService(options: {
         return { ...syncClient.getStatus(), pendingCount };
       },
       syncNow: async () => {
+        if (closing) throw new Error('Tallyo is shutting down; sync is not accepted.');
         const res = await syncClient.syncNow();
         await vault.persist();
         return res;
@@ -508,10 +522,11 @@ export async function createDesktopBackendService(options: {
         };
       },
       restoreBase64: async (base64Payload, passphrase) => {
-        const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
-        const summary = await restoreEncryptedBackup(vault.db, bytes, passphrase);
-        await vault.persist();
-        return { transactions: summary.transactions, accounts: summary.accounts };
+        return persistWrite(async () => {
+          const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
+          const summary = await restoreEncryptedBackup(vault.db, bytes, passphrase);
+          return { transactions: summary.transactions, accounts: summary.accounts };
+        });
       },
     },
     auth: {
@@ -654,13 +669,21 @@ export async function createDesktopBackendService(options: {
       return Buffer.from(bytes).toString('base64');
     },
     async restoreEncryptedBackupBase64(base64Payload, passphrase) {
-      const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
-      const summary = await restoreEncryptedBackup(vault.db, bytes, passphrase);
-      await vault.persist();
-      return { transactions: summary.transactions, accounts: summary.accounts };
+      return persistWrite(async () => {
+        const bytes = new Uint8Array(Buffer.from(base64Payload, 'base64'));
+        const summary = await restoreEncryptedBackup(vault.db, bytes, passphrase);
+        return { transactions: summary.transactions, accounts: summary.accounts };
+      });
     },
     async close() {
-      await vault.close();
+      if (closePromise) return closePromise;
+      closing = true;
+      closePromise = (async () => {
+        await Promise.all([...inFlightWrites]);
+        await vault.persist();
+        await vault.close();
+      })();
+      return closePromise;
     },
   };
 }
