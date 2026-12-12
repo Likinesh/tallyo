@@ -105,10 +105,29 @@ describe('DesktopBackendService', () => {
     });
 
     await service.close();
-    await expect(service.accounts.create({ name: 'After Close', type: 'cash' })).rejects.toThrow(
-      /shutting down/i,
-    );
+    await expect(
+      Promise.resolve().then(() => service.accounts.create({ name: 'After Close', type: 'cash' })),
+    ).rejects.toThrow(/shutting down/i);
     await expect(service.close()).resolves.toBeUndefined();
+  });
+
+  it('closes and reloads the encrypted vault delegate across app lock (F-19)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-desktop-lock-'));
+    tempDirs.push(dir);
+    const service = await createDesktopBackendService({
+      vaultPath: join(dir, 'desktop.vault'),
+      keychain: createMemoryKeychainProvider(),
+    });
+
+    await service.accounts.create({ name: 'Locked Account', type: 'cash' });
+    await service.lock();
+    await expect(Promise.resolve().then(() => service.accounts.listWithBalances())).rejects.toThrow(
+      /locked/i,
+    );
+
+    await service.unlock();
+    await expect(service.accounts.listWithBalances()).resolves.toHaveLength(1);
+    await service.close();
   });
 
   it('enforces trusted Electron renderer origins and allowed external URLs (SEC-1, SEC-2)', () => {

@@ -102,15 +102,24 @@ export interface DesktopBackendService extends TallyoClientBridge {
   ): Promise<{ transactions: number; accounts: number }>;
   /** Persist encrypted local database and close cleanly. */
   close(): Promise<void>;
+  /** Close the active vault delegate and release the service reference while the app is locked. */
+  lock(): Promise<void>;
+  /** Reopen the encrypted vault delegate from protected key storage after unlock. */
+  unlock(): Promise<void>;
 }
 
-/** Initialize the DesktopBackendService backed by an AES-256-GCM encrypted local SQLite vault. */
-export async function createDesktopBackendService(options: {
+type DesktopBackendServiceOptions = {
   vaultPath: string;
   keychain: KeychainProvider;
   serverBaseUrl?: string;
   getAuthToken?: () => Promise<string | null>;
-}): Promise<DesktopBackendService> {
+};
+type DesktopBackendServiceDelegate = Omit<DesktopBackendService, 'lock' | 'unlock'>;
+
+/** Initialize one DesktopBackendService delegate backed by an AES-256-GCM encrypted local SQLite vault. */
+async function createDesktopBackendServiceInstance(
+  options: DesktopBackendServiceOptions,
+): Promise<DesktopBackendServiceDelegate> {
   const vault: EncryptedSqliteVault = await openEncryptedSqliteVault(
     options.vaultPath,
     options.keychain,
@@ -713,4 +722,63 @@ export async function createDesktopBackendService(options: {
       return closePromise;
     },
   };
+}
+
+/** Create a reloadable service facade that evicts the active vault delegate while the app is locked. */
+export async function createDesktopBackendService(
+  options: DesktopBackendServiceOptions,
+): Promise<DesktopBackendService> {
+  let delegate: DesktopBackendServiceDelegate | null =
+    await createDesktopBackendServiceInstance(options);
+  let mode: 'open' | 'locked' | 'closed' = 'open';
+  let transition: Promise<void> = Promise.resolve();
+
+  const enqueueTransition = (task: () => Promise<void>): Promise<void> => {
+    const next = transition.then(task, task);
+    transition = next.catch(() => undefined);
+    return next;
+  };
+
+  // Use an empty stable target so the proxy itself does not retain the closed delegate.
+  const proxyTarget = Object.create(null) as DesktopBackendServiceDelegate;
+  return new Proxy(proxyTarget, {
+    get(_target, property, receiver) {
+      if (property === 'lock') {
+        return () =>
+          enqueueTransition(async () => {
+            const current = delegate;
+            if (!current) return;
+            await current.close();
+            delegate = null;
+            mode = 'locked';
+          });
+      }
+      if (property === 'unlock') {
+        return () =>
+          enqueueTransition(async () => {
+            if (!delegate) {
+              delegate = await createDesktopBackendServiceInstance(options);
+              mode = 'open';
+            }
+          });
+      }
+      if (property === 'close') {
+        return () =>
+          enqueueTransition(async () => {
+            const current = delegate;
+            delegate = null;
+            mode = 'closed';
+            if (current) await current.close();
+          });
+      }
+      if (!delegate) {
+        throw new Error(
+          mode === 'closed'
+            ? 'Tallyo is shutting down; new writes are not accepted.'
+            : 'Tallyo is locked. Unlock the app before accessing ledger data.',
+        );
+      }
+      return Reflect.get(delegate, property, receiver);
+    },
+  }) as DesktopBackendService;
 }

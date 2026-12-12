@@ -5,7 +5,7 @@ interface LockScreenOverlayProps {
   locked: boolean;
   unlockAnimating: boolean;
   config: AppLockConfig;
-  onUnlocked: () => void;
+  onUnlocked: () => void | Promise<void>;
   onSkipUnlockAnimation: () => void;
 }
 
@@ -59,7 +59,7 @@ export function LockScreenOverlay({
       }
       setPassphrase('');
       setRecoveryInput('');
-      onUnlocked();
+      await onUnlocked();
     } finally {
       setBusy(false);
     }

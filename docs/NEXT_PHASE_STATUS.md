@@ -17,7 +17,7 @@ Updated 2026-12-12 from the repository state. `NEXT_PHASE.md` is a product backl
 | F-05, F-06, F-07 | Reconciliation, trips/projects, and split/owed flows. |
 | F-17 | Android widget/quick-settings tile and Windows jump-list integration. |
 | F-18 | Verify scheduled backup restart/resume behavior, backup-age warning and clean-install test restore on actual packaged desktop/mobile builds. |
-| F-19 | Protect the vault key itself with app lock, clear decrypted caches on lock, and prove incorrect/recovery unlock flows. Current renderer lock UI does not establish that the main-process DEK is removed from memory. |
+| F-19 | Protect the vault key itself with app lock, clear decrypted caches on lock, and prove incorrect/recovery unlock flows. The main service now closes/evicts its active vault delegate on lock and reloads it after unlock; renderer-only secret verification and native memory/OS-lock evidence remain open. |
 
 ## Environment-dependent checks
 

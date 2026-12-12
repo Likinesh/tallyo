@@ -120,8 +120,14 @@ function registerIpcHandlers(service: DesktopBackendService): void {
       return listener(event, ...parsedArgs);
     });
 
-  handleTrusted(IPC_CHANNELS.APP_LOCK_STATE, (_event, locked: boolean) => {
-    rendererVaultLocked = locked;
+  handleTrusted(IPC_CHANNELS.APP_LOCK_STATE, async (_event, locked: boolean) => {
+    if (locked) {
+      await service.lock();
+      rendererVaultLocked = true;
+    } else {
+      await service.unlock();
+      rendererVaultLocked = false;
+    }
   });
 
   handleTrusted(IPC_CHANNELS.NOTIFICATION_SHOW, (_event, rawNotification: unknown) => {

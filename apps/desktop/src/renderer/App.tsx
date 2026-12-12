@@ -457,9 +457,14 @@ export function DesktopApp() {
   const [unlockAnimating, setUnlockAnimating] = useState(false);
   const [hasCheckedInitialLock, setHasCheckedInitialLock] = useState(false);
 
-  function setAppLockState(nextLocked: boolean): void {
+  async function setAppLockState(nextLocked: boolean): Promise<void> {
     setAppLocked(nextLocked);
-    void bridge.security?.setLocked(nextLocked).catch(reportError);
+    try {
+      await bridge.security?.setLocked(nextLocked);
+    } catch (error) {
+      setAppLocked(!nextLocked);
+      reportError(error);
+    }
   }
 
   const effectiveThemeName: ThemeName =
@@ -4037,8 +4042,8 @@ export function DesktopApp() {
         locked={appLocked}
         unlockAnimating={unlockAnimating}
         config={lockConfig}
-        onUnlocked={() => {
-          setAppLockState(false);
+        onUnlocked={async () => {
+          await setAppLockState(false);
           setUnlockAnimating(true);
           setTimeout(() => setUnlockAnimating(false), 520);
         }}
