@@ -41,13 +41,13 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - Added `scripts/clean-desktop-build.mjs` so stale development-only files cannot leak into `dist-electron` during a build.
 - Added `scripts/verify-electron-artifact.mjs`; the existing unpacked artifact correctly fails it because it still contains `local-http-bridge`, proving the artifact gate is catching the current release defect.
 - Added an isolated native Electron Playwright config with `passWithNoTests` until the packaged-process harness is implemented in Phase C.
-- A1 remains open until CI uploads reports and the root lanes run successfully in a clean environment.
+- A1 progress: the root Vitest config now excludes Playwright specs, and the local unit lane passes 32 files / 167 tests. CI upload and clean-environment evidence remain open.
 - CI now installs Chromium, runs the browser E2E lane separately, and uploads its Playwright HTML report; the first clean CI run is still required as evidence.
 - B1 progress: IPC dispatch now applies channel-specific Zod validation for all mutating and data-bearing channels, and explicit zero-argument schemas reject unexpected extras. Native trusted/untrusted-frame coverage remains open.
 - F4 release evidence: commit `5717b4b` enables icon/resource editing without code signing, and the rebuilt unpacked artifact now passes `verify-electron-artifact.mjs`; the generated EXE has SHA-256 `f06889cb57ef167811a7b0a02dcbc251bacc4ffe7cb15827a8e468fb2b8f880d` and an associated 32x32 icon. Normal launch still exits `-2147483645` in this Windows environment, so installer/startup acceptance remains open.
 - B2 progress: the desktop renderer lock now informs the main process, all data IPC is rejected while locked, and the main service closes/evicts its active vault delegate and reopens it after unlock. Native OS-lock E2E evidence and a main-process passphrase verification path remain open.
 - F3 progress: artifact verification now checks required CSP/API markers and rejects unsafe-eval, secrets, and the test-only RPC bridge in the packaged ASAR.
-- Verification snapshot: repository-wide Vitest passed 30 files / 160 tests; desktop, mobile, and server TypeScript checks passed; all ten workspace ESLint checks passed.
+- Verification snapshot: repository-wide Vitest passed 32 files / 167 tests; desktop, mobile, and server TypeScript checks passed; all ten workspace ESLint checks passed in the last clean snapshot.
 - D1 progress: added `apps/mobile/maestro/full-flow.yaml`, covering clean guest entry, every mobile drawer destination, offline quick-add/review, privacy, pull-to-sync, backup, and app-lock surfaces. It remains device-gated until Maestro runs on a clean Android emulator.
 - B2 progress: desktop writes now reject after shutdown begins, in-flight persisted writes are awaited, vault persistence completes before close, and repeated close calls are idempotent; the T6.10 regression test passes.
 - B2 progress: startup failures now produce non-destructive, classified recovery guidance instead of silently quitting; raw vault error details are not shown, with T6.11 classification tests passing.
