@@ -35,6 +35,14 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 
 ## 3. Phase A — Test and evidence foundation
 
+### Current implementation progress (2026-12-12)
+
+- Added explicit root lanes for unit, server, browser desktop, native Electron, mobile, packaging, and artifact verification.
+- Added `scripts/clean-desktop-build.mjs` so stale development-only files cannot leak into `dist-electron` during a build.
+- Added `scripts/verify-electron-artifact.mjs`; the existing unpacked artifact correctly fails it because it still contains `local-http-bridge`, proving the artifact gate is catching the current release defect.
+- Added an isolated native Electron Playwright config with `passWithNoTests` until the packaged-process harness is implemented in Phase C.
+- A1 remains open until CI uploads reports and the root lanes run successfully in a clean environment.
+
 ### A1. Normalize test commands
 
 Files:

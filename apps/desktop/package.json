@@ -8,12 +8,15 @@
   "main": "dist-electron/main/index.mjs",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && esbuild src/main/index.ts --bundle --platform=node --format=esm --outfile=dist-electron/main/index.mjs --external:electron --external:electron-updater --external:tesseract.js --external:node:* && esbuild src/preload/index.ts --bundle --platform=node --format=cjs --outfile=dist-electron/preload/index.cjs --external:electron",
+    "build": "node ../../scripts/clean-desktop-build.mjs && vite build && esbuild src/main/index.ts --bundle --platform=node --format=esm --outfile=dist-electron/main/index.mjs --external:electron --external:electron-updater --external:tesseract.js --external:node:* && esbuild src/preload/index.ts --bundle --platform=node --format=cjs --outfile=dist-electron/preload/index.cjs --external:electron",
     "package:win": "pnpm build && electron-builder --win --config.npmRebuild=false",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
-    "test:e2e": "playwright test"
+    "test:unit": "vitest run --passWithNoTests",
+    "test:e2e": "playwright test",
+    "test:electron": "playwright test --config=playwright.electron.config.ts",
+    "verify:artifact": "node ../../scripts/verify-electron-artifact.mjs release/win-unpacked"
   },
   "build": {
     "appId": "app.tallyo.desktop",
