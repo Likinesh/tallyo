@@ -237,7 +237,11 @@ export async function startLocalBridgeServer(options: {
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Tallyo-RPC-Capability');
     if (req.method === 'OPTIONS') {
-      if (req.headers['x-tallyo-rpc-capability'] !== capability) {
+      const requestedHeaders = String(req.headers['access-control-request-headers'] ?? '')
+        .toLowerCase()
+        .split(',')
+        .map((header) => header.trim());
+      if (!requestedHeaders.includes('x-tallyo-rpc-capability')) {
         res.writeHead(401);
         res.end();
         return;

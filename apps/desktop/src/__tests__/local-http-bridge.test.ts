@@ -29,6 +29,26 @@ describe('local browser RPC bridge', () => {
       });
       expect(missing.status).toBe(401);
 
+      const preflight = await fetch(url, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type, x-tallyo-rpc-capability',
+        },
+      });
+      expect(preflight.status).toBe(204);
+
+      const incompletePreflight = await fetch(url, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type',
+        },
+      });
+      expect(incompletePreflight.status).toBe(401);
+
       const forbiddenOrigin = await fetch(url, {
         method: 'POST',
         headers: {

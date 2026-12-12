@@ -23,6 +23,9 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
       `${baseUrl}?rpcPort=${bridge.port}&rpcCapability=${encodeURIComponent(bridge.capability)}`,
     );
 
+    // First-run access gate: choose the explicitly local-only guest path.
+    await page.getByRole('button', { name: /Continue as guest/ }).click();
+
     // Verify offline badge and initial dashboard load
     await expect(page.getByTestId('sync-status-badge')).toHaveText('Offline Ready');
 
