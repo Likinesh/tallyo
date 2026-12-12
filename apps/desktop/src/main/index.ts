@@ -37,9 +37,15 @@ import {
 } from '../shared/ipc.js';
 import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
 import { DailyBackupScheduler } from './daily-backup-scheduler.js';
-import { assertTrustedSender, hardenElectronApp, resolveDesktopApiUrl } from './security.js';
+import {
+  assertRendererVaultUnlocked,
+  assertTrustedSender,
+  hardenElectronApp,
+  resolveDesktopApiUrl,
+} from './security.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+let rendererVaultLocked = false;
 
 function createElectronKeychainProvider(keyFilePath: string): KeychainProvider {
   const requireProtectedStorage = (): void => {
@@ -92,6 +98,7 @@ function handleTrusted<TArgs extends unknown[], TResult>(
     );
     assertBoundedIpcArguments(args);
     const parsedArgs = parseIpcArguments(channel, args);
+    assertRendererVaultUnlocked(rendererVaultLocked, channel);
     return fn(event, ...(parsedArgs as TArgs));
   });
 }
@@ -108,8 +115,13 @@ function registerIpcHandlers(service: DesktopBackendService): void {
       );
       assertBoundedIpcArguments(args);
       const parsedArgs = parseIpcArguments(channel, args);
+      assertRendererVaultUnlocked(rendererVaultLocked, channel);
       return listener(event, ...parsedArgs);
     });
+
+  handleTrusted(IPC_CHANNELS.APP_LOCK_STATE, (_event, locked: boolean) => {
+    rendererVaultLocked = locked;
+  });
 
   handleTrusted(IPC_CHANNELS.NOTIFICATION_SHOW, (_event, rawNotification: unknown) => {
     const notification = LocalNotificationSchema.parse(rawNotification);

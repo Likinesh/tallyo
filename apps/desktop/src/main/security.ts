@@ -4,6 +4,14 @@ import { fileURLToPath } from 'node:url';
 
 const ALLOWED_EXTERNAL_ORIGINS = new Set(['https://tallyo-livid.vercel.app']);
 const PRODUCTION_API_URL = 'https://tallyo-livid.vercel.app';
+const LOCK_STATE_CHANNEL = 'tallyo:app:lockState';
+
+/** Reject all data IPC while the renderer lock is active; only lock-state changes remain available. */
+export function assertRendererVaultUnlocked(locked: boolean, channel: string): void {
+  if (locked && channel !== LOCK_STATE_CHANNEL) {
+    throw new Error('Tallyo is locked. Unlock the app before accessing ledger data.');
+  }
+}
 
 /** Reject insecure or unapproved API endpoints, with localhost permitted only in development. */
 export function resolveDesktopApiUrl(rawUrl: string | undefined, packaged: boolean): string {

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryKeychainProvider } from '@tallyo/db/node';
 import { createDesktopBackendService } from '../main/bridge-service.js';
 import {
+  assertRendererVaultUnlocked,
   isAllowedExternalUrl,
   isTrustedRendererUrl,
   resolveDesktopApiUrl,
@@ -116,6 +117,14 @@ describe('DesktopBackendService', () => {
     expect(() => resolveDesktopApiUrl('https://evil.example', false)).toThrow(/not approved/);
     expect(isAllowedExternalUrl('https://tallyo-livid.vercel.app/')).toBe(true);
     expect(isAllowedExternalUrl('https://evil.example.com/')).toBe(false);
+  });
+
+  it('blocks data IPC while the renderer lock is active (F-19)', () => {
+    expect(() => assertRendererVaultUnlocked(true, 'tallyo:transactions:search')).toThrow(
+      /locked/i,
+    );
+    expect(() => assertRendererVaultUnlocked(true, 'tallyo:app:lockState')).not.toThrow();
+    expect(() => assertRendererVaultUnlocked(false, 'tallyo:transactions:search')).not.toThrow();
   });
 
   it('rejects oversized, deeply nested, and non-finite IPC payloads', () => {

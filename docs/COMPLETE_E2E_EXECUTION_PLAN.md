@@ -45,6 +45,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - CI now installs Chromium, runs the browser E2E lane separately, and uploads its Playwright HTML report; the first clean CI run is still required as evidence.
 - B1 progress: IPC dispatch now applies channel-specific Zod validation for all mutating and data-bearing channels, and explicit zero-argument schemas reject unexpected extras. Native trusted/untrusted-frame coverage and response schemas remain open.
 - F4 release evidence: the source build completed with the new icon configuration, but electron-builder could not refresh `release/win-unpacked` because the environment cannot resolve `github.com` for its missing cached Windows resource tool. The previous EXE therefore remains unqualified and must not be presented as the new release.
+- B2 progress: the desktop renderer lock now informs the main process, and all data IPC is rejected while locked; true DEK eviction/reopen and native OS-lock E2E evidence remain open.
 
 ### A1. Normalize test commands
 

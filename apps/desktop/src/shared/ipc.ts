@@ -83,6 +83,7 @@ export const IPC_CHANNELS = {
   NOTIFICATION_SHOW: 'tallyo:notification:show',
   ON_OPEN_QUICK_ADD: 'tallyo:ui:openQuickAdd',
   ON_SYSTEM_LOCK: 'tallyo:ui:systemLock',
+  APP_LOCK_STATE: 'tallyo:app:lockState',
 } as const;
 
 /** Bounds structured-clone input size before any IPC handler receives it. */
@@ -346,6 +347,7 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.AUTH_DEVICE_REVOKE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.AUTH_SIGN_OUT_EVERYWHERE]: ArgTuple([]),
   [IPC_CHANNELS.NOTIFICATION_SHOW]: ArgTuple([LocalNotificationSchema]),
+  [IPC_CHANNELS.APP_LOCK_STATE]: ArgTuple([z.boolean()]),
 };
 
 /** Parse and bound arguments for a specific Electron IPC channel before any service call. */

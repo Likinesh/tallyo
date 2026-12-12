@@ -49,6 +49,9 @@ import type {
 
 /** Unified client bridge implemented by Desktop Electron IPC and Mobile local SQLite repositories. */
 export interface TallyoClientBridge {
+  security?: {
+    setLocked(locked: boolean): Promise<void>;
+  };
   notifications?: {
     show(input: { title: string; body: string }): Promise<void>;
   };

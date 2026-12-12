@@ -151,4 +151,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     show: (notification: { title: string; body: string }) =>
       ipcRenderer.invoke(IPC_CHANNELS.NOTIFICATION_SHOW, notification),
   },
+  security: {
+    setLocked: (locked: boolean) => ipcRenderer.invoke(IPC_CHANNELS.APP_LOCK_STATE, locked),
+  },
 });
