@@ -14,7 +14,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - Desktop grouped navigation and mobile sidebar drawer.
 - Electron sender-origin hardening, bounded IPC arguments, API host restriction, shutdown close path, and electron-builder fuse configuration.
 - Server auth cookies, sync routes, AI redaction, rate limiting, and a CI secret scan.
-- Latest pushed commits: `d5ce4a9` security hardening and `452b4aa` security gate plus product audit.
+- Latest pushed commit: `786aa16` network-boundary error redaction and bounded sync responses.
 
 ### Known evidence limits
 
@@ -43,7 +43,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - Added an isolated native Electron Playwright config with `passWithNoTests` until the packaged-process harness is implemented in Phase C.
 - A1 remains open until CI uploads reports and the root lanes run successfully in a clean environment.
 - CI now installs Chromium, runs the browser E2E lane separately, and uploads its Playwright HTML report; the first clean CI run is still required as evidence.
-- B1 progress: IPC dispatch now applies channel-specific Zod validation for all mutating and data-bearing channels, and explicit zero-argument schemas reject unexpected extras. Native trusted/untrusted-frame coverage and response schemas remain open.
+- B1 progress: IPC dispatch now applies channel-specific Zod validation for all mutating and data-bearing channels, and explicit zero-argument schemas reject unexpected extras. Native trusted/untrusted-frame coverage remains open.
 - F4 release evidence: the source build completed with the new icon configuration, but electron-builder could not refresh `release/win-unpacked` because the environment cannot resolve `github.com` for its missing cached Windows resource tool. The previous EXE therefore remains unqualified and must not be presented as the new release.
 - B2 progress: the desktop renderer lock now informs the main process, and all data IPC is rejected while locked; true DEK eviction/reopen and native OS-lock E2E evidence remain open.
 - F3 progress: artifact verification now checks required CSP/API markers and rejects unsafe-eval, secrets, and the test-only RPC bridge in the packaged ASAR.
@@ -51,7 +51,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - D1 progress: added `apps/mobile/maestro/full-flow.yaml`, covering clean guest entry, every mobile drawer destination, offline quick-add/review, privacy, pull-to-sync, backup, and app-lock surfaces. It remains device-gated until Maestro runs on a clean Android emulator.
 - B2 progress: desktop writes now reject after shutdown begins, in-flight persisted writes are awaited, vault persistence completes before close, and repeated close calls are idempotent; the T6.10 regression test passes.
 - B2 progress: startup failures now produce non-destructive, classified recovery guidance instead of silently quitting; raw vault error details are not shown, with T6.11 classification tests passing.
-- B3 progress: desktop/mobile auth/device responses, AI adapters, and shared sync transport now avoid exposing raw server response bodies; shared sync also rejects oversized or invalid-JSON responses. Desktop and sync regression tests remain green.
+- B3 progress: desktop/mobile auth/device responses, AI adapters, and shared sync transport now avoid exposing raw server response bodies; shared sync also rejects oversized or invalid-JSON responses. Desktop and sync regression tests remain green. Full client response-schema coverage and production Neon/RLS evidence remain open.
 - B1/T6.13 progress: the browser-only RPC bridge now requires a random per-run capability, accepts only loopback origins, caps request bodies, validates the request envelope, and has a direct security test. The bridge remains test-only and is still checked for exclusion from packaged ASARs.
 
 ### A1. Normalize test commands
