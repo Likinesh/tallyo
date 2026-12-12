@@ -1,12 +1,12 @@
 # Desktop release evidence
 
-Updated 2026-12-12 from commit `bb0a2cf`.
+Updated 2026-12-12 from commit `c2a5a33`.
 
 ## Verified artifact
 
 - Path: `apps/desktop/release/win-unpacked/Tallyo.exe`
 - Target: Windows x64 unpacked directory artifact
-- SHA-256: `e86d79b84fd283f647fdd55a4323b4b058c6b0b6d93894efae55a87bc0927b23`
+- SHA-256: `af72fd9375b1025525c404a27892459d1281a3fad75c388f28a4b72c23cd5607`
 - Icon: associated Windows icon resource detected at `32x32`; source asset is `apps/desktop/build-resources/tallyo-mark.png`.
 - Artifact gate: `node scripts/verify-electron-artifact.mjs apps/desktop/release/win-unpacked` passed.
 - ASAR gate: no `local-http-bridge`, secrets, or unsafe-eval markers detected; required CSP/API markers present.
