@@ -67,15 +67,30 @@ const DevicesResponseSchema = z.object({
     )
     .max(100),
 });
+const MAX_DESKTOP_NETWORK_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 async function parseNetworkJson<T>(
   response: Response,
   schema: z.ZodType<T>,
   operation: string,
 ): Promise<T> {
+  const contentLength = response.headers.get('Content-Length');
+  const declaredLength = contentLength ? Number.parseInt(contentLength, 10) : null;
+  if (
+    declaredLength !== null &&
+    Number.isFinite(declaredLength) &&
+    declaredLength > MAX_DESKTOP_NETWORK_RESPONSE_BYTES
+  ) {
+    throw new Error(`${operation} returned an invalid response.`);
+  }
+
   let payload: unknown;
   try {
-    payload = await response.json();
+    const responseText = await response.text();
+    if (new TextEncoder().encode(responseText).byteLength > MAX_DESKTOP_NETWORK_RESPONSE_BYTES) {
+      throw new Error('response too large');
+    }
+    payload = JSON.parse(responseText) as unknown;
   } catch {
     throw new Error(`${operation} returned an invalid response.`);
   }
