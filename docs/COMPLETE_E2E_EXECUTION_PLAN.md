@@ -51,6 +51,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - D1 progress: added `apps/mobile/maestro/full-flow.yaml`, covering clean guest entry, every mobile drawer destination, offline quick-add/review, privacy, pull-to-sync, backup, and app-lock surfaces. It remains device-gated until Maestro runs on a clean Android emulator.
 - B2 progress: desktop writes now reject after shutdown begins, in-flight persisted writes are awaited, vault persistence completes before close, and repeated close calls are idempotent; the T6.10 regression test passes.
 - B2 progress: startup failures now produce non-destructive, classified recovery guidance instead of silently quitting; raw vault error details are not shown, with T6.11 classification tests passing.
+- B3 progress: desktop auth and device responses now use bounded Zod schemas, and sign-in/sign-up failures no longer display raw server response bodies; desktop regression tests remain green.
 
 ### A1. Normalize test commands
 

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import {
   CSV_PRESETS,
   buildExpenseCanvasAnalytics,
@@ -48,6 +49,40 @@ import {
   type SyncStatusSnapshot,
 } from '@tallyo/sync';
 import type { TallyoClientBridge } from '@tallyo/ui';
+
+const AuthResponseSchema = z.object({
+  token: z.string().min(1).max(4096),
+  user: z.object({ email: z.string().email().max(320) }),
+});
+const DevicesResponseSchema = z.object({
+  devices: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        name: z.string().max(120),
+        platform: z.string().max(40),
+        lastSeenAt: z.string().datetime({ offset: true }),
+        revokedAt: z.string().datetime({ offset: true }).nullable(),
+      }),
+    )
+    .max(100),
+});
+
+async function parseNetworkJson<T>(
+  response: Response,
+  schema: z.ZodType<T>,
+  operation: string,
+): Promise<T> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`${operation} returned an invalid response.`);
+  }
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) throw new Error(`${operation} returned an invalid response.`);
+  return parsed.data;
+}
 
 /** Desktop backend service wrapping encrypted SQLite vault, repositories, AI, OCR, backup, and sync. */
 export interface DesktopBackendService extends TallyoClientBridge {
@@ -544,15 +579,7 @@ export async function createDesktopBackendService(options: {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (!res.ok) throw new Error(`Failed to fetch devices (${res.status})`);
-        const data = (await res.json()) as {
-          devices: {
-            id: string;
-            name: string;
-            platform: string;
-            lastSeenAt: string;
-            revokedAt: string | null;
-          }[];
-        };
+        const data = await parseNetworkJson(res, DevicesResponseSchema, 'Device list');
         return data.devices;
       },
       renameDevice: async (targetDeviceId, name) => {
@@ -598,9 +625,9 @@ export async function createDesktopBackendService(options: {
           body: JSON.stringify({ email, password, name }),
         });
         if (!res.ok) {
-          throw new Error(`Sign up failed (${res.status}): ${await res.text()}`);
+          throw new Error(`Sign up failed (${res.status}).`);
         }
-        const data = (await res.json()) as { token: string; user: { email: string } };
+        const data = await parseNetworkJson(res, AuthResponseSchema, 'Sign-up');
         await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);
         await options.keychain.setKey(AUTH_EMAIL_KEY, data.user.email);
         await fetch(`${baseUrl}/api/devices`, {
@@ -620,9 +647,9 @@ export async function createDesktopBackendService(options: {
           body: JSON.stringify({ email, password }),
         });
         if (!res.ok) {
-          throw new Error(`Sign in failed (${res.status}): ${await res.text()}`);
+          throw new Error(`Sign in failed (${res.status}).`);
         }
-        const data = (await res.json()) as { token: string; user: { email: string } };
+        const data = await parseNetworkJson(res, AuthResponseSchema, 'Sign-in');
         await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);
         await options.keychain.setKey(AUTH_EMAIL_KEY, data.user.email);
         await fetch(`${baseUrl}/api/devices`, {
