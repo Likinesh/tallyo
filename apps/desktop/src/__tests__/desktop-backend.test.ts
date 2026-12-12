@@ -6,6 +6,7 @@ import { createMemoryKeychainProvider } from '@tallyo/db/node';
 import { createDesktopBackendService } from '../main/bridge-service.js';
 import {
   assertRendererVaultUnlocked,
+  describeStartupFailure,
   isAllowedExternalUrl,
   isTrustedRendererUrl,
   resolveDesktopApiUrl,
@@ -140,6 +141,19 @@ describe('DesktopBackendService', () => {
     );
     expect(() => assertRendererVaultUnlocked(true, 'tallyo:app:lockState')).not.toThrow();
     expect(() => assertRendererVaultUnlocked(false, 'tallyo:transactions:search')).not.toThrow();
+  });
+
+  it('classifies startup failures without exposing raw vault details (T6.11)', () => {
+    expect(describeStartupFailure(new Error('safeStorage unavailable'))).toMatchObject({
+      kind: 'protected-storage',
+    });
+    expect(describeStartupFailure(new Error('authentication tag mismatch'))).toMatchObject({
+      kind: 'vault-recovery',
+    });
+    expect(describeStartupFailure(new Error('merchant secret 123'))).toMatchObject({
+      kind: 'unknown',
+    });
+    expect(describeStartupFailure(new Error('merchant secret 123')).detail).not.toContain('123');
   });
 
   it('rejects oversized, deeply nested, and non-finite IPC payloads', () => {

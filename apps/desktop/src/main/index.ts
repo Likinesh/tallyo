@@ -40,6 +40,7 @@ import { DailyBackupScheduler } from './daily-backup-scheduler.js';
 import {
   assertRendererVaultUnlocked,
   assertTrustedSender,
+  describeStartupFailure,
   hardenElectronApp,
   resolveDesktopApiUrl,
 } from './security.js';
@@ -514,8 +515,19 @@ app
       });
     }
   })
-  .catch((err) => {
+  .catch(async (err) => {
     console.error('Desktop startup failed:', sanitizeErrorForReporting(err));
+    const recovery = describeStartupFailure(err);
+    await dialog
+      .showMessageBox({
+        type: 'error',
+        title: 'Tallyo could not start',
+        message: recovery.message,
+        detail: recovery.detail,
+        buttons: ['Quit'],
+        defaultId: 0,
+      })
+      .catch(() => undefined);
     app.quit();
   });
 

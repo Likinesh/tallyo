@@ -6,6 +6,45 @@ const ALLOWED_EXTERNAL_ORIGINS = new Set(['https://tallyo-livid.vercel.app']);
 const PRODUCTION_API_URL = 'https://tallyo-livid.vercel.app';
 const LOCK_STATE_CHANNEL = 'tallyo:app:lockState';
 
+export type StartupFailureKind = 'protected-storage' | 'vault-recovery' | 'unknown';
+
+/** Convert startup failures into safe, actionable messages without exposing raw vault errors. */
+export function describeStartupFailure(error: unknown): {
+  kind: StartupFailureKind;
+  message: string;
+  detail: string;
+} {
+  const text = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  if (text.includes('secure os storage') || text.includes('safestorage')) {
+    return {
+      kind: 'protected-storage',
+      message: 'Secure OS storage is unavailable.',
+      detail:
+        'Tallyo did not write or clear your local vault. Restore OS credential storage, then restart Tallyo.',
+    };
+  }
+  if (
+    text.includes('auth tag') ||
+    text.includes('authentication tag') ||
+    text.includes('corrupt') ||
+    text.includes('migration') ||
+    text.includes('sqlite')
+  ) {
+    return {
+      kind: 'vault-recovery',
+      message: 'Your local vault could not be opened safely.',
+      detail:
+        'Tallyo did not overwrite it. Restore from an encrypted backup or keep the vault file for recovery.',
+    };
+  }
+  return {
+    kind: 'unknown',
+    message: 'Tallyo could not start safely.',
+    detail:
+      'Your local vault was not cleared. Restart Tallyo and try again or restore an encrypted backup.',
+  };
+}
+
 /** Reject all data IPC while the renderer lock is active; only lock-state changes remain available. */
 export function assertRendererVaultUnlocked(locked: boolean, channel: string): void {
   if (locked && channel !== LOCK_STATE_CHANNEL) {
