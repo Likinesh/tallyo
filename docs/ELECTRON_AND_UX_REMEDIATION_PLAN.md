@@ -107,10 +107,10 @@ Updated 2026-12-12. The product navigation consolidation is implemented in deskt
 - `T6.4` still needs packaged navigation/redirect/frame regression coverage and endpoint response validation.
 - `T6.5`, `T6.10`, `T6.11`, `T6.12`, and `T6.13` need the keychain failure/recovery, shutdown race, startup recovery, response-schema, and RPC exclusion/security tests described above.
 - `T6.6` remains open because the renderer uses inline style attributes. Removing `unsafe-inline` requires a renderer-wide style audit and packaged CSP test; setting the stricter header without that evidence may break the UI.
-- `T6.7` is configured through electron-builder's fuse support; the packaged executable still needs fuse-value inspection before this gate can be closed.
+- `T6.7` is complete for the current packaged artifact: electron-builder configuration and `electron-fuses read` verification passed. CI still needs to repeat this inspection under `T6.15`.
 - `T6.8` is blocked by the documented no-NSIS constraint and unavailable signing certificate. A self-signed certificate is also insufficient for a clean-machine trusted distribution check.
 - `T6.9` and `T6.15` require a configured GitHub release feed, signing/update metadata, CI artifact inspection, and release credentials.
 - `T6.14` needs an Electron binary launch test. This machine's WDAC restriction previously blocked native Electron execution; the browser-only Playwright suite cannot substitute for it.
 - `SEC-4` is not complete: the current lock screen does not remove the decrypted vault key from main-process memory. `SEC-6` needs Neon production credentials, a safe branch migration, and RLS integration evidence. `SEC-7`/`SEC-8` still need secret scanning and pinned CI action revisions. `SEC-10` needs a tested audit of amount masking across every screen and native surface.
 
-The complete product backlog audit is in `docs/NEXT_PHASE_STATUS.md`. Remaining SMS capture, reconciliation, trips/projects, split/owed, goal what-if, advanced trends and native widgets are separate feature work.
+The complete product backlog audit is in `docs/NEXT_PHASE_STATUS.md`. The blunt product review is in `docs/BRUTAL_PRODUCT_AUDIT.md`. Remaining SMS capture, reconciliation, trips/projects, split/owed, goal what-if, advanced trends and native widgets are separate feature work.

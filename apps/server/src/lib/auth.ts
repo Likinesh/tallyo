@@ -13,7 +13,10 @@ import { getServerDb } from './db.js';
 
 /** Create a Better Auth instance bound to a Drizzle Postgres DB handle. */
 export function createAuth(db: TallyoPgDb = getServerDb()) {
-  const secret = process.env.AUTH_SECRET ?? 'tallyo-dev-only-secret-change-in-production-32bytes';
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error('AUTH_SECRET must be configured with at least 32 characters.');
+  }
 
   const resolvedBaseUrl =
     process.env.BETTER_AUTH_URL ??

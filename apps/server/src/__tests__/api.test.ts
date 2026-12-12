@@ -46,6 +46,7 @@ describe('Tallyo server API routes with Better Auth + PGlite', () => {
     const db = drizzle(pglite, { schema: pgSchema });
     setServerDbForTests(db);
     process.env.CRON_SECRET = 'test-cron-secret';
+    process.env.AUTH_SECRET = 'test-auth-secret-with-at-least-32-characters';
 
     const mockAi: CloudAiProvider = {
       name: 'mock-gemini',

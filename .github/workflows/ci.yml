@@ -44,3 +44,6 @@ jobs:
 
       - name: Security Audit
         run: pnpm audit --audit-level=high
+
+      - name: Secret Scan
+        run: pnpm security:scan
