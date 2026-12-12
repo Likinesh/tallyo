@@ -48,6 +48,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - B2 progress: the desktop renderer lock now informs the main process, and all data IPC is rejected while locked; true DEK eviction/reopen and native OS-lock E2E evidence remain open.
 - F3 progress: artifact verification now checks required CSP/API markers and rejects unsafe-eval, secrets, and the test-only RPC bridge in the packaged ASAR.
 - Verification snapshot: repository-wide Vitest passed 30 files / 160 tests; desktop, mobile, and server TypeScript checks passed; all ten workspace ESLint checks passed.
+- D1 progress: added `apps/mobile/maestro/full-flow.yaml`, covering clean guest entry, every mobile drawer destination, offline quick-add/review, privacy, pull-to-sync, backup, and app-lock surfaces. It remains device-gated until Maestro runs on a clean Android emulator.
 
 ### A1. Normalize test commands
 

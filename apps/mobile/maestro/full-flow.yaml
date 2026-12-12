@@ -1,0 +1,71 @@
+appId: app.tallyo.mobile
+---
+# Device-gate flow for the complete offline-first mobile loop.
+# Run on a clean emulator with: maestro test apps/mobile/maestro/full-flow.yaml
+- clearState
+- launchApp
+- tapOn: 'Continue as guest'
+- assertVisible: 'Offline Ready'
+
+# The drawer must expose every product destination.
+- tapOn: 'Open navigation menu'
+- tapOn: 'Transactions'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Inbox'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Canvas'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Budgets'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Goals'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Reports'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Forecast'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Anomalies'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Subscriptions'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Import/Export'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Sync/Backup'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Insights'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Chat'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Accounts'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Categories'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Settings'
+
+# Capture and review a transaction offline.
+- tapOn: 'Add transaction'
+- tapOn:
+    id: 'mobile-nl-input'
+- inputText: 'spent 450 on Swiggy today'
+- tapOn: 'Parse'
+- tapOn:
+    id: 'mobile-save-tx-btn'
+- tapOn: 'Open navigation menu'
+- tapOn: 'Transactions'
+- assertVisible: 'Swiggy'
+- tapOn: 'Trash (0)'
+
+# Sync retry and privacy controls remain reachable from the shell.
+- tapOn: 'Open navigation menu'
+- tapOn: 'Home'
+- tapOn: 'Toggle privacy mode'
+- tapOn: 'Toggle privacy mode'
+- swipe:
+    direction: DOWN
+    duration: 400
+
+# Settings trust surfaces: encrypted backup and lock/recovery controls.
+- tapOn: 'Open navigation menu'
+- tapOn: 'Settings'
+- scroll
+- assertVisible: 'Encrypted Backup & Restore'
+- assertVisible: 'App Lock'
