@@ -42,6 +42,7 @@ The plan is intentionally evidence driven. A task is complete only when the impl
 - Added `scripts/verify-electron-artifact.mjs`; the existing unpacked artifact correctly fails it because it still contains `local-http-bridge`, proving the artifact gate is catching the current release defect.
 - Added an isolated native Electron Playwright config with `passWithNoTests` until the packaged-process harness is implemented in Phase C.
 - A1 remains open until CI uploads reports and the root lanes run successfully in a clean environment.
+- CI now installs Chromium, runs the browser E2E lane separately, and uploads its Playwright HTML report; the first clean CI run is still required as evidence.
 
 ### A1. Normalize test commands
 
