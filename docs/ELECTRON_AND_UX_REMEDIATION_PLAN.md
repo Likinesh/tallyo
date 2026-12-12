@@ -107,7 +107,7 @@ Updated 2026-12-12. The product navigation consolidation is implemented in deskt
 - `T6.4` still needs packaged navigation/redirect/frame regression coverage and endpoint response validation.
 - `T6.5`, `T6.10`, `T6.11`, `T6.12`, and `T6.13` need the keychain failure/recovery, shutdown race, startup recovery, response-schema, and RPC exclusion/security tests described above.
 - `T6.6` remains open because the renderer uses inline style attributes. Removing `unsafe-inline` requires a renderer-wide style audit and packaged CSP test; setting the stricter header without that evidence may break the UI.
-- `T6.7` is complete for the current packaged artifact: electron-builder configuration and `electron-fuses read` verification passed. CI still needs to repeat this inspection under `T6.15`.
+- `T6.7` is complete for the current packaged artifact: electron-builder applied the configured fuses during the latest rebuild, and the artifact gate passed. CI still needs to repeat this inspection under `T6.15`.
 - `T6.8` is blocked by the documented no-NSIS constraint and unavailable signing certificate. A self-signed certificate is also insufficient for a clean-machine trusted distribution check.
 - `T6.9` and `T6.15` require a configured GitHub release feed, signing/update metadata, CI artifact inspection, and release credentials.
 - `T6.14` needs an Electron binary launch test. This machine's WDAC restriction previously blocked native Electron execution; the browser-only Playwright suite cannot substitute for it.
