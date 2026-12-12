@@ -115,11 +115,8 @@ export function CanvasView({
   );
   const ledgerCategories = Array.from(new Set(canvas.ledgerRows.map((r) => r.categoryName))).sort();
 
-  const categoryColorMap = new Map(
-    canvas.categoryShares.map((c, idx) => [
-      c.categoryName,
-      chartColors[idx % chartColors.length] ?? c.color,
-    ]),
+  const categoryColorIndexMap = new Map(
+    canvas.categoryShares.map((c, idx) => [c.categoryName, idx % chartColors.length]),
   );
 
   return (
@@ -148,12 +145,7 @@ export function CanvasView({
             setScopeMonth('ALL');
             setLedgerPage(0);
           }}
-          className={
-            scopeMonth === 'ALL'
-              ? 'pill pill-gold cursor-pointer px-3.5 py-1.5'
-              : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover'
-          }
-          style={{ height: 30 }}
+          className="pill pill-gold cursor-pointer px-3.5 py-1.5 h-[30px]"
         >
           All Months
         </button>
@@ -167,10 +159,9 @@ export function CanvasView({
             }}
             className={
               scopeMonth === m
-                ? 'pill pill-gold cursor-pointer px-3.5 py-1.5'
-                : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover'
+                ? 'pill pill-gold cursor-pointer px-3.5 py-1.5 h-[30px]'
+                : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover h-[30px]'
             }
-            style={{ height: 30 }}
           >
             {formatMonthPill(m)}
           </button>
@@ -270,9 +261,12 @@ export function CanvasView({
                             {money(card.totalSpentMinor)}
                           </span>
                         </div>
-                        <div className="bar mt-1">
-                          <span style={{ width: `${Math.min(100, totalPct)}%` }} />
-                        </div>
+                        <progress
+                          className="bar-progress mt-1"
+                          value={Math.min(100, totalPct)}
+                          max={100}
+                          aria-label={`${card.month} total outflow`}
+                        />
                       </div>
 
                       <div>
@@ -282,14 +276,12 @@ export function CanvasView({
                             {money(card.livingRoutineMinor)}
                           </span>
                         </div>
-                        <div className="bar mt-1">
-                          <span
-                            style={{
-                              width: `${Math.min(100, routinePct)}%`,
-                              backgroundColor: 'var(--positive)',
-                            }}
-                          />
-                        </div>
+                        <progress
+                          className="bar-progress bar-progress-positive mt-1"
+                          value={Math.min(100, routinePct)}
+                          max={100}
+                          aria-label={`${card.month} routine living spend`}
+                        />
                       </div>
                     </div>
 
@@ -329,14 +321,14 @@ export function CanvasView({
               <h3 className="mb-3 text-base font-semibold text-ink">Category Totals & Share</h3>
               <div className="space-y-3">
                 {canvas.categoryShares.map((cat, idx) => {
-                  const barColor = chartColors[idx % chartColors.length] ?? cat.color;
+                  const chartIndex = idx % chartColors.length;
                   return (
                     <div key={cat.categoryName} className="space-y-1 text-sm">
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-2 font-medium text-ink">
                           <span
-                            className="inline-block h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: barColor }}
+                            className="chart-color-dot inline-block h-2.5 w-2.5 rounded-full"
+                            data-chart-index={chartIndex}
                           />
                           {cat.categoryName}
                           {DEFAULT_HOUSING_CATEGORY_NAMES.includes(cat.categoryName) ? (
@@ -350,14 +342,13 @@ export function CanvasView({
                           </span>
                         </span>
                       </div>
-                      <div className="bar">
-                        <span
-                          style={{
-                            width: `${Math.min(100, cat.sharePercent)}%`,
-                            backgroundColor: barColor,
-                          }}
-                        />
-                      </div>
+                      <progress
+                        className="bar-progress"
+                        data-chart-index={chartIndex}
+                        value={Math.min(100, cat.sharePercent)}
+                        max={100}
+                        aria-label={`${cat.categoryName} share`}
+                      />
                     </div>
                   );
                 })}
@@ -466,11 +457,8 @@ export function CanvasView({
                     <td className="px-4 py-2.5">
                       <span className="pill gap-1.5">
                         <span
-                          className="h-2 w-2 rounded-full"
-                          style={{
-                            backgroundColor:
-                              categoryColorMap.get(row.categoryName) ?? row.categoryColor,
-                          }}
+                          className="chart-color-dot h-2 w-2 rounded-full"
+                          data-chart-index={categoryColorIndexMap.get(row.categoryName) ?? 0}
                         />
                         {row.categoryName}
                       </span>
@@ -558,10 +546,8 @@ export function CanvasView({
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-2 font-semibold text-ink">
                       <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{
-                          backgroundColor: categoryColorMap.get(row.categoryName) ?? row.color,
-                        }}
+                        className="chart-color-dot h-2.5 w-2.5 rounded-full"
+                        data-chart-index={categoryColorIndexMap.get(row.categoryName) ?? 0}
                       />
                       {row.categoryName}
                     </span>
@@ -597,9 +583,13 @@ export function CanvasView({
                     </div>
                   </div>
 
-                  <div className="bar mt-3" data-level={level}>
-                    <span style={{ width: `${Math.min(100, pct)}%` }} />
-                  </div>
+                  <progress
+                    className="bar-progress mt-3"
+                    data-level={level}
+                    value={Math.min(100, pct)}
+                    max={100}
+                    aria-label={`${row.categoryName} budget usage`}
+                  />
 
                   <form
                     onSubmit={async (e) => {

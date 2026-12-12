@@ -25,6 +25,7 @@ if (!existsSync(artifact) || !statSync(artifact).isDirectory()) {
     'AUTH_SECRET=',
     'DATABASE_URL=',
     "script-src 'self' 'unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
   ];
   const required = [
     "default-src 'self'",

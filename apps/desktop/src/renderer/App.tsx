@@ -475,6 +475,12 @@ export function DesktopApp() {
           window.matchMedia('(prefers-color-scheme: light)').matches
         ? 'latte'
         : 'mocha';
+  const fontScaleClass =
+    fontScale === 1.3
+      ? 'font-scale-extra-large'
+      : fontScale === 1.15
+        ? 'font-scale-large'
+        : 'font-scale-default';
 
   useEffect(() => {
     document.documentElement.dataset.theme = effectiveThemeName;
@@ -1252,7 +1258,7 @@ export function DesktopApp() {
   }
 
   return (
-    <div style={{ fontSize: `${Math.round(16 * fontScale)}px` }}>
+    <div className={fontScaleClass}>
       <div className="flex h-screen min-h-0 overflow-hidden bg-base text-ink">
         {/* Sidebar */}
         <aside
@@ -2685,9 +2691,13 @@ export function DesktopApp() {
                               {b.isOverBudget ? ' (OVER BUDGET)' : ''}
                             </span>
                           </div>
-                          <div className="bar mt-2" data-level={level}>
-                            <span style={{ width: `${pct}%` }} />
-                          </div>
+                          <progress
+                            className="bar-progress mt-2"
+                            data-level={level}
+                            value={pct}
+                            max={100}
+                            aria-label={`${categoryNameById.get(b.categoryId) ?? b.categoryId} budget usage`}
+                          />
                         </div>
                       );
                     })}
