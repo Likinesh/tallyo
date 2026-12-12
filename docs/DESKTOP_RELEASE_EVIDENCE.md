@@ -1,6 +1,6 @@
 # Desktop release evidence
 
-Updated 2026-12-12 from commit `741ff12`.
+Updated 2026-12-12 from commit `3904f83`.
 
 ## Verified artifact
 
