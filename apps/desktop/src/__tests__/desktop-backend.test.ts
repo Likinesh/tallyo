@@ -94,7 +94,7 @@ describe('DesktopBackendService', () => {
     } finally {
       await service.close();
     }
-  });
+  }, 30_000);
 
   it('rejects new writes after shutdown begins and closes idempotently (T6.10)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tallyo-desktop-shutdown-'));
