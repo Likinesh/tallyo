@@ -25,14 +25,22 @@ export interface RepoContext {
 export type SyncedTableName =
   | 'accounts'
   | 'categories'
-  | 'transactions'
   | 'transaction_groups'
+  | 'transactions'
   | 'tags'
   | 'transaction_tags'
   | 'budgets'
   | 'recurring_rules'
   | 'goals'
-  | 'merchant_rules';
+  | 'merchant_rules'
+  | 'housing_agreements'
+  | 'housing_charge_definitions'
+  | 'housing_meter_readings'
+  | 'housing_bills'
+  | 'housing_bill_items'
+  | 'housing_payments'
+  | 'housing_payment_allocations'
+  | 'housing_deposits';
 
 /** Append a change_log entry inside an active database transaction. */
 export async function appendChangeLog(

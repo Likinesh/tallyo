@@ -79,6 +79,7 @@ export interface Category extends SyncMetadata {
   kind: CategoryKind;
   icon: string | null;
   color: string | null;
+  isSystem?: boolean;
 }
 
 /** Transaction domain entity. */
@@ -92,6 +93,7 @@ export interface Transaction extends SyncMetadata {
   merchant: string | null;
   note: string | null;
   transferGroupId: string | null;
+  splitGroupId?: string | null;
   recurringRuleId: string | null;
   source: TransactionSource;
   aiCategoryConfidence: number | null;

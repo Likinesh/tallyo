@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tallyo · Housing Bill Builder</title>
+<style>
+:root{--bg:#f4f5f7;--surface:#fff;--surface2:#f8f9fb;--text:#17191d;--muted:#6b7280;--line:#e4e7ec;--accent:#b7791f;--accent-bg:#fff5df;--green:#177245;--red:#b42318;--shadow:0 10px 30px rgba(20,25,35,.06)}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}.app{max-width:1180px;margin:0 auto;padding:28px 22px 52px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:11px;font-weight:750;font-size:19px}.mark{width:38px;height:38px;border-radius:12px;background:#17191d;color:#f5c56b;display:grid;place-items:center;font-weight:800}.eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}.headline{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:20px;gap:20px}.headline h1{font-size:28px;line-height:1.15;margin:5px 0 5px}.headline p{margin:0;color:var(--muted)}.pill{border:1px solid var(--line);border-radius:999px;padding:7px 12px;background:#fff;color:#555;font-size:12px}.grid{display:grid;grid-template-columns:330px 1fr;gap:18px;align-items:start}.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:20px}.card h2{font-size:16px;margin:0 0 4px}.sub{color:var(--muted);font-size:12px;margin:0 0 16px}.property{padding:15px;border-radius:12px;background:#202329;color:white;margin-bottom:16px}.property .name{font-size:17px;font-weight:700}.property .addr{font-size:12px;color:#c3c7ce;margin-top:3px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:11px}.metric span{display:block;color:var(--muted);font-size:11px}.metric strong{display:block;font-size:15px;margin-top:2px}.terms{margin-top:15px;border-top:1px solid var(--line);padding-top:14px}.term{display:flex;justify-content:space-between;padding:5px 0;font-size:12px}.term span{color:var(--muted)}.notice{background:var(--accent-bg);border:1px solid #f2d9a5;border-radius:11px;color:#735013;padding:11px 12px;font-size:12px;margin-top:15px}.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}.section-head h2{margin:0}.bill-date{font-size:12px;color:var(--muted)}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:17px}.summary .metric strong{font-size:19px}.fields{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px}.field{display:flex;flex-direction:column;gap:6px}.field label{font-size:11px;font-weight:700;color:#59606b}.field input,.field select{border:1px solid #d7dce3;border-radius:9px;padding:10px 11px;background:#fff;color:var(--text);width:100%;font:inherit;min-width:0}.field input:focus,.field select:focus{outline:2px solid #e8c47b;border-color:#c58a2b}.field small{color:var(--muted);font-size:10px}.formbox{border:1px solid var(--line);border-radius:13px;padding:15px;background:#fcfcfd}.conditional{margin-top:12px;padding:12px;background:#f6f7f9;border-radius:10px}.conditional .fields{grid-template-columns:1fr 1fr 1fr}.manual{display:flex;align-items:center;gap:8px;margin-top:13px;color:#555;font-size:12px}.manual input{accent-color:#ad741e}.calcbar{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-top:13px;padding:12px;background:#f5f6f8;border-radius:10px}.calcbar span{display:block;color:var(--muted);font-size:11px}.calcbar strong{font-size:18px}.btn{border:0;border-radius:9px;background:#22252b;color:white;padding:10px 14px;font-weight:650;cursor:pointer}.btn:hover{background:#3a3e46}.btn.secondary{background:white;border:1px solid var(--line);color:#25282e}.btn:disabled{opacity:.5;cursor:not-allowed}.tablewrap{overflow:auto;margin-top:18px}table{width:100%;border-collapse:collapse;min-width:650px}th{text-align:left;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;padding:10px;border-bottom:1px solid var(--line)}td{padding:12px 10px;border-bottom:1px solid #eef0f3;font-size:12px}td strong{font-size:13px}.right{text-align:right}.tag{background:#f1f3f5;padding:4px 7px;border-radius:6px;font-size:10px;color:#555}.tag.manual{background:#fff1d6;color:#895c10;margin:0}.totalrow{display:flex;justify-content:flex-end;align-items:center;gap:20px;padding:15px 10px}.totalrow span{font-size:12px;color:var(--muted)}.totalrow strong{font-size:22px}.actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}.footnote{font-size:11px;color:var(--muted);margin-top:16px;border-top:1px solid var(--line);padding-top:12px}.hidden{display:none!important}.payment{margin-top:18px}.payment .fields{grid-template-columns:1fr 1fr 1fr}.helper{font-size:11px;color:var(--muted)}@media(max-width:850px){.grid{grid-template-columns:1fr}.headline{align-items:flex-start;flex-direction:column}.fields{grid-template-columns:1fr 1fr}.conditional .fields{grid-template-columns:1fr 1fr}.summary{grid-template-columns:1fr 1fr}}@media(max-width:520px){.app{padding:18px 12px 35px}.top{margin-bottom:19px}.headline h1{font-size:24px}.card{padding:15px}.fields,.conditional .fields,.payment .fields{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}.pill{display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><div class="brand"><div class="mark">T</div><div>Tallyo <span style="font-weight:450;color:#7a7f88">/ Housing</span></div></div><div class="pill">Local vault · Example data only</div></div>
+  <div class="headline"><div><div class="eyebrow">Housing manager</div><h1>Build monthly rent bill</h1><p>Configure rent and every additional charge, calculate automatically, or override manually.</p></div><div class="pill" id="periodPill">October 2026 · Bill preview</div></div>
+  <div class="grid">
+    <aside class="card">
+      <div class="property"><div class="eyebrow" style="color:#d6b36f">Active agreement</div><div class="name">Gurugram 1RK</div><div class="addr">Gurugram, Haryana · Rental</div></div>
+      <h2>Agreement details</h2><p class="sub">Terms saved against this property.</p>
+      <div class="metrics"><div class="metric"><span>Monthly rent</span><strong>₹16,000.00</strong></div><div class="metric"><span>Deposit due</span><strong>₹16,000.00</strong></div><div class="metric"><span>Electricity rate</span><strong>₹11 / unit</strong></div><div class="metric"><span>Lock-in</span><strong>5 months</strong></div></div>
+      <div class="terms"><div class="term"><span>Notice period</span><b>1 month</b></div><div class="term"><span>Rent due dates</span><b>Schedule per bill</b></div><div class="term"><span>Deposit treatment</span><b style="color:var(--green)">Asset · refundable</b></div><div class="term"><span>Initial meter note</span><b>950.2 · date unconfirmed</b></div></div>
+      <div class="notice"><b>Meter check</b><br>The stored 950.2 start reading has no date. This prototype uses the dated 52.0 → 67.5 readings for the sample bill. Confirm the meter series before carrying readings forward.</div>
+    </aside>
+    <main>
+      <section class="card">
+        <div class="section-head"><div><h2>Bill summary</h2><div class="bill-date" id="billDateLine">Gurugram 1RK · October 2026</div></div><span class="tag">Draft · Not paid</span></div>
+        <div class="summary"><div class="metric"><span>Rent</span><strong id="rentSummary">₹16,000.00</strong></div><div class="metric"><span>Additional charges</span><strong id="extrasSummary">₹170.50</strong></div><div class="metric"><span>Bill total</span><strong id="totalSummary">₹16,170.50</strong></div></div>
+        <div class="formbox" style="margin-bottom:16px"><div class="fields" style="grid-template-columns:1.2fr 1fr 1fr"><div class="field"><label for="billingCycle">Billing convention</label><select id="billingCycle"><option value="month_start_previous_utilities" selected>Month-start: current rent + previous month bills</option><option value="month_end_current_period">Month-end: current rent + current month bills</option><option value="custom">Custom schedule</option></select></div><div class="field"><label for="billingMonth">Rent billing month</label><input type="month" id="billingMonth" value="2026-10"></div><div class="field"><label for="invoiceDate">Invoice date</label><input id="invoiceDate" readonly value="01 Oct 2026"></div></div><div class="conditional hidden" id="customFields" style="margin-top:10px"><div class="fields"><div class="field"><label for="customIssueDay">Custom invoice day (1–28)</label><input id="customIssueDay" type="number" min="1" max="28" step="1" value="5"></div><div class="field"><label for="customUtilityOffset">Utility service period</label><select id="customUtilityOffset"><option value="-1" selected>Previous calendar month</option><option value="0">Same calendar month</option></select></div><div class="field"><label>Rent service period</label><input value="Selected billing month" readonly></div></div></div><div class="conditional" style="margin-top:10px"><div class="helper" id="cycleDescription">Rent service period: 01–31 Oct 2026 · Utility service period: 01–30 Sep 2026.</div><div class="helper" id="cycleWarning" style="color:#9a6700;margin-top:5px"></div></div></div>
+        <div class="section-head"><div><h2>Add a charge</h2><div class="helper">Choose how the amount should be calculated.</div></div></div>
+        <div class="formbox">
+          <div class="fields">
+            <div class="field"><label for="chargeName">Charge name</label><input id="chargeName" value="Water" placeholder="e.g. Electricity, Water, Internet"></div>
+            <div class="field"><label for="pricingMode">Pricing mode</label><select id="pricingMode"><option value="fixed">Fixed amount</option><option value="metered" selected>Meter reading</option><option value="quantity">Per quantity</option><option value="per_day">Per day</option><option value="per_person">Per person</option><option value="per_item">Per item</option></select></div>
+            <div class="field"><label for="unitCode">Unit</label><select id="unitCode"><option value="unit">Unit</option><option value="kwh">kWh</option><option value="litre">Litre</option><option value="cylinder">Cylinder</option><option value="day">Day</option><option value="person">Person</option><option value="item">Item</option><option value="month">Month</option><option value="flat">Flat amount</option></select></div>
+            <div class="field"><label for="rate">Rate (₹)</label><input id="rate" type="number" min="0" step="0.01" value="11"><small id="rateHint">₹ per unit</small></div>
+            <div class="field"><label for="category">Expense category</label><select id="category"><option>Housing · Electricity</option><option>Housing · Water</option><option>Housing · Rent</option><option>Utilities · Internet</option><option>Miscellaneous</option></select></div>
+            <div class="field"><label for="effectiveDate">Rate effective from</label><input id="effectiveDate" type="date" value="2026-09-01"></div>
+          </div>
+          <div id="meterFields" class="conditional">
+            <div class="fields"><div class="field"><label for="previousReading">Previous reading</label><input id="previousReading" type="number" min="0" step="0.001" value="52.0"></div><div class="field"><label for="currentReading">Current reading</label><input id="currentReading" type="number" min="0" step="0.001" value="67.5"></div><div class="field"><label>Consumption</label><input id="consumption" readonly value="15.500 units"></div></div>
+          </div>
+          <div id="quantityFields" class="conditional hidden"><div class="field" style="max-width:230px"><label for="quantity">Quantity</label><input id="quantity" type="number" min="0" step="0.001" value="1"></div></div>
+          <label class="manual"><input type="checkbox" id="manualToggle"> Override calculated amount manually</label>
+          <div id="manualFields" class="conditional hidden"><div class="fields"><div class="field"><label for="manualAmount">Manual amount (₹)</label><input id="manualAmount" type="number" min="0" step="0.01" placeholder="Enter amount"></div><div class="field" style="grid-column:span 2"><label for="overrideReason">Reason for override</label><input id="overrideReason" placeholder="e.g. Landlord rounded the meter bill"></div></div></div>
+          <div class="calcbar"><div><span>Calculated amount · final amount</span><strong id="previewAmount">₹170.50</strong><div class="helper" id="calcDetail">15.500 units × ₹11.00</div></div><button class="btn" id="addCharge">Add charge line</button></div>
+        </div>
+        <div class="tablewrap"><table><thead><tr><th>Charge</th><th>Calculation</th><th>Rate</th><th class="right">Amount</th><th></th></tr></thead><tbody id="billRows"></tbody></table></div>
+        <div class="totalrow"><span>Bill total</span><strong id="grandTotal">₹16,170.50</strong></div>
+        <div class="payment"><div class="section-head"><div><h2>Record payment</h2><div class="helper">Payment can be allocated across rent and individual charges.</div></div></div><div class="fields"><div class="field"><label for="paidOn">Paid on</label><input type="date" id="paidOn" value="2026-09-23"></div><div class="field"><label for="paidBy">Paid by</label><select id="paidBy"><option>Jio Home</option><option>Federal</option><option>Pavan</option><option>Other</option></select></div><div class="field"><label for="paymentAmount">Amount paid (₹)</label><input id="paymentAmount" type="number" min="0" step="0.01" value="16170.50"></div></div></div>
+        <div class="actions"><button class="btn secondary" id="resetBtn">Reset example</button><button class="btn" id="saveBtn">Save draft preview</button></div>
+        <div class="footnote">Prototype only. The cycle dropdown changes which service month electricity belongs to; sample meter pairs are illustrative and must be verified against actual readings. It calculates in the browser and does not save to Tallyo or create a bank transaction. In production, preserve rate/readings/calculated amount/manual override snapshots and split the actual payment into correctly categorized ledger lines.</div>
+      </section>
+    </main>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const money = minor => new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(minor/100);
+  const toMinor = value => Math.round(Number(value || 0) * 100);
+  const toMilli = value => Math.round(Number(value || 0) * 1000);
+  const roundDiv = (a,b) => Math.floor((a + Math.floor(b/2)) / b);
+  let rows = [];
+  const rentMinor = 1600000;
+  const cycleSamples = {
+    month_start_previous_utilities: { prev: '52', curr: '67.5', rate: '11', expected: 17050, utilityMonthOffset: -1 },
+    month_end_current_period: { prev: '68', curr: '115.3', rate: '11', expected: 52030, utilityMonthOffset: 0 }
+  };
+  function shiftMonthText(monthText, offset) {
+    const [y,m] = monthText.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + offset, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`;
+  }
+  function monthLabel(monthText) {
+    const [y,m] = monthText.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-IN',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(y,m-1,1)));
+  }
+  function monthRange(monthText) {
+    const [y,m] = monthText.split('-').map(Number);
+    const last = new Date(Date.UTC(y,m,0)).getUTCDate();
+    return `01–${String(last).padStart(2,'0')} ${monthLabel(monthText)}`;
+  }
+  function configureCycleSample() {
+    const mode = $('billingCycle').value;
+    const billMonth = $('billingMonth').value || '2026-10';
+    const custom = mode === 'custom';
+    $('customFields').classList.toggle('hidden', !custom);
+    let effectiveMode = mode;
+    let utilityOffset;
+    let issueDate;
+    let sample;
+    const [by,bm] = billMonth.split('-').map(Number);
+
+    if (custom) {
+      const issueDay = Number($('customIssueDay').value);
+      utilityOffset = Number($('customUtilityOffset').value);
+      if (!Number.isInteger(issueDay) || issueDay < 1 || issueDay > 28) {
+        $('invoiceDate').value = 'Choose day 1–28';
+        $('cycleDescription').textContent = `Rent service period: ${monthRange(billMonth)} · Utility period selection is shown above.`;
+        $('cycleWarning').textContent = 'Enter a valid custom invoice day between 1 and 28.';
+        $('addCharge').disabled = true;
+        return;
+      }
+      sample = utilityOffset === 0 ? cycleSamples.month_end_current_period : cycleSamples.month_start_previous_utilities;
+      issueDate = `${billMonth}-${String(issueDay).padStart(2,'0')}`;
+    } else {
+      sample = cycleSamples[mode];
+      utilityOffset = sample.utilityMonthOffset;
+      issueDate = mode === 'month_end_current_period'
+        ? new Date(Date.UTC(by,bm,0)).toISOString().slice(0,10)
+        : `${billMonth}-01`;
+    }
+
+    const utilityMonth = shiftMonthText(billMonth, utilityOffset);
+    const [iy,im,id] = issueDate.split('-').map(Number);
+    $('invoiceDate').value = `${String(id).padStart(2,'0')} ${monthLabel(`${iy}-${String(im).padStart(2,'0')}`)}`;
+    $('billDateLine').textContent = `Gurugram 1RK · ${monthLabel(billMonth)}`;
+    $('periodPill').textContent = `${monthLabel(billMonth)} · Bill preview`;
+    $('cycleDescription').textContent = `Rent service period: ${monthRange(billMonth)} · Utility service period: ${monthRange(utilityMonth)}.`;
+    $('previousReading').value = sample.prev;
+    $('currentReading').value = sample.curr;
+    $('rate').value = sample.rate;
+    $('cycleWarning').textContent = custom
+      ? `Custom schedule: invoice on day ${id}; utility charges use ${utilityOffset === -1 ? 'the previous calendar month' : 'the same calendar month'}. Confirm this agreement rule before recurring bills are enabled.`
+      : '';
+    $('paidOn').value = issueDate;
+    rows = [{name:'Electricity',category:'Housing · Electricity',modeLabel:`Meter reading · ${((Number(sample.curr)-Number(sample.prev))).toFixed(3)} units · ${monthLabel(utilityMonth)}`,mode:'metered',unit:'unit',rateMinor:1100,amountMinor:sample.expected,override:false,calcMinor:sample.expected}];
+    updatePreview();
+    renderRows();
+  }
+
+  function currentCalculation() {
+    const mode = $('pricingMode').value;
+    const rateMinor = toMinor($('rate').value);
+    let quantityMilli = null, calcMinor = 0, detail = '';
+    if (!Number.isSafeInteger(rateMinor) || rateMinor < 0) throw new Error('Enter a valid non-negative rate.');
+    if (mode === 'fixed') { calcMinor = rateMinor; detail = 'Fixed amount'; }
+    else if (mode === 'metered') {
+      const prev = toMilli($('previousReading').value), curr = toMilli($('currentReading').value);
+      if (curr < prev) throw new Error('Current meter reading cannot be lower than previous reading.');
+      quantityMilli = curr - prev;
+      calcMinor = roundDiv(quantityMilli * rateMinor, 1000);
+      $('consumption').value = (quantityMilli/1000).toFixed(3) + ' ' + $('unitCode').value;
+      detail = (quantityMilli/1000).toFixed(3) + ' ' + $('unitCode').value + ' × ' + money(rateMinor);
+    } else {
+      quantityMilli = toMilli($('quantity').value);
+      calcMinor = roundDiv(quantityMilli * rateMinor, 1000);
+      detail = (quantityMilli/1000).toFixed(3) + ' × ' + money(rateMinor);
+    }
+    const override = $('manualToggle').checked;
+    const manualMinor = toMinor($('manualAmount').value);
+    if (override && (!Number.isFinite(manualMinor) || $('manualAmount').value === '' || manualMinor < 0)) throw new Error('Enter the manual amount.');
+    if (override && !$('overrideReason').value.trim()) throw new Error('Enter a reason for the manual override.');
+    return { mode, rateMinor, quantityMilli, calcMinor, amountMinor: override ? manualMinor : calcMinor, override, detail };
+  }
+  function updatePreview() {
+    const mode = $('pricingMode').value;
+    $('meterFields').classList.toggle('hidden', mode !== 'metered');
+    $('quantityFields').classList.toggle('hidden', mode === 'metered' || mode === 'fixed');
+    $('rateHint').textContent = mode === 'fixed' ? 'Flat charge amount' : '₹ per ' + $('unitCode').value;
+    $('unitCode').disabled = mode === 'fixed';
+    $('manualFields').classList.toggle('hidden', !$('manualToggle').checked);
+    try {
+      const c = currentCalculation();
+      $('previewAmount').textContent = money(c.amountMinor);
+      $('calcDetail').textContent = c.override ? 'Calculated ' + money(c.calcMinor) + ' · manual override ' + money(c.amountMinor) : c.detail;
+      $('addCharge').disabled = false;
+    } catch (e) {
+      $('previewAmount').textContent = '—'; $('calcDetail').textContent = e.message; $('addCharge').disabled = true;
+    }
+  }
+  function totalMinor() { return rentMinor + rows.reduce((a,r)=>a+r.amountMinor,0); }
+  function renderRows() {
+    const tbody = $('billRows'); tbody.replaceChildren();
+    const rent = document.createElement('tr');
+    rent.innerHTML = '<td><strong>Monthly rent</strong><br><span class="tag">Housing · Rent</span></td><td>Fixed / month</td><td>₹16,000.00</td><td class="right"><strong>₹16,000.00</strong></td><td></td>';
+    tbody.appendChild(rent);
+    rows.forEach((r,i)=>{
+      const tr=document.createElement('tr');
+      const c1=document.createElement('td'); const b=document.createElement('strong'); b.textContent=r.name; c1.appendChild(b); c1.appendChild(document.createElement('br')); const tag=document.createElement('span'); tag.className='tag'; tag.textContent=r.category; c1.appendChild(tag); if(r.override){c1.appendChild(document.createElement('br'));const m=document.createElement('span');m.className='tag manual';m.textContent='Manual override';c1.appendChild(m)}
+      const c2=document.createElement('td'); c2.textContent=r.modeLabel;
+      const c3=document.createElement('td'); c3.textContent=money(r.rateMinor)+(r.unit==='flat'?'':' / '+r.unit);
+      const c4=document.createElement('td'); c4.className='right'; const strong=document.createElement('strong'); strong.textContent=money(r.amountMinor); c4.appendChild(strong);
+      const c5=document.createElement('td'); const btn=document.createElement('button');btn.className='btn secondary';btn.textContent='Remove';btn.style.padding='5px 8px';btn.onclick=()=>{rows.splice(i,1);renderRows()};c5.appendChild(btn);
+      [c1,c2,c3,c4,c5].forEach(c=>tr.appendChild(c));tbody.appendChild(tr);
+    });
+    const extra=rows.reduce((a,r)=>a+r.amountMinor,0);
+    $('rentSummary').textContent=money(rentMinor);$('extrasSummary').textContent=money(extra);$('totalSummary').textContent=money(totalMinor());$('grandTotal').textContent=money(totalMinor());
+    $('paymentAmount').value=(totalMinor()/100).toFixed(2);
+  }
+  function addCharge() {
+    try {
+      const c=currentCalculation();
+      const name=$('chargeName').value.trim(); if(!name) throw new Error('Enter a charge name.');
+      const modeLabel={fixed:'Fixed amount',metered:'Meter reading',quantity:'Per quantity',per_day:'Per day',per_person:'Per person',per_item:'Per item'}[c.mode];
+      rows.push({name,category:$('category').value,modeLabel,mode:c.mode,unit:c.mode==='fixed'?'flat':$('unitCode').value,rateMinor:c.rateMinor,amountMinor:c.amountMinor,override:c.override,overrideReason:c.override?$('overrideReason').value.trim():null,calcMinor:c.calcMinor});
+      renderRows(); $('chargeName').value=''; updatePreview();
+    } catch(e) { alert(e.message); }
+  }
+  function reset() {
+    $('billingCycle').value='month_start_previous_utilities';$('billingMonth').value='2026-10';$('customIssueDay').value='5';$('customUtilityOffset').value='-1';
+    $('chargeName').value='Water';$('pricingMode').value='metered';$('unitCode').value='unit';$('rate').value='11';$('category').value='Housing · Water';$('previousReading').value='52';$('currentReading').value='67.5';$('quantity').value='1';$('manualToggle').checked=false;$('manualAmount').value='';$('overrideReason').value='';
+    configureCycleSample();
+  }
+  ['pricingMode','unitCode','rate','previousReading','currentReading','quantity','manualToggle','manualAmount','overrideReason'].forEach(id=>$(id).addEventListener('input',updatePreview));
+  $('billingCycle').addEventListener('change',configureCycleSample);$('billingMonth').addEventListener('change',configureCycleSample);$('customIssueDay').addEventListener('input',configureCycleSample);$('customUtilityOffset').addEventListener('change',configureCycleSample);
+  $('addCharge').addEventListener('click',addCharge);$('resetBtn').addEventListener('click',reset);
+  $('saveBtn').addEventListener('click',()=>alert('Preview only: in the production app this action will save a draft bill in the local vault.'));
+  reset();
+})();
+</script>
+</body>
+</html>

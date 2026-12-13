@@ -19,7 +19,7 @@ import {
   housingPaymentAllocationsTable,
   housingPaymentsTable,
 } from '../housing-schema.js';
-import { type RepoContext } from './context.js';
+import { appendChangeLog, type RepoContext } from './context.js';
 
 const idSchema = z.string().min(1).max(100);
 const dateSchema = z.iso.date();
@@ -81,7 +81,16 @@ export function createHousingRepo(ctx: RepoContext) {
       const parsed = agreementSchema.safeParse(raw);
       if (!parsed.success) throw new ValidationError(parsed.error.message);
       const record = { id: ctx.generateId(), ...parsed.data, ...stamp() };
-      await ctx.db.insert(housingAgreementsTable).values(record);
+      await ctx.db.transaction(async (tx) => {
+        await tx.insert(housingAgreementsTable).values(record);
+        await appendChangeLog(tx, {
+          tableName: 'housing_agreements',
+          rowId: record.id,
+          op: 'upsert',
+          payload: { ...record },
+          createdAt: record.updatedAt,
+        });
+      });
       return record;
     },
     async updateAgreement(id: string, raw: unknown) {
@@ -89,17 +98,28 @@ export function createHousingRepo(ctx: RepoContext) {
       if (!parsed.success) throw new ValidationError(parsed.error.message);
       const existing = await this.getAgreement(id);
       if (!existing) throw new NotFoundError('Housing agreement', id);
+      const now = ctx.clock.now();
       const updated = {
+        ...existing,
         ...parsed.data,
-        updatedAt: ctx.clock.now(),
+        updatedAt: now,
         version: existing.version + 1,
         deviceId: ctx.deviceId,
       };
-      await ctx.db
-        .update(housingAgreementsTable)
-        .set(updated)
-        .where(eq(housingAgreementsTable.id, id));
-      return { ...existing, ...updated };
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(housingAgreementsTable)
+          .set(updated)
+          .where(eq(housingAgreementsTable.id, id));
+        await appendChangeLog(tx, {
+          tableName: 'housing_agreements',
+          rowId: id,
+          op: 'upsert',
+          payload: { ...updated },
+          createdAt: now,
+        });
+      });
+      return updated;
     },
     async listAgreements() {
       return ctx.db
@@ -156,7 +176,16 @@ export function createHousingRepo(ctx: RepoContext) {
         isActive: true,
         ...stamp(),
       };
-      await ctx.db.insert(housingChargeDefinitionsTable).values(record);
+      await ctx.db.transaction(async (tx) => {
+        await tx.insert(housingChargeDefinitionsTable).values(record);
+        await appendChangeLog(tx, {
+          tableName: 'housing_charge_definitions',
+          rowId: record.id,
+          op: 'upsert',
+          payload: { ...record },
+          createdAt: record.updatedAt,
+        });
+      });
       return record;
     },
     async listChargeDefinitions(agreementId: string) {
@@ -207,7 +236,16 @@ export function createHousingRepo(ctx: RepoContext) {
         sourceDataJson: input.sourceDataJson ?? null,
         ...stamp(),
       };
-      await ctx.db.insert(housingMeterReadingsTable).values(record);
+      await ctx.db.transaction(async (tx) => {
+        await tx.insert(housingMeterReadingsTable).values(record);
+        await appendChangeLog(tx, {
+          tableName: 'housing_meter_readings',
+          rowId: record.id,
+          op: 'upsert',
+          payload: { ...record },
+          createdAt: record.updatedAt,
+        });
+      });
       return record;
     },
     async listMeterReadings(chargeDefinitionId: string) {
@@ -267,7 +305,16 @@ export function createHousingRepo(ctx: RepoContext) {
         notes: input.notes ?? null,
         ...stamp(),
       };
-      await ctx.db.insert(housingBillsTable).values(record);
+      await ctx.db.transaction(async (tx) => {
+        await tx.insert(housingBillsTable).values(record);
+        await appendChangeLog(tx, {
+          tableName: 'housing_bills',
+          rowId: record.id,
+          op: 'upsert',
+          payload: { ...record },
+          createdAt: record.updatedAt,
+        });
+      });
       return record;
     },
     async replaceDraftBillItems(billId: string, rawItems: unknown[]) {
@@ -305,18 +352,61 @@ export function createHousingRepo(ctx: RepoContext) {
           quantityMilli: item.quantityMilli,
           ...stamp(),
         }));
+        const previousItems = await tx
+          .select()
+          .from(housingBillItemsTable)
+          .where(eq(housingBillItemsTable.billId, billId));
         await tx.delete(housingBillItemsTable).where(eq(housingBillItemsTable.billId, billId));
         await tx.insert(housingBillItemsTable).values(rows);
         const totalMinor = rows.reduce((sum, item) => sum + item.amountMinor, 0);
+        const billUpdatedAt = ctx.clock.now();
+        const updatedBill = {
+          ...bill,
+          totalMinor,
+          updatedAt: billUpdatedAt,
+          version: bill.version + 1,
+          deviceId: ctx.deviceId,
+        };
         await tx
           .update(housingBillsTable)
           .set({
             totalMinor,
-            updatedAt: ctx.clock.now(),
-            version: bill.version + 1,
+            updatedAt: billUpdatedAt,
+            version: updatedBill.version,
             deviceId: ctx.deviceId,
           })
           .where(eq(housingBillsTable.id, billId));
+        for (const prev of previousItems) {
+          await appendChangeLog(tx, {
+            tableName: 'housing_bill_items',
+            rowId: prev.id,
+            op: 'delete',
+            payload: {
+              id: prev.id,
+              deletedAt: billUpdatedAt,
+              updatedAt: billUpdatedAt,
+              deviceId: ctx.deviceId,
+              version: prev.version + 1,
+            },
+            createdAt: billUpdatedAt,
+          });
+        }
+        for (const item of rows) {
+          await appendChangeLog(tx, {
+            tableName: 'housing_bill_items',
+            rowId: item.id,
+            op: 'upsert',
+            payload: { ...item },
+            createdAt: item.updatedAt,
+          });
+        }
+        await appendChangeLog(tx, {
+          tableName: 'housing_bills',
+          rowId: billId,
+          op: 'upsert',
+          payload: { ...updatedBill },
+          createdAt: billUpdatedAt,
+        });
         return rows;
       });
     },
@@ -346,23 +436,32 @@ export function createHousingRepo(ctx: RepoContext) {
           throw new ValidationError('An issued bill must have a positive, valid total.');
         }
         const now = ctx.clock.now();
+        const issuedBill = {
+          ...bill,
+          status: 'issued' as const,
+          totalMinor,
+          updatedAt: now,
+          version: bill.version + 1,
+          deviceId: ctx.deviceId,
+        };
         await tx
           .update(housingBillsTable)
           .set({
             status: 'issued',
             totalMinor,
             updatedAt: now,
-            version: bill.version + 1,
+            version: issuedBill.version,
             deviceId: ctx.deviceId,
           })
           .where(eq(housingBillsTable.id, billId));
-        return {
-          ...bill,
-          status: 'issued',
-          updatedAt: now,
-          version: bill.version + 1,
-          deviceId: ctx.deviceId,
-        };
+        await appendChangeLog(tx, {
+          tableName: 'housing_bills',
+          rowId: billId,
+          op: 'upsert',
+          payload: { ...issuedBill },
+          createdAt: now,
+        });
+        return issuedBill;
       });
     },
     async listBills(agreementId: string) {
@@ -462,26 +561,57 @@ export function createHousingRepo(ctx: RepoContext) {
           ...stamp(),
         };
         await tx.insert(housingPaymentsTable).values(payment);
+        await appendChangeLog(tx, {
+          tableName: 'housing_payments',
+          rowId: payment.id,
+          op: 'upsert',
+          payload: { ...payment },
+          createdAt: payment.updatedAt,
+        });
         if (input.allocation && allocationItem) {
-          await tx.insert(housingPaymentAllocationsTable).values({
+          const allocRow = {
             id: ctx.generateId(),
             paymentId: payment.id,
             billItemId: allocationItem.id,
             amountMinor: input.allocation.amountMinor,
             updatedAt: ctx.clock.now(),
+          };
+          await tx.insert(housingPaymentAllocationsTable).values(allocRow);
+          await appendChangeLog(tx, {
+            tableName: 'housing_payment_allocations',
+            rowId: allocRow.id,
+            op: 'upsert',
+            payload: { ...allocRow },
+            createdAt: allocRow.updatedAt,
           });
         }
         const paidMinor = bill.paidMinor + input.amountMinor;
+        const payUpdatedAt = ctx.clock.now();
+        const nextBill = {
+          ...bill,
+          paidMinor,
+          status: (paidMinor === bill.totalMinor ? 'paid' : 'part_paid') as 'paid' | 'part_paid',
+          updatedAt: payUpdatedAt,
+          version: bill.version + 1,
+          deviceId: ctx.deviceId,
+        };
         await tx
           .update(housingBillsTable)
           .set({
             paidMinor,
-            status: paidMinor === bill.totalMinor ? 'paid' : 'part_paid',
-            updatedAt: ctx.clock.now(),
-            version: bill.version + 1,
+            status: nextBill.status,
+            updatedAt: payUpdatedAt,
+            version: nextBill.version,
             deviceId: ctx.deviceId,
           })
           .where(eq(housingBillsTable.id, bill.id));
+        await appendChangeLog(tx, {
+          tableName: 'housing_bills',
+          rowId: bill.id,
+          op: 'upsert',
+          payload: { ...nextBill },
+          createdAt: payUpdatedAt,
+        });
         return payment;
       });
     },
@@ -580,33 +710,79 @@ export function createHousingRepo(ctx: RepoContext) {
           ...stamp(),
         };
         await tx.insert(housingPaymentsTable).values(payment);
-        await tx.insert(housingPaymentAllocationsTable).values({
+        const prepaidAlloc = {
           id: ctx.generateId(),
           paymentId: payment.id,
           billItemId: item.id,
           amountMinor: input.amountMinor,
           updatedAt: ctx.clock.now(),
-        });
+        };
+        await tx.insert(housingPaymentAllocationsTable).values(prepaidAlloc);
         const updatedAt = ctx.clock.now();
+        const nextBill = {
+          ...bill,
+          paidMinor: bill.paidMinor + input.amountMinor,
+          status: (bill.paidMinor + input.amountMinor === bill.totalMinor
+            ? 'paid'
+            : 'part_paid') as 'paid' | 'part_paid',
+          updatedAt,
+          version: bill.version + 1,
+          deviceId: ctx.deviceId,
+        };
+        const nextDeposit = {
+          ...deposit,
+          appliedMinor: deposit.appliedMinor + input.amountMinor,
+          updatedAt,
+          version: deposit.version + 1,
+          deviceId: ctx.deviceId,
+        };
         await tx
           .update(housingBillsTable)
           .set({
-            paidMinor: bill.paidMinor + input.amountMinor,
-            status: bill.paidMinor + input.amountMinor === bill.totalMinor ? 'paid' : 'part_paid',
+            paidMinor: nextBill.paidMinor,
+            status: nextBill.status,
             updatedAt,
-            version: bill.version + 1,
+            version: nextBill.version,
             deviceId: ctx.deviceId,
           })
           .where(eq(housingBillsTable.id, bill.id));
         await tx
           .update(housingDepositsTable)
           .set({
-            appliedMinor: deposit.appliedMinor + input.amountMinor,
+            appliedMinor: nextDeposit.appliedMinor,
             updatedAt,
-            version: deposit.version + 1,
+            version: nextDeposit.version,
             deviceId: ctx.deviceId,
           })
           .where(eq(housingDepositsTable.id, deposit.id));
+        await appendChangeLog(tx, {
+          tableName: 'housing_payments',
+          rowId: payment.id,
+          op: 'upsert',
+          payload: { ...payment },
+          createdAt: payment.updatedAt,
+        });
+        await appendChangeLog(tx, {
+          tableName: 'housing_payment_allocations',
+          rowId: prepaidAlloc.id,
+          op: 'upsert',
+          payload: { ...prepaidAlloc },
+          createdAt: prepaidAlloc.updatedAt,
+        });
+        await appendChangeLog(tx, {
+          tableName: 'housing_bills',
+          rowId: bill.id,
+          op: 'upsert',
+          payload: { ...nextBill },
+          createdAt: updatedAt,
+        });
+        await appendChangeLog(tx, {
+          tableName: 'housing_deposits',
+          rowId: deposit.id,
+          op: 'upsert',
+          payload: { ...nextDeposit },
+          createdAt: updatedAt,
+        });
         return payment;
       });
     },
@@ -651,6 +827,13 @@ export function createHousingRepo(ctx: RepoContext) {
           throw new ValidationError('Allocations cannot exceed payment amount');
         const allocation = { id: ctx.generateId(), ...input, updatedAt: ctx.clock.now() };
         await tx.insert(housingPaymentAllocationsTable).values(allocation);
+        await appendChangeLog(tx, {
+          tableName: 'housing_payment_allocations',
+          rowId: allocation.id,
+          op: 'upsert',
+          payload: { ...allocation },
+          createdAt: allocation.updatedAt,
+        });
         return allocation;
       });
     },
@@ -687,7 +870,16 @@ export function createHousingRepo(ctx: RepoContext) {
         notes: input.notes ?? null,
         ...stamp(),
       };
-      await ctx.db.insert(housingDepositsTable).values(record);
+      await ctx.db.transaction(async (tx) => {
+        await tx.insert(housingDepositsTable).values(record);
+        await appendChangeLog(tx, {
+          tableName: 'housing_deposits',
+          rowId: record.id,
+          op: 'upsert',
+          payload: { ...record },
+          createdAt: record.updatedAt,
+        });
+      });
       return record;
     },
     async listDeposits(agreementId: string) {

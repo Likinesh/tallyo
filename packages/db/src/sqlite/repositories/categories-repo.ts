@@ -71,6 +71,7 @@ export function createCategoriesRepo(ctx: RepoContext) {
           kind: input.kind,
           icon: input.icon,
           color: input.color,
+          isSystem: false,
           updatedAt: now,
           deletedAt: null,
           deviceId: ctx.deviceId,

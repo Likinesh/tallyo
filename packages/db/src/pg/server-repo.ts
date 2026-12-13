@@ -1,6 +1,17 @@
 import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import {
+  pgHousingAgreementsTable,
+  pgHousingBillItemsTable,
+  pgHousingBillsTable,
+  pgHousingChargeDefinitionsTable,
+  pgHousingDepositsTable,
+  pgHousingMeterReadingsTable,
+  pgHousingPaymentAllocationsTable,
+  pgHousingPaymentsTable,
+  pgTransactionGroupsTable,
+} from './housing-schema.js';
+import {
   pgAccountsTable,
   pgAiCacheTable,
   pgAiUsageDailyTable,
@@ -162,6 +173,7 @@ export function createPgServerRepo(db: TallyoPgDb) {
       const [
         accounts,
         categories,
+        transactionGroups,
         recurringRules,
         transactions,
         tags,
@@ -169,10 +181,22 @@ export function createPgServerRepo(db: TallyoPgDb) {
         budgets,
         goals,
         merchantRules,
+        housingAgreements,
+        housingChargeDefinitions,
+        housingMeterReadings,
+        housingBills,
+        housingBillItems,
+        housingPayments,
+        housingPaymentAllocations,
+        housingDeposits,
         latestSeqRows,
       ] = await Promise.all([
         db.select().from(pgAccountsTable).where(eq(pgAccountsTable.userId, userId)),
         db.select().from(pgCategoriesTable).where(eq(pgCategoriesTable.userId, userId)),
+        db
+          .select()
+          .from(pgTransactionGroupsTable)
+          .where(eq(pgTransactionGroupsTable.userId, userId)),
         db.select().from(pgRecurringRulesTable).where(eq(pgRecurringRulesTable.userId, userId)),
         db.select().from(pgTransactionsTable).where(eq(pgTransactionsTable.userId, userId)),
         db.select().from(pgTagsTable).where(eq(pgTagsTable.userId, userId)),
@@ -180,6 +204,26 @@ export function createPgServerRepo(db: TallyoPgDb) {
         db.select().from(pgBudgetsTable).where(eq(pgBudgetsTable.userId, userId)),
         db.select().from(pgGoalsTable).where(eq(pgGoalsTable.userId, userId)),
         db.select().from(pgMerchantRulesTable).where(eq(pgMerchantRulesTable.userId, userId)),
+        db
+          .select()
+          .from(pgHousingAgreementsTable)
+          .where(eq(pgHousingAgreementsTable.userId, userId)),
+        db
+          .select()
+          .from(pgHousingChargeDefinitionsTable)
+          .where(eq(pgHousingChargeDefinitionsTable.userId, userId)),
+        db
+          .select()
+          .from(pgHousingMeterReadingsTable)
+          .where(eq(pgHousingMeterReadingsTable.userId, userId)),
+        db.select().from(pgHousingBillsTable).where(eq(pgHousingBillsTable.userId, userId)),
+        db.select().from(pgHousingBillItemsTable).where(eq(pgHousingBillItemsTable.userId, userId)),
+        db.select().from(pgHousingPaymentsTable).where(eq(pgHousingPaymentsTable.userId, userId)),
+        db
+          .select()
+          .from(pgHousingPaymentAllocationsTable)
+          .where(eq(pgHousingPaymentAllocationsTable.userId, userId)),
+        db.select().from(pgHousingDepositsTable).where(eq(pgHousingDepositsTable.userId, userId)),
         db
           .select({ serverSeq: pgServerChangesTable.serverSeq })
           .from(pgServerChangesTable)
@@ -193,6 +237,7 @@ export function createPgServerRepo(db: TallyoPgDb) {
         snapshotSeq,
         accounts,
         categories,
+        transactionGroups,
         recurringRules,
         transactions,
         tags,
@@ -200,6 +245,14 @@ export function createPgServerRepo(db: TallyoPgDb) {
         budgets,
         goals,
         merchantRules,
+        housingAgreements,
+        housingChargeDefinitions,
+        housingMeterReadings,
+        housingBills,
+        housingBillItems,
+        housingPayments,
+        housingPaymentAllocations,
+        housingDeposits,
       };
     },
 

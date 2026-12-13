@@ -2,18 +2,10 @@ import { ValidationError } from './errors.js';
 import { getMonthRange, shiftMonthKey } from './dates.js';
 
 export type HousingBillingMode =
-  | 'month_end_current_period'
-  | 'month_start_previous_utilities'
-  | 'custom'
-  | 'unconfigured';
+  'month_end_current_period' | 'month_start_previous_utilities' | 'custom' | 'unconfigured';
 
 export type HousingPricingMode =
-  | 'fixed'
-  | 'metered'
-  | 'quantity'
-  | 'per_day'
-  | 'per_person'
-  | 'per_item';
+  'fixed' | 'metered' | 'quantity' | 'per_day' | 'per_person' | 'per_item';
 
 export interface HousingBillPeriodInput {
   billingMonth: string;
@@ -92,16 +84,22 @@ export function resolveHousingBillPeriod(input: HousingBillPeriodInput): Housing
 export function parseHousingQuantityMilli(raw: string): number {
   const value = raw.trim();
   const match = /^(\d+)(?:\.(\d{1,3}))?$/.exec(value);
-  if (!match) throw new ValidationError('Quantity must be a non-negative number with up to three decimal places.');
+  if (!match)
+    throw new ValidationError(
+      'Quantity must be a non-negative number with up to three decimal places.',
+    );
   const milli = Number(match[1]) * 1000 + Number((match[2] ?? '').padEnd(3, '0'));
   if (!Number.isSafeInteger(milli)) throw new ValidationError('Quantity is too large.');
   return milli;
 }
 
 export function formatHousingQuantityMilli(value: number): string {
-  if (!Number.isSafeInteger(value) || value < 0) throw new ValidationError('Quantity must be a non-negative integer in thousandths.');
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new ValidationError('Quantity must be a non-negative integer in thousandths.');
   const whole = Math.floor(value / 1000);
-  const fraction = String(value % 1000).padStart(3, '0').replace(/0+$/, '');
+  const fraction = String(value % 1000)
+    .padStart(3, '0')
+    .replace(/0+$/, '');
   return fraction ? `${whole}.${fraction}` : String(whole);
 }
 
@@ -124,38 +122,53 @@ export function calculateHousingCharge(
   } else if (input.pricingMode === 'metered') {
     const previous = input.previousReadingMilli;
     const current = input.currentReadingMilli;
-    if (!Number.isSafeInteger(previous) || !Number.isSafeInteger(current) || previous! < 0 || current! < previous!) {
-      throw new ValidationError('Meter readings must be non-negative and the current reading cannot be lower.');
+    if (
+      typeof previous !== 'number' ||
+      typeof current !== 'number' ||
+      !Number.isSafeInteger(previous) ||
+      !Number.isSafeInteger(current) ||
+      previous < 0 ||
+      current < previous
+    ) {
+      throw new ValidationError(
+        'Meter readings must be non-negative and the current reading cannot be lower.',
+      );
     }
-    const quantityMilli = current! - previous!;
+    const quantityMilli = current - previous;
     const product = quantityMilli * input.rateMinor;
-    if (!Number.isSafeInteger(product)) throw new ValidationError('Calculated charge exceeds the supported amount.');
+    if (!Number.isSafeInteger(product))
+      throw new ValidationError('Calculated charge exceeds the supported amount.');
     calculatedAmountMinor = Math.round(product / 1000);
     formula = `(${previous} → ${current}) × ${input.rateMinor} paise per unit`;
   } else {
     const quantity = input.quantityMilli;
-    if (!Number.isSafeInteger(quantity) || quantity! < 0) {
+    if (typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 0) {
       throw new ValidationError('Enter a non-negative quantity in thousandths.');
     }
-    const product = quantity! * input.rateMinor;
-    if (!Number.isSafeInteger(product)) throw new ValidationError('Calculated charge exceeds the supported amount.');
+    const product = quantity * input.rateMinor;
+    if (!Number.isSafeInteger(product))
+      throw new ValidationError('Calculated charge exceeds the supported amount.');
     calculatedAmountMinor = Math.round(product / 1000);
     formula = `${quantity} thousandths × ${input.rateMinor} paise per unit`;
   }
-  const isManualOverride = input.manualAmountMinor !== null && input.manualAmountMinor !== undefined;
-  const manualAmountMinor = isManualOverride ? input.manualAmountMinor! : null;
-  if (isManualOverride) {
-    assertMinor(manualAmountMinor!, 'Override amount');
-    if (!input.overrideReason?.trim()) {
+  const rawManual = input.manualAmountMinor;
+  const isManualOverride = rawManual !== null && rawManual !== undefined;
+  const manualAmountMinor = isManualOverride ? rawManual : null;
+  let normalizedOverrideReason: string | null = null;
+  if (manualAmountMinor !== null) {
+    assertMinor(manualAmountMinor, 'Override amount');
+    const trimmedReason = input.overrideReason?.trim();
+    if (!trimmedReason) {
       throw new ValidationError('Enter a reason for the manual amount override.');
     }
+    normalizedOverrideReason = trimmedReason;
   }
   return {
     calculatedAmountMinor,
     amountMinor: manualAmountMinor ?? calculatedAmountMinor,
     manualAmountMinor,
     isManualOverride,
-    overrideReason: isManualOverride ? input.overrideReason!.trim() : null,
+    overrideReason: normalizedOverrideReason,
     formula,
   };
 }
@@ -167,6 +180,8 @@ export function isHousingRateEffectiveForPeriod(input: {
   periodStart: string;
   periodEnd: string;
 }): boolean {
-  return (!input.effectiveFrom || input.effectiveFrom <= input.periodStart) &&
-    (!input.effectiveTo || input.effectiveTo >= input.periodEnd);
+  return (
+    (!input.effectiveFrom || input.effectiveFrom <= input.periodStart) &&
+    (!input.effectiveTo || input.effectiveTo >= input.periodEnd)
+  );
 }

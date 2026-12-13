@@ -2,7 +2,12 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CloudAiProvider } from '@tallyo/ai';
-import { PG_MIGRATION_0001_SQL, pgSchema } from '@tallyo/db';
+import {
+  PG_MIGRATION_0001_SQL,
+  PG_MIGRATION_0002_SQL,
+  PG_MIGRATION_0003_SQL,
+  pgSchema,
+} from '@tallyo/db';
 import { setAiProviderForTests } from '../lib/ai.js';
 import { setServerDbForTests } from '../lib/db.js';
 import { resetRateLimitsForTests } from '../lib/rate-limit.js';
@@ -43,6 +48,8 @@ describe('Tallyo server API routes with Better Auth + PGlite', () => {
   beforeAll(async () => {
     pglite = new PGlite();
     await pglite.exec(PG_MIGRATION_0001_SQL);
+    await pglite.exec(PG_MIGRATION_0002_SQL);
+    await pglite.exec(PG_MIGRATION_0003_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     setServerDbForTests(db);
     process.env.CRON_SECRET = 'test-cron-secret';

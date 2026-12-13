@@ -1,0 +1,55 @@
+{
+  "timezone": "Asia/Kolkata",
+  "examples": [
+    {
+      "mode": "month_end_current_period",
+      "billingMonth": "2026-09",
+      "invoiceOn": "2026-09-30",
+      "rentPeriod": "2026-09-01..2026-09-30",
+      "utilityPeriod": "2026-09-01..2026-09-30",
+      "illustration": "₹16,000 September rent + September metered/other bills."
+    },
+    {
+      "mode": "month_start_previous_utilities",
+      "billingMonth": "2026-10",
+      "invoiceOn": "2026-10-01",
+      "rentPeriod": "2026-10-01..2026-10-31",
+      "utilityPeriod": "2026-09-01..2026-09-30",
+      "illustration": "₹16,000 October rent + September electricity (15.5 units × ₹11 = ₹170.50), total ₹16,170.50."
+    }
+  ],
+  "gurugramEvidence": [
+    {
+      "paymentDate": "2026-10-04",
+      "amountPaid": 16170,
+      "rentAmount": 16000,
+      "priorRowUtilityAmount": 170,
+      "priorRowUtilitySourceDate": "2026-09-23",
+      "consistentWith": "16000 current rent + prior row utility 170 = 16170",
+      "status": "pattern_match_pending_confirmation",
+      "note": "The 4 Oct row also records a ₹520 meter charge that appears intended for the next payment."
+    },
+    {
+      "paymentDate": "2026-11-04",
+      "amountPaid": 11520,
+      "rentAmount": 11000,
+      "priorRowUtilityAmount": 520,
+      "priorRowUtilitySourceDate": "2026-10-04",
+      "consistentWith": "11000 net rent + prior row utility 520 = 11520",
+      "status": "pattern_match_pending_confirmation",
+      "note": "The ₹5,000 advance may explain the reduced rent from ₹16,000 to ₹11,000; confirm."
+    },
+    {
+      "paymentDate": "2026-12-03",
+      "amountPaid": 16616,
+      "rentAmount": 16000,
+      "priorRowUtilityAmount": 616,
+      "priorRowUtilitySourceDate": "2026-11-04",
+      "consistentWith": "16000 current rent + prior row utility 616 = 16616",
+      "status": "pattern_match_pending_confirmation",
+      "note": "No 3 Dec meter pair supplied; next utility amount must remain unknown."
+    }
+  ],
+  "guardrail": "These are candidate reconciliations and consistency checks, not automatic journal postings. Confirm the cycle, advance credit and any historical allocation before posting.",
+  "temporalLinkageRule": "Meter/utility amount on a dated rent row is tentatively carried into the next rent payment; it is not automatically part of the payment on the same row."
+}

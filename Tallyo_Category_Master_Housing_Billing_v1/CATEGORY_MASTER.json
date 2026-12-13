@@ -1,0 +1,1195 @@
+{
+  "version": 1,
+  "currency": "INR",
+  "hierarchyDepth": 2,
+  "categories": [
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000105",
+      "key": "CAT_01_HOUSING",
+      "name": "Housing",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "home",
+      "color": "#8B5CF6",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000101",
+      "key": "CAT_02_FOOD_DINING",
+      "name": "Food & Dining",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "utensils",
+      "color": "#EF4444",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000102",
+      "key": "CAT_03_GROCERIES_HOUSEHOLD",
+      "name": "Groceries & Household",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "shopping-basket",
+      "color": "#22C55E",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000103",
+      "key": "CAT_04_TRANSPORTATION",
+      "name": "Transportation",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "train-front",
+      "color": "#3B82F6",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000112",
+      "key": "CAT_05_INTERCITY_TRAVEL",
+      "name": "Intercity Travel",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "plane",
+      "color": "#0EA5E9",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000108",
+      "key": "CAT_06_SHOPPING_PERSONAL",
+      "name": "Shopping & Personal",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "shopping-bag",
+      "color": "#EC4899",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000109",
+      "key": "CAT_07_HEALTH_MEDICAL",
+      "name": "Health & Medical",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "heart-pulse",
+      "color": "#14B8A6",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000106",
+      "key": "CAT_08_UTILITIES_CONNECTIVITY",
+      "name": "Utilities & Connectivity",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "wifi",
+      "color": "#06B6D4",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000116",
+      "key": "CAT_09_GIFTS_SOCIAL",
+      "name": "Gifts & Social",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "gift",
+      "color": "#F43F5E",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000111",
+      "key": "CAT_10_ENTERTAINMENT",
+      "name": "Entertainment",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "clapperboard",
+      "color": "#F97316",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000117",
+      "key": "CAT_11_PERSONAL_SERVICES",
+      "name": "Personal Services",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "sparkles",
+      "color": "#D946EF",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000110",
+      "key": "CAT_12_EDUCATION",
+      "name": "Education & Learning",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "graduation-cap",
+      "color": "#8B5CF6",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000114",
+      "key": "CAT_13_INSURANCE",
+      "name": "Insurance & Protection",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "shield-check",
+      "color": "#64748B",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000115",
+      "key": "CAT_14_DEBT",
+      "name": "Debt & Loan Payments",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "landmark",
+      "color": "#DC2626",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000119",
+      "key": "CAT_15_WORK",
+      "name": "Work & Professional",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "briefcase-business",
+      "color": "#0F766E",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000118",
+      "key": "CAT_16_MISC",
+      "name": "Miscellaneous",
+      "parentId": null,
+      "kind": "expense",
+      "icon": "circle-ellipsis",
+      "color": "#71717A",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000201",
+      "key": "INC_SALARY",
+      "name": "Salary",
+      "parentId": null,
+      "kind": "income",
+      "icon": "briefcase",
+      "color": "#16A34A",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000202",
+      "key": "INC_BUSINESS",
+      "name": "Business Income",
+      "parentId": null,
+      "kind": "income",
+      "icon": "building-2",
+      "color": "#0D9488",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000203",
+      "key": "INC_INTEREST",
+      "name": "Interest Income",
+      "parentId": null,
+      "kind": "income",
+      "icon": "percent",
+      "color": "#2563EB",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000204",
+      "key": "INC_REFUNDS",
+      "name": "Refunds",
+      "parentId": null,
+      "kind": "income",
+      "icon": "rotate-ccw",
+      "color": "#059669",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000205",
+      "key": "INC_OTHER",
+      "name": "Other Income",
+      "parentId": null,
+      "kind": "income",
+      "icon": "plus-circle",
+      "color": "#65A30D",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000104",
+      "key": "TRANS_FUEL",
+      "name": "Fuel",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": "fuel",
+      "color": "#64748B",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000107",
+      "key": "UTIL_MOBILE_INTERNET",
+      "name": "Mobile & Internet",
+      "parentId": "0192f0c4-0000-7000-8000-000000000106",
+      "kind": "expense",
+      "icon": "wifi",
+      "color": "#64748B",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000113",
+      "key": "UTIL_SUBSCRIPTIONS",
+      "name": "Digital Subscriptions",
+      "parentId": "0192f0c4-0000-7000-8000-000000000106",
+      "kind": "expense",
+      "icon": "repeat",
+      "color": "#64748B",
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000301",
+      "key": "HOUSING_RENT",
+      "name": "Rent",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000302",
+      "key": "HOUSING_PG",
+      "name": "PG Accommodation",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000303",
+      "key": "HOUSING_ELECTRICITY",
+      "name": "Electricity",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000304",
+      "key": "HOUSING_WATER",
+      "name": "Water",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000305",
+      "key": "HOUSING_GAS",
+      "name": "Gas",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000306",
+      "key": "HOUSING_MAINTENANCE",
+      "name": "Maintenance",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000307",
+      "key": "HOUSING_ROOM_UTILITIES",
+      "name": "Room Utilities",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000308",
+      "key": "HOUSING_FURNITURE",
+      "name": "Furniture & Fixtures",
+      "parentId": "0192f0c4-0000-7000-8000-000000000105",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000309",
+      "key": "FOOD_BREAKFAST",
+      "name": "Breakfast",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000310",
+      "key": "FOOD_LUNCH",
+      "name": "Lunch",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000311",
+      "key": "FOOD_DINNER",
+      "name": "Dinner",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000312",
+      "key": "FOOD_SNACKS",
+      "name": "Snacks",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000313",
+      "key": "FOOD_DAIRY",
+      "name": "Dairy & Curd",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000314",
+      "key": "FOOD_FASTFOOD",
+      "name": "Fast Food",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000315",
+      "key": "FOOD_RESTAURANT",
+      "name": "Restaurants & Canteens",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000316",
+      "key": "FOOD_BEVERAGES",
+      "name": "Beverages",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000317",
+      "key": "FOOD_OTHER",
+      "name": "Other Food",
+      "parentId": "0192f0c4-0000-7000-8000-000000000101",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000318",
+      "key": "GROCERY_GENERAL",
+      "name": "General Groceries",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000319",
+      "key": "GROCERY_EGGS_DAIRY",
+      "name": "Eggs & Dairy",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000320",
+      "key": "GROCERY_MEAT",
+      "name": "Meat & Poultry",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000321",
+      "key": "GROCERY_FRUITS",
+      "name": "Fruits & Vegetables",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000322",
+      "key": "GROCERY_STAPLES",
+      "name": "Staples & Cooking",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000323",
+      "key": "HOUSEHOLD_CLEANING",
+      "name": "Cleaning Supplies",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000324",
+      "key": "HOUSEHOLD_DAILY",
+      "name": "Daily Essentials",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000325",
+      "key": "GROCERY_ONLINE",
+      "name": "Online Groceries",
+      "parentId": "0192f0c4-0000-7000-8000-000000000102",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000326",
+      "key": "TRANS_METRO",
+      "name": "Metro",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000327",
+      "key": "TRANS_LOCAL",
+      "name": "Local Commute",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000328",
+      "key": "TRANS_AUTO",
+      "name": "Auto / Rickshaw",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000329",
+      "key": "TRANS_CAB",
+      "name": "Cab / Taxi",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000330",
+      "key": "TRANS_BUS",
+      "name": "Local Bus",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000331",
+      "key": "TRANS_PARKING",
+      "name": "Parking",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000332",
+      "key": "TRANS_OTHER",
+      "name": "Other Local Transport",
+      "parentId": "0192f0c4-0000-7000-8000-000000000103",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000333",
+      "key": "TRAVEL_TRAIN",
+      "name": "Train Tickets",
+      "parentId": "0192f0c4-0000-7000-8000-000000000112",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000334",
+      "key": "TRAVEL_BUS",
+      "name": "Intercity Bus",
+      "parentId": "0192f0c4-0000-7000-8000-000000000112",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000335",
+      "key": "TRAVEL_FLIGHT",
+      "name": "Flights",
+      "parentId": "0192f0c4-0000-7000-8000-000000000112",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000336",
+      "key": "TRAVEL_STAY",
+      "name": "Hotels & Accommodation",
+      "parentId": "0192f0c4-0000-7000-8000-000000000112",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000337",
+      "key": "TRAVEL_FOOD",
+      "name": "Food During Travel",
+      "parentId": "0192f0c4-0000-7000-8000-000000000112",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000338",
+      "key": "TRAVEL_LOCAL",
+      "name": "Local Transport During Travel",
+      "parentId": "0192f0c4-0000-7000-8000-000000000112",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000339",
+      "key": "TRAVEL_OTHER",
+      "name": "Other Intercity Travel",
+      "parentId": "0192f0c4-0000-7000-8000-000000000112",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000340",
+      "key": "SHOP_CLOTHING",
+      "name": "Clothing",
+      "parentId": "0192f0c4-0000-7000-8000-000000000108",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000341",
+      "key": "SHOP_FOOTWEAR",
+      "name": "Footwear",
+      "parentId": "0192f0c4-0000-7000-8000-000000000108",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000342",
+      "key": "SHOP_ACCESSORIES",
+      "name": "Accessories",
+      "parentId": "0192f0c4-0000-7000-8000-000000000108",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000343",
+      "key": "SHOP_ELECTRONICS",
+      "name": "Electronics",
+      "parentId": "0192f0c4-0000-7000-8000-000000000108",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000344",
+      "key": "SHOP_LUGGAGE",
+      "name": "Bags & Luggage",
+      "parentId": "0192f0c4-0000-7000-8000-000000000108",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000345",
+      "key": "SHOP_PERSONAL",
+      "name": "Personal Purchases",
+      "parentId": "0192f0c4-0000-7000-8000-000000000108",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000346",
+      "key": "HEALTH_MEDICINE",
+      "name": "Medicines",
+      "parentId": "0192f0c4-0000-7000-8000-000000000109",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000347",
+      "key": "HEALTH_DOCTOR",
+      "name": "Doctor Consultation",
+      "parentId": "0192f0c4-0000-7000-8000-000000000109",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000348",
+      "key": "HEALTH_DIAGNOSTICS",
+      "name": "Tests & Checkups",
+      "parentId": "0192f0c4-0000-7000-8000-000000000109",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000349",
+      "key": "HEALTH_DENTAL",
+      "name": "Dental Care",
+      "parentId": "0192f0c4-0000-7000-8000-000000000109",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000350",
+      "key": "HEALTH_OTHER",
+      "name": "Other Healthcare",
+      "parentId": "0192f0c4-0000-7000-8000-000000000109",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000351",
+      "key": "UTIL_INTERNET",
+      "name": "Internet & Broadband",
+      "parentId": "0192f0c4-0000-7000-8000-000000000106",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000352",
+      "key": "UTIL_TV_DTH",
+      "name": "TV / DTH",
+      "parentId": "0192f0c4-0000-7000-8000-000000000106",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000353",
+      "key": "UTIL_OTHER",
+      "name": "Other Utilities",
+      "parentId": "0192f0c4-0000-7000-8000-000000000106",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000354",
+      "key": "GIFT_FAMILY",
+      "name": "Family Gifts",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000355",
+      "key": "GIFT_FRIENDS",
+      "name": "Friends Gifts",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000356",
+      "key": "GIFT_FESTIVAL",
+      "name": "Festival Gifts",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000357",
+      "key": "GIFT_BIRTHDAY",
+      "name": "Birthday Gifts",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000358",
+      "key": "SOCIAL_MEETUP",
+      "name": "Social Meetings",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000359",
+      "key": "SOCIAL_DONATION",
+      "name": "Donations",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000360",
+      "key": "SOCIAL_TEMPLE",
+      "name": "Temple Contributions",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000361",
+      "key": "SOCIAL_OTHER",
+      "name": "Other Social Expenses",
+      "parentId": "0192f0c4-0000-7000-8000-000000000116",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000362",
+      "key": "ENTER_MOVIE",
+      "name": "Movies",
+      "parentId": "0192f0c4-0000-7000-8000-000000000111",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000363",
+      "key": "ENTER_EVENTS",
+      "name": "Events & Exhibitions",
+      "parentId": "0192f0c4-0000-7000-8000-000000000111",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000364",
+      "key": "ENTER_GAMES",
+      "name": "Games & Recreation",
+      "parentId": "0192f0c4-0000-7000-8000-000000000111",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000365",
+      "key": "ENTER_OTHER",
+      "name": "Other Entertainment",
+      "parentId": "0192f0c4-0000-7000-8000-000000000111",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000366",
+      "key": "SERVICE_LAUNDRY",
+      "name": "Laundry",
+      "parentId": "0192f0c4-0000-7000-8000-000000000117",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000367",
+      "key": "SERVICE_SALON",
+      "name": "Salon & Grooming",
+      "parentId": "0192f0c4-0000-7000-8000-000000000117",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000368",
+      "key": "SERVICE_TAILOR",
+      "name": "Tailoring",
+      "parentId": "0192f0c4-0000-7000-8000-000000000117",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000369",
+      "key": "SERVICE_REPAIR",
+      "name": "Repairs",
+      "parentId": "0192f0c4-0000-7000-8000-000000000117",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000370",
+      "key": "SERVICE_OTHER",
+      "name": "Other Personal Services",
+      "parentId": "0192f0c4-0000-7000-8000-000000000117",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000371",
+      "key": "EDU_TUITION",
+      "name": "Tuition & Courses",
+      "parentId": "0192f0c4-0000-7000-8000-000000000110",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000372",
+      "key": "EDU_BOOKS",
+      "name": "Books & Supplies",
+      "parentId": "0192f0c4-0000-7000-8000-000000000110",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000373",
+      "key": "EDU_EXAMS",
+      "name": "Exams & Certifications",
+      "parentId": "0192f0c4-0000-7000-8000-000000000110",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000374",
+      "key": "EDU_OTHER",
+      "name": "Other Education",
+      "parentId": "0192f0c4-0000-7000-8000-000000000110",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000375",
+      "key": "INS_HEALTH",
+      "name": "Health Insurance",
+      "parentId": "0192f0c4-0000-7000-8000-000000000114",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000376",
+      "key": "INS_LIFE",
+      "name": "Life Insurance",
+      "parentId": "0192f0c4-0000-7000-8000-000000000114",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000377",
+      "key": "INS_VEHICLE",
+      "name": "Vehicle Insurance",
+      "parentId": "0192f0c4-0000-7000-8000-000000000114",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000378",
+      "key": "INS_OTHER",
+      "name": "Other Insurance",
+      "parentId": "0192f0c4-0000-7000-8000-000000000114",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000379",
+      "key": "DEBT_INTEREST",
+      "name": "Loan Interest",
+      "parentId": "0192f0c4-0000-7000-8000-000000000115",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000380",
+      "key": "DEBT_PRINCIPAL",
+      "name": "Loan Principal",
+      "parentId": "0192f0c4-0000-7000-8000-000000000115",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000381",
+      "key": "DEBT_CARD_FEES",
+      "name": "Card Fees",
+      "parentId": "0192f0c4-0000-7000-8000-000000000115",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000382",
+      "key": "DEBT_LATE_FEES",
+      "name": "Late Fees",
+      "parentId": "0192f0c4-0000-7000-8000-000000000115",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000383",
+      "key": "DEBT_OTHER",
+      "name": "Other Debt Costs",
+      "parentId": "0192f0c4-0000-7000-8000-000000000115",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000384",
+      "key": "WORK_TRAVEL",
+      "name": "Work Travel",
+      "parentId": "0192f0c4-0000-7000-8000-000000000119",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000385",
+      "key": "WORK_SUPPLIES",
+      "name": "Office Supplies",
+      "parentId": "0192f0c4-0000-7000-8000-000000000119",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000386",
+      "key": "WORK_PRINTING",
+      "name": "Printing & Xerox",
+      "parentId": "0192f0c4-0000-7000-8000-000000000119",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000387",
+      "key": "WORK_EQUIPMENT",
+      "name": "Work Equipment",
+      "parentId": "0192f0c4-0000-7000-8000-000000000119",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000388",
+      "key": "WORK_OTHER",
+      "name": "Other Work Expenses",
+      "parentId": "0192f0c4-0000-7000-8000-000000000119",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000389",
+      "key": "MISC_UNCLASSIFIED",
+      "name": "Unclassified",
+      "parentId": "0192f0c4-0000-7000-8000-000000000118",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000390",
+      "key": "MISC_ONE_TIME",
+      "name": "One-time Expense",
+      "parentId": "0192f0c4-0000-7000-8000-000000000118",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    },
+    {
+      "id": "0192f0c4-0000-7000-8000-000000000391",
+      "key": "MISC_OTHER",
+      "name": "Other Miscellaneous",
+      "parentId": "0192f0c4-0000-7000-8000-000000000118",
+      "kind": "expense",
+      "icon": null,
+      "color": null,
+      "isSystem": true
+    }
+  ],
+  "nonExpenseMovements": [
+    {
+      "key": "MOVEMENT_REFUNDABLE_DEPOSIT",
+      "label": "Refundable Security Deposit",
+      "classification": "asset",
+      "posting": "Track as deposit receivable; do not count as expense. On payment, reduce cash/bank and increase deposit asset."
+    },
+    {
+      "key": "MOVEMENT_PREPAID_RENT",
+      "label": "Rent Advance / Prepayment",
+      "classification": "asset",
+      "posting": "Track as prepaid rent until the covered rental period; recognize rent expense by period."
+    },
+    {
+      "key": "MOVEMENT_INVESTMENT",
+      "label": "Investment Contribution",
+      "classification": "investment",
+      "posting": "Transfer from bank/cash to an investment account. Do not count as expense."
+    },
+    {
+      "key": "MOVEMENT_INTERNAL_TRANSFER",
+      "label": "Own-account Transfer",
+      "classification": "transfer",
+      "posting": "Use linked transfer pair; exclude from income and expense."
+    }
+  ],
+  "customCategories": {
+    "enabled": true,
+    "scope": "per-user vault",
+    "defaultKind": "expense",
+    "allowedParentDepth": 1,
+    "rules": "Custom categories can be added under system parents or as new top-level categories; system IDs/names should be protected from destructive edits."
+  },
+  "notes": [
+    "The current Tallyo category schema only permits kind=expense or income. Refundable deposits, investments and internal transfers are deliberately modelled as balance-sheet movements, not expense categories.",
+    "System category IDs reuse existing built-in Tallyo IDs where possible so existing transaction references remain valid.",
+    "Legacy Fuel, Mobile & Internet and Subscriptions IDs are preserved and re-parented under Transportation or Utilities & Connectivity."
+  ]
+}

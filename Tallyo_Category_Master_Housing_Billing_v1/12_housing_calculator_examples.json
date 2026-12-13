@@ -1,0 +1,79 @@
+{
+  "moneyStorage": "integer paise; INR ₹1 = 100 paise",
+  "quantityStorage": "integer thousandths; reading 67.5 is stored as 67500",
+  "examples": [
+    {
+      "name": "Electricity bill Sep 2026",
+      "previousReading": 52.0,
+      "currentReading": 67.5,
+      "quantity": 15.5,
+      "ratePerUnitINR": 11,
+      "computedINR": 170.5,
+      "sourceSheetINR": 170,
+      "differenceINR": 0.5,
+      "note": "Store computed ₹170.50; retain source/manual ₹170 only if user chooses override."
+    },
+    {
+      "name": "Electricity bill Oct 2026",
+      "previousReading": 68.0,
+      "currentReading": 115.3,
+      "quantity": 47.3,
+      "ratePerUnitINR": 11,
+      "computedINR": 520.3,
+      "sourceSheetINR": 520,
+      "differenceINR": 0.3,
+      "note": "Rounded in sheet."
+    },
+    {
+      "name": "Electricity bill Nov 2026",
+      "previousReading": 115.5,
+      "currentReading": 171.5,
+      "quantity": 56.0,
+      "ratePerUnitINR": 11,
+      "computedINR": 616.0,
+      "sourceSheetINR": 616,
+      "differenceINR": 0,
+      "note": "Exact match."
+    }
+  ],
+  "reconciliation": [
+    {
+      "payment_date": "2026-10-04",
+      "amount_paid_inr": 16170,
+      "rent_amount_inr": 16000,
+      "previous_row_utility_amount_inr": 170,
+      "previous_row_utility_source_date": "2026-09-23",
+      "candidate_total_inr": 16170,
+      "status": "cycle_pattern_match_pending_confirmation",
+      "note": "The 4 Oct row also records ₹520 electricity; that current row meter amount is a candidate for the 4 Nov payment, not a same-date allocation."
+    },
+    {
+      "payment_date": "2026-11-04",
+      "amount_paid_inr": 11520,
+      "rent_amount_inr": 11000,
+      "previous_row_utility_amount_inr": 520,
+      "previous_row_utility_source_date": "2026-10-04",
+      "candidate_total_inr": 11520,
+      "status": "cycle_pattern_match_pending_confirmation",
+      "note": "The ₹5,000 advance may explain reduced rent from ₹16,000 to ₹11,000; confirm credit allocation."
+    },
+    {
+      "payment_date": "2026-12-03",
+      "amount_paid_inr": 16616,
+      "rent_amount_inr": 16000,
+      "previous_row_utility_amount_inr": 616,
+      "previous_row_utility_source_date": "2026-11-04",
+      "candidate_total_inr": 16616,
+      "status": "cycle_pattern_match_pending_confirmation",
+      "note": "No new meter pair is supplied on 3 Dec; keep next utility charge unknown."
+    }
+  ],
+  "calculatorRules": [
+    "Fixed: amount = configured flat rate.",
+    "Metered: amount = (current reading - previous reading) × rate per unit.",
+    "Quantity/per item/per person/per day: amount = entered quantity × rate.",
+    "Manual override: preserve calculated amount and store manual amount + override reason separately; final amount uses manual value.",
+    "Snapshot rate, unit, readings, quantity, formula and date on every bill item so later rate changes do not mutate historical bills."
+  ],
+  "temporalLinkageRule": "The electricity amount and meter readings recorded on a housing payment row are tentatively treated as the utility charge for the next rent payment. Confirm this interpretation before creating allocations."
+}

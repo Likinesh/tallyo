@@ -1,5 +1,15 @@
 import { and, eq } from 'drizzle-orm';
 import {
+  housingAgreementsTable,
+  housingBillItemsTable,
+  housingBillsTable,
+  housingChargeDefinitionsTable,
+  housingDepositsTable,
+  housingMeterReadingsTable,
+  housingPaymentAllocationsTable,
+  housingPaymentsTable,
+} from '../housing-schema.js';
+import {
   accountsTable,
   budgetsTable,
   categoriesTable,
@@ -7,6 +17,7 @@ import {
   merchantRulesTable,
   recurringRulesTable,
   tagsTable,
+  transactionGroupsTable,
   transactionsTable,
   transactionTagsTable,
 } from '../schema.js';
@@ -25,16 +36,21 @@ export interface RemoteChangeRecord {
 }
 
 function shouldApplyRemote(
-  local: { updatedAt: number; deviceId: string; version?: number } | undefined,
+  local: { updatedAt: number; deviceId?: string; version?: number } | undefined,
   remote: { updatedAt: number; deviceId: string; version?: number },
 ): boolean {
   if (!local) return true;
   if (remote.updatedAt > local.updatedAt) return true;
   if (remote.updatedAt < local.updatedAt) return false;
-  if (remote.deviceId === local.deviceId) {
+  if (local.deviceId && remote.deviceId === local.deviceId) {
     return (remote.version ?? 1) > (local.version ?? 1);
   }
-  return remote.deviceId > local.deviceId;
+  return local.deviceId ? remote.deviceId > local.deviceId : false;
+}
+
+function toJsonText(val: unknown): string {
+  if (typeof val === 'string') return val;
+  return JSON.stringify(val ?? {});
 }
 
 /** Apply remote sync changes inside one local transaction without creating change_log entries. */
@@ -223,6 +239,7 @@ export async function applyRemoteChanges(
               merchant: (data.merchant as string | null | undefined) ?? null,
               note: (data.note as string | null | undefined) ?? null,
               transferGroupId: (data.transferGroupId as string | null | undefined) ?? null,
+              splitGroupId: (data.splitGroupId as string | null | undefined) ?? null,
               recurringRuleId: (data.recurringRuleId as string | null | undefined) ?? null,
               source: (data.source ?? existing?.source ?? 'manual') as
                 'manual' | 'import' | 'nl' | 'receipt' | 'recurring',
@@ -477,6 +494,503 @@ export async function applyRemoteChanges(
               .insert(merchantRulesTable)
               .values(row)
               .onConflictDoUpdate({ target: merchantRulesTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'transaction_groups': {
+          const existing = (
+            await tx
+              .select()
+              .from(transactionGroupsTable)
+              .where(eq(transactionGroupsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(transactionGroupsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(transactionGroupsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              accountId: String(data.accountId ?? existing?.accountId ?? ''),
+              totalMinor: Number(data.totalMinor ?? existing?.totalMinor ?? 0),
+              currency: String(data.currency ?? existing?.currency ?? 'INR'),
+              occurredOn: String(data.occurredOn ?? existing?.occurredOn ?? '2026-01-01'),
+              merchant: (data.merchant as string | null | undefined) ?? null,
+              note: (data.note as string | null | undefined) ?? null,
+              source: String(data.source ?? existing?.source ?? 'manual'),
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(transactionGroupsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: transactionGroupsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_agreements': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingAgreementsTable)
+              .where(eq(housingAgreementsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(housingAgreementsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(housingAgreementsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              propertyName: String(data.propertyName ?? existing?.propertyName ?? 'Property'),
+              address: (data.address as string | null | undefined) ?? null,
+              occupancyType: (data.occupancyType ??
+                existing?.occupancyType ??
+                'rental') as typeof housingAgreementsTable.$inferInsert.occupancyType,
+              status: (data.status ??
+                existing?.status ??
+                'active') as typeof housingAgreementsTable.$inferInsert.status,
+              startOn: (data.startOn as string | null | undefined) ?? null,
+              endOn: (data.endOn as string | null | undefined) ?? null,
+              rentDueDay: (data.rentDueDay as number | null | undefined) ?? null,
+              billingCycleMode: (data.billingCycleMode ??
+                existing?.billingCycleMode ??
+                'unconfigured') as typeof housingAgreementsTable.$inferInsert.billingCycleMode,
+              billingCycleConfirmed: Boolean(
+                data.billingCycleConfirmed ?? existing?.billingCycleConfirmed ?? false,
+              ),
+              billingIssueTiming: (data.billingIssueTiming ??
+                existing?.billingIssueTiming ??
+                'month_end') as typeof housingAgreementsTable.$inferInsert.billingIssueTiming,
+              billingIssueDay: (data.billingIssueDay as number | null | undefined) ?? null,
+              rentPeriodOffsetMonths: Number(
+                data.rentPeriodOffsetMonths ?? existing?.rentPeriodOffsetMonths ?? 0,
+              ),
+              meteredPeriodOffsetMonths: Number(
+                data.meteredPeriodOffsetMonths ?? existing?.meteredPeriodOffsetMonths ?? 0,
+              ),
+              defaultDueAfterDays: (data.defaultDueAfterDays as number | null | undefined) ?? null,
+              monthlyRentMinor: Number(data.monthlyRentMinor ?? existing?.monthlyRentMinor ?? 0),
+              securityDepositDueMinor: Number(
+                data.securityDepositDueMinor ?? existing?.securityDepositDueMinor ?? 0,
+              ),
+              lockInMonths: (data.lockInMonths as number | null | undefined) ?? null,
+              noticePeriodDays: (data.noticePeriodDays as number | null | undefined) ?? null,
+              minimumStayMonths: (data.minimumStayMonths as number | null | undefined) ?? null,
+              currency: String(data.currency ?? existing?.currency ?? 'INR'),
+              notes: (data.notes as string | null | undefined) ?? null,
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(housingAgreementsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingAgreementsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_charge_definitions': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingChargeDefinitionsTable)
+              .where(eq(housingChargeDefinitionsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(housingChargeDefinitionsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(housingChargeDefinitionsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              agreementId: String(data.agreementId ?? existing?.agreementId ?? ''),
+              code: String(data.code ?? existing?.code ?? ''),
+              name: String(data.name ?? existing?.name ?? ''),
+              pricingMode: (data.pricingMode ??
+                existing?.pricingMode ??
+                'fixed') as typeof housingChargeDefinitionsTable.$inferInsert.pricingMode,
+              unitCode: (data.unitCode ??
+                existing?.unitCode ??
+                'flat') as typeof housingChargeDefinitionsTable.$inferInsert.unitCode,
+              rateMinor: Number(data.rateMinor ?? existing?.rateMinor ?? 0),
+              categoryId: (data.categoryId as string | null | undefined) ?? null,
+              isActive: Boolean(data.isActive ?? existing?.isActive ?? true),
+              effectiveFrom: (data.effectiveFrom as string | null | undefined) ?? null,
+              effectiveTo: (data.effectiveTo as string | null | undefined) ?? null,
+              servicePeriodOffsetMonths:
+                (data.servicePeriodOffsetMonths as number | null | undefined) ?? null,
+              notes: (data.notes as string | null | undefined) ?? null,
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(housingChargeDefinitionsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingChargeDefinitionsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_meter_readings': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingMeterReadingsTable)
+              .where(eq(housingMeterReadingsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(housingMeterReadingsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(housingMeterReadingsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              agreementId: String(data.agreementId ?? existing?.agreementId ?? ''),
+              chargeDefinitionId: String(
+                data.chargeDefinitionId ?? existing?.chargeDefinitionId ?? '',
+              ),
+              readingOn: String(data.readingOn ?? existing?.readingOn ?? '2026-01-01'),
+              readingMilli: Number(data.readingMilli ?? existing?.readingMilli ?? 0),
+              note: (data.note as string | null | undefined) ?? null,
+              sourceDataJson:
+                data.sourceDataJson !== undefined && data.sourceDataJson !== null
+                  ? toJsonText(data.sourceDataJson)
+                  : null,
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(housingMeterReadingsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingMeterReadingsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_bills': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingBillsTable)
+              .where(eq(housingBillsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(housingBillsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(housingBillsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              agreementId: String(data.agreementId ?? existing?.agreementId ?? ''),
+              periodStart: String(data.periodStart ?? existing?.periodStart ?? '2026-01-01'),
+              periodEnd: String(data.periodEnd ?? existing?.periodEnd ?? '2026-01-31'),
+              billingMonth: (data.billingMonth as string | null | undefined) ?? null,
+              invoiceOn: (data.invoiceOn as string | null | undefined) ?? null,
+              rentPeriodStart: (data.rentPeriodStart as string | null | undefined) ?? null,
+              rentPeriodEnd: (data.rentPeriodEnd as string | null | undefined) ?? null,
+              utilityPeriodStart: (data.utilityPeriodStart as string | null | undefined) ?? null,
+              utilityPeriodEnd: (data.utilityPeriodEnd as string | null | undefined) ?? null,
+              dueOn: (data.dueOn as string | null | undefined) ?? null,
+              status: (data.status ??
+                existing?.status ??
+                'draft') as typeof housingBillsTable.$inferInsert.status,
+              currency: String(data.currency ?? existing?.currency ?? 'INR'),
+              totalMinor: Number(data.totalMinor ?? existing?.totalMinor ?? 0),
+              paidMinor: Number(data.paidMinor ?? existing?.paidMinor ?? 0),
+              notes: (data.notes as string | null | undefined) ?? null,
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(housingBillsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingBillsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_bill_items': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingBillItemsTable)
+              .where(eq(housingBillItemsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(housingBillItemsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(housingBillItemsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              billId: String(data.billId ?? existing?.billId ?? ''),
+              chargeDefinitionId: (data.chargeDefinitionId as string | null | undefined) ?? null,
+              name: String(data.name ?? existing?.name ?? ''),
+              pricingMode: (data.pricingMode ??
+                existing?.pricingMode ??
+                'fixed') as typeof housingBillItemsTable.$inferInsert.pricingMode,
+              unitCode: (data.unitCode ??
+                existing?.unitCode ??
+                'flat') as typeof housingBillItemsTable.$inferInsert.unitCode,
+              servicePeriodStart: (data.servicePeriodStart as string | null | undefined) ?? null,
+              servicePeriodEnd: (data.servicePeriodEnd as string | null | undefined) ?? null,
+              servicePeriodOffsetMonths:
+                (data.servicePeriodOffsetMonths as number | null | undefined) ?? null,
+              previousReadingMilli:
+                (data.previousReadingMilli as number | null | undefined) ?? null,
+              currentReadingMilli: (data.currentReadingMilli as number | null | undefined) ?? null,
+              quantityMilli: (data.quantityMilli as number | null | undefined) ?? null,
+              rateMinor: Number(data.rateMinor ?? existing?.rateMinor ?? 0),
+              calculatedAmountMinor: Number(
+                data.calculatedAmountMinor ?? existing?.calculatedAmountMinor ?? 0,
+              ),
+              manualAmountMinor: (data.manualAmountMinor as number | null | undefined) ?? null,
+              amountMinor: Number(data.amountMinor ?? existing?.amountMinor ?? 0),
+              isManualOverride: Boolean(data.isManualOverride ?? false),
+              overrideReason: (data.overrideReason as string | null | undefined) ?? null,
+              categoryId: (data.categoryId as string | null | undefined) ?? null,
+              calculationSnapshotJson: toJsonText(data.calculationSnapshotJson),
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(housingBillItemsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingBillItemsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_payments': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingPaymentsTable)
+              .where(eq(housingPaymentsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(housingPaymentsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(housingPaymentsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              billId: String(data.billId ?? existing?.billId ?? ''),
+              paidOn: String(data.paidOn ?? existing?.paidOn ?? '2026-01-01'),
+              amountMinor: Number(data.amountMinor ?? existing?.amountMinor ?? 0),
+              paidBy: (data.paidBy as string | null | undefined) ?? null,
+              paymentMethod: (data.paymentMethod as string | null | undefined) ?? null,
+              transactionGroupId: (data.transactionGroupId as string | null | undefined) ?? null,
+              notes: (data.notes as string | null | undefined) ?? null,
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(housingPaymentsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingPaymentsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_payment_allocations': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingPaymentAllocationsTable)
+              .where(eq(housingPaymentAllocationsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            await tx
+              .delete(housingPaymentAllocationsTable)
+              .where(eq(housingPaymentAllocationsTable.id, change.rowId));
+          } else {
+            const row = {
+              id: change.rowId,
+              paymentId: String(data.paymentId ?? existing?.paymentId ?? ''),
+              billItemId: String(data.billItemId ?? existing?.billItemId ?? ''),
+              amountMinor: Number(data.amountMinor ?? existing?.amountMinor ?? 0),
+              updatedAt: change.updatedAt,
+            };
+            await tx
+              .insert(housingPaymentAllocationsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingPaymentAllocationsTable.id, set: row });
+          }
+          applied++;
+          break;
+        }
+
+        case 'housing_deposits': {
+          const existing = (
+            await tx
+              .select()
+              .from(housingDepositsTable)
+              .where(eq(housingDepositsTable.id, change.rowId))
+              .limit(1)
+          )[0];
+          if (!shouldApplyRemote(existing, change)) {
+            skipped++;
+            break;
+          }
+          if (change.op === 'delete') {
+            if (existing) {
+              await tx
+                .update(housingDepositsTable)
+                .set({
+                  deletedAt: (data.deletedAt as number | undefined) ?? change.updatedAt,
+                  updatedAt: change.updatedAt,
+                  deviceId: change.deviceId,
+                  version: change.version,
+                })
+                .where(eq(housingDepositsTable.id, change.rowId));
+            }
+          } else {
+            const row = {
+              id: change.rowId,
+              agreementId: String(data.agreementId ?? existing?.agreementId ?? ''),
+              depositType: (data.depositType ??
+                existing?.depositType ??
+                'security') as typeof housingDepositsTable.$inferInsert.depositType,
+              dueMinor: Number(data.dueMinor ?? existing?.dueMinor ?? 0),
+              paidMinor: Number(data.paidMinor ?? existing?.paidMinor ?? 0),
+              refundedMinor: Number(data.refundedMinor ?? existing?.refundedMinor ?? 0),
+              retainedMinor: Number(data.retainedMinor ?? existing?.retainedMinor ?? 0),
+              appliedMinor: Number(data.appliedMinor ?? existing?.appliedMinor ?? 0),
+              paidOn: (data.paidOn as string | null | undefined) ?? null,
+              refundOn: (data.refundOn as string | null | undefined) ?? null,
+              transactionGroupId: (data.transactionGroupId as string | null | undefined) ?? null,
+              notes: (data.notes as string | null | undefined) ?? null,
+              updatedAt: change.updatedAt,
+              deletedAt: (data.deletedAt as number | null | undefined) ?? null,
+              deviceId: change.deviceId,
+              version: change.version,
+            };
+            await tx
+              .insert(housingDepositsTable)
+              .values(row)
+              .onConflictDoUpdate({ target: housingDepositsTable.id, set: row });
           }
           applied++;
           break;

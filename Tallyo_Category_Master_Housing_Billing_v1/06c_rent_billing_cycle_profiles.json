@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "timezone": "Asia/Kolkata",
+  "billingCycleModes": [
+    {
+      "id": "month_end_current_period",
+      "invoiceTiming": "month_end",
+      "rentPeriodOffsetMonths": 0,
+      "meteredPeriodOffsetMonths": 0,
+      "label": "Month-end: rent + same-month electricity/bills"
+    },
+    {
+      "id": "month_start_previous_utilities",
+      "invoiceTiming": "month_start",
+      "invoiceDay": 1,
+      "rentPeriodOffsetMonths": 0,
+      "meteredPeriodOffsetMonths": -1,
+      "label": "Month-start: rent + previous-month electricity/bills"
+    },
+    {
+      "id": "custom",
+      "invoiceTiming": "custom_day",
+      "supportsPerChargeOffsets": true,
+      "label": "Custom issue day and per-charge service period"
+    },
+    {
+      "id": "unconfigured",
+      "autoGenerateBills": false,
+      "label": "Not configured"
+    }
+  ],
+  "rules": [
+    "billing_month identifies the rent month, not necessarily the utility consumption month.",
+    "Rent service period defaults to billing_month.",
+    "Each bill item stores its own service_period_start and service_period_end.",
+    "Meter readings are selected by utility service period, never by invoice date alone.",
+    "Issue date, due date, and payment date are separate fields.",
+    "An issued or paid bill is immutable; corrections use an adjustment/reopen workflow with audit history.",
+    "A charge definition may override the agreement default period offset."
+  ],
+  "gurugramSuggestedPreset": {
+    "agreementId": "HOUSING_GGN_1RK_2026",
+    "mode": "month_start_previous_utilities",
+    "confidence": "inferred_requires_user_confirmation"
+  },
+  "noidaPreset": {
+    "agreementId": "HOUSING_NOIDA_PG_2026",
+    "mode": "unconfigured",
+    "reason": "Historical agreement; supplied records do not establish billing convention."
+  },
+  "agreementLevelSelection": true,
+  "chargeLevelOverride": true,
+  "notes": [
+    "Billing cycle is an agreement-level setting. Each charge may override the agreement utility/service-period offset. Never assume the same convention for every landlord/property."
+  ]
+}

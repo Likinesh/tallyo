@@ -1,0 +1,312 @@
+{
+  "currency": "INR",
+  "agreements": [
+    {
+      "id": "HOUSING_GGN_1RK_2026",
+      "property_name": "Gurugram 1RK",
+      "occupancy_type": "rental",
+      "status": "active",
+      "start_on": null,
+      "start_on_note": "Not explicitly present in the supplied sheet; do not infer. Set after user confirmation.",
+      "monthly_rent_inr": 16000,
+      "refundable_security_deposit_due_inr": 16000,
+      "lock_in_months": 5,
+      "notice_period_days": 30,
+      "minimum_stay_months": null,
+      "electricity_rate_inr_per_unit": 11,
+      "electricity_rate_minor": 1100,
+      "unassigned_initial_meter_reading": 950.2,
+      "unassigned_initial_meter_reading_note": "No reading date was supplied. Do not use this as the next bill opening reading until meter identity/date is confirmed.",
+      "known_meter_readings": [
+        {
+          "date": "2026-09-23",
+          "previous": 52.0,
+          "current": 67.5,
+          "units": 15.5,
+          "rate_inr": 11,
+          "calculated_inr": 170.5,
+          "sheet_electric_inr": 170,
+          "note": "Source row utility ₹170; formula yields ₹170.50. Likely included in 4 Oct payment; user confirmation needed.",
+          "candidate_payment_date": "2026-10-04",
+          "billing_linkage": "candidate_previous_period_charge_for_next_rent_payment"
+        },
+        {
+          "date": "2026-10-04",
+          "previous": 68.0,
+          "current": 115.3,
+          "units": 47.3,
+          "rate_inr": 11,
+          "calculated_inr": 520.3,
+          "sheet_electric_inr": 520,
+          "note": "Source row utility ₹520; formula yields ₹520.30. Likely included in 4 Nov payment, not 4 Oct payment.",
+          "candidate_payment_date": "2026-11-04",
+          "billing_linkage": "candidate_previous_period_charge_for_next_rent_payment"
+        },
+        {
+          "date": "2026-11-04",
+          "previous": 115.5,
+          "current": 171.5,
+          "units": 56.0,
+          "rate_inr": 11,
+          "calculated_inr": 616.0,
+          "sheet_electric_inr": 616,
+          "note": "Source row utility ₹616; formula yields ₹616. Likely included in 3 Dec payment.",
+          "candidate_payment_date": "2026-12-03",
+          "billing_linkage": "candidate_previous_period_charge_for_next_rent_payment"
+        }
+      ],
+      "planned_due_dates": [
+        "2027-01-01",
+        "2027-02-01",
+        "2027-03-01",
+        "2027-04-01"
+      ],
+      "planned_due_dates_note": "These are schedule dates from the supplied sheet, not a confirmed contractual due-day rule.",
+      "deposit_paid_confirmed_inr": null,
+      "notes": "Agreement start date is not explicitly supplied. Planned rent due dates Jan-Apr 2027 are stored separately in import JSON. Starting meter 950.2 has no date and must be verified. Billing convention is suggested as month-start current rent + previous-month metered utilities; user confirmation required.",
+      "billing_cycle": {
+        "mode": "month_start_previous_utilities",
+        "issue_timing": "month_start",
+        "issue_day": 1,
+        "rent_period_offset_months": 0,
+        "metered_charge_period_offset_months": -1,
+        "due_after_days": null,
+        "status": "inferred_requires_user_confirmation",
+        "evidence": [
+          "4 Oct payment ₹16,170 matches ₹16,000 current rent + ₹170 electricity recorded on the 23 Sep meter row (₹170.50 calculated, source rounded).",
+          "4 Nov payment ₹11,520 matches ₹11,000 rent + ₹520 electricity recorded on the 4 Oct meter row (₹520.30 calculated, source rounded).",
+          "3 Dec payment ₹16,616 matches ₹16,000 rent + ₹616 electricity recorded on the 4 Nov meter row.",
+          "The utility amount/readings on a rent-date row appear to be carried into the next rent payment, supporting current rent + previous-period utilities.",
+          "The ₹5,000 advance may be a rent credit explaining the reduced ₹11,000 rent line on 4 Nov; confirm before allocating."
+        ],
+        "warning": "Strong pattern match, but still not a confirmed contractual schedule. The utility row is tentatively linked to the next payment date. Confirm this treatment and the ₹5,000 advance before posting historical allocations or scheduling recurring bills.",
+        "display_label": "Month-start: current rent + previous-month electricity and other metered charges",
+        "invoice_day": 1,
+        "rent_period": "billing month",
+        "metered_charge_period": "previous calendar month",
+        "sample": {
+          "billing_month": "2026-10",
+          "invoice_on": "2026-10-01",
+          "rent_period": "2026-10-01..2026-10-31",
+          "utility_period": "2026-09-01..2026-09-30"
+        }
+      },
+      "payment_history": [
+        {
+          "payment_date": "2026-09-21",
+          "type": "Advance",
+          "rent_amount_inr": 5000,
+          "amount_paid_inr": 5000,
+          "paid_by": "Jio Home",
+          "reconciliation_status": "review_required",
+          "notes": "Advance purpose not confirmed; possible later rent credit. Do not classify as deposit/prepaid rent without user confirmation.",
+          "payment_composition_candidate": null,
+          "utility_amount_recorded_on_row_inr": null,
+          "meter_start_recorded_on_row": null,
+          "meter_end_recorded_on_row": null,
+          "source_row_semantics": "Utility amount and meter readings entered on this date row; under the candidate month-start cycle, they may be billed in the next rent payment, not this payment."
+        },
+        {
+          "payment_date": "2026-09-23",
+          "type": "Rent+Deposit",
+          "rent_amount_inr": 20130,
+          "amount_paid_inr": 20130,
+          "paid_by": "Jio Home",
+          "reconciliation_status": "review_required",
+          "notes": "Payment amount ₹20,130 and rent+deposit breakdown cannot be reconciled. This row also records a meter charge that may be included in the next rent payment.",
+          "previous_utility_source_row_date": null,
+          "row_meter_charge_candidate_for_payment_date": "2026-10-04",
+          "utility_amount_recorded_on_row_inr": 170,
+          "meter_start_recorded_on_row": 52,
+          "meter_end_recorded_on_row": 67.5,
+          "source_row_semantics": "Utility amount and meter readings entered on this date row; under the candidate month-start cycle, they may be billed in the next rent payment, not this payment."
+        },
+        {
+          "payment_date": "2026-10-04",
+          "type": "Rent+Electric",
+          "rent_amount_inr": 16000,
+          "amount_paid_inr": 16170,
+          "paid_by": "Federal",
+          "reconciliation_status": "cycle_pattern_match_pending_confirmation",
+          "notes": "Paid amount matches ₹16,000 current rent + ₹170 utility amount entered on 23 Sep. The 23 Sep meter calculation is ₹170.50, leaving a ₹0.50 rounding/source-entry difference. The 4 Oct row utility ₹520 is a candidate for the next payment.",
+          "previous_utility_source_row_date": "2026-09-23",
+          "previous_utility_amount_candidate_inr": 170,
+          "payment_composition_candidate": {
+            "rent_inr": 16000,
+            "prior_row_utility_source_amount_inr": 170,
+            "sum_using_source_amount_inr": 16170,
+            "prior_row_utility_calculated_amount_inr": 170.5,
+            "sum_using_calculated_amount_inr": 16170.5,
+            "amount_paid_inr": 16170,
+            "calculated_vs_paid_delta_inr": 0.5,
+            "status": "candidate_match_using_sheet_amount_only_pending_confirmation"
+          },
+          "row_meter_charge_candidate_for_payment_date": "2026-11-04",
+          "utility_amount_recorded_on_row_inr": 520,
+          "meter_start_recorded_on_row": 68,
+          "meter_end_recorded_on_row": 115.3,
+          "source_row_semantics": "Utility amount and meter readings entered on this date row; under the candidate month-start cycle, they may be billed in the next rent payment, not this payment.",
+          "prior_utility_calculated_amount_candidate_inr": 170.5
+        },
+        {
+          "payment_date": "2026-11-04",
+          "type": "Rent+Electric",
+          "rent_amount_inr": 11000,
+          "amount_paid_inr": 11520,
+          "paid_by": "Federal",
+          "reconciliation_status": "cycle_pattern_match_pending_confirmation",
+          "notes": "Paid amount matches ₹11,000 rent + ₹520 utility amount entered on 4 Oct. The 4 Oct meter calculation is ₹520.30, leaving a ₹0.30 rounding/source-entry difference. The ₹5,000 advance may explain reduced rent but requires confirmation. The 4 Nov row utility ₹616 is a candidate for the next payment.",
+          "previous_utility_source_row_date": "2026-10-04",
+          "previous_utility_amount_candidate_inr": 520,
+          "payment_composition_candidate": {
+            "rent_inr": 11000,
+            "prior_row_utility_source_amount_inr": 520,
+            "sum_using_source_amount_inr": 11520,
+            "prior_row_utility_calculated_amount_inr": 520.3,
+            "sum_using_calculated_amount_inr": 11520.3,
+            "amount_paid_inr": 11520,
+            "calculated_vs_paid_delta_inr": 0.3,
+            "status": "candidate_match_using_sheet_amount_only_pending_confirmation"
+          },
+          "row_meter_charge_candidate_for_payment_date": "2026-12-03",
+          "utility_amount_recorded_on_row_inr": 616,
+          "meter_start_recorded_on_row": 115.5,
+          "meter_end_recorded_on_row": 171.5,
+          "source_row_semantics": "Utility amount and meter readings entered on this date row; under the candidate month-start cycle, they may be billed in the next rent payment, not this payment.",
+          "prior_utility_calculated_amount_candidate_inr": 520.3
+        },
+        {
+          "payment_date": "2026-12-03",
+          "type": "Rent+Electric",
+          "rent_amount_inr": 16000,
+          "amount_paid_inr": 16616,
+          "paid_by": "Pavan",
+          "reconciliation_status": "cycle_pattern_match_pending_confirmation",
+          "notes": "Paid amount matches ₹16,000 current rent + ₹616 utility amount entered on 4 Nov. No meter pair was supplied on 3 Dec; do not invent January utility.",
+          "previous_utility_source_row_date": "2026-11-04",
+          "previous_utility_amount_candidate_inr": 616,
+          "payment_composition_candidate": {
+            "rent_inr": 16000,
+            "prior_row_utility_source_amount_inr": 616,
+            "sum_using_source_amount_inr": 16616,
+            "prior_row_utility_calculated_amount_inr": 616.0,
+            "sum_using_calculated_amount_inr": 16616,
+            "amount_paid_inr": 16616,
+            "calculated_vs_paid_delta_inr": 0.0,
+            "status": "candidate_match_pending_confirmation"
+          },
+          "row_meter_charge_candidate_for_payment_date": "2027-01-01",
+          "utility_amount_recorded_on_row_inr": null,
+          "meter_start_recorded_on_row": null,
+          "meter_end_recorded_on_row": 0.0,
+          "source_row_semantics": "Utility amount and meter readings entered on this date row; under the candidate month-start cycle, they may be billed in the next rent payment, not this payment.",
+          "prior_utility_calculated_amount_candidate_inr": 616.0
+        }
+      ],
+      "planned_billing_dates": [
+        {
+          "billing_month": "2027-01",
+          "planned_invoice_on": "2027-01-01",
+          "expected_rent_inr": 16000,
+          "status": "planned_not_paid"
+        },
+        {
+          "billing_month": "2027-02",
+          "planned_invoice_on": "2027-02-01",
+          "expected_rent_inr": 16000,
+          "status": "planned_not_paid"
+        },
+        {
+          "billing_month": "2027-03",
+          "planned_invoice_on": "2027-03-01",
+          "expected_rent_inr": 16000,
+          "status": "planned_not_paid"
+        },
+        {
+          "billing_month": "2027-04",
+          "planned_invoice_on": "2027-04-01",
+          "expected_rent_inr": 16000,
+          "status": "planned_not_paid"
+        }
+      ],
+      "unresolved_source_sheet_summary": {
+        "source_context_labels": [
+          "Start meter",
+          "Current bill",
+          "Month total"
+        ],
+        "start_meter_value_raw": "950.2",
+        "summary_row_label_raw": "Month 1",
+        "summary_values_raw": [
+          "1117.5",
+          "167.3",
+          "2007.6",
+          "9003.8"
+        ],
+        "status": "needs_user_clarification",
+        "note": "The pasted spreadsheet layout does not preserve enough column alignment to determine what each summary value represents. Preserve the raw values only; do not use them for meter opening/closing readings, bill calculation or payment allocation until the user identifies the headers and period."
+      }
+    },
+    {
+      "id": "HOUSING_NOIDA_PG_2026",
+      "property_name": "Noida Boys PG",
+      "occupancy_type": "pg",
+      "status": "vacated",
+      "start_on": "2026-08-20",
+      "end_on": "2026-09-19",
+      "monthly_rent_inr": 8000,
+      "refundable_security_deposit_due_inr": 4000,
+      "lock_in_months": null,
+      "notice_period_days": 15,
+      "minimum_stay_months": 2,
+      "electricity_rate_inr_per_unit": 12,
+      "electricity_rate_minor": 1200,
+      "notes": "Historical PG agreement. The 2026-08-20 transaction of ₹12,000 can be split using the supplied terms into ₹8,000 rent expense + ₹4,000 deposit asset.",
+      "billing_cycle": {
+        "mode": "unconfigured",
+        "issue_timing": null,
+        "issue_day": null,
+        "rent_period_offset_months": 0,
+        "metered_charge_period_offset_months": null,
+        "due_after_days": null,
+        "status": "not_enough_evidence",
+        "warning": "Historical agreement is marked vacated. Do not infer its billing convention from the supplied data.",
+        "display_label": "Not configured - historical agreement"
+      }
+    }
+  ],
+  "billing_cycle_modes": [
+    {
+      "id": "month_end_current_period",
+      "label": "Month-end: current rent + current-month bills",
+      "issue_timing": "month_end",
+      "rent_period_offset_months": 0,
+      "metered_charge_period_offset_months": 0
+    },
+    {
+      "id": "month_start_previous_utilities",
+      "label": "Month-start: current rent + previous-month bills",
+      "issue_timing": "month_start",
+      "issue_day": 1,
+      "rent_period_offset_months": 0,
+      "metered_charge_period_offset_months": -1
+    },
+    {
+      "id": "custom",
+      "label": "Custom schedule",
+      "issue_timing": "custom_day",
+      "supports_per_charge_period_offset": true
+    },
+    {
+      "id": "unconfigured",
+      "label": "Not configured",
+      "auto_generate_bills": false
+    }
+  ],
+  "import_guardrails": [
+    "Payment history preserves the source amount, type and paid_by field; do not turn it into bill allocations without reconciliation.",
+    "A payment record is not a bill. Create a housing bill and line items separately, then allocate payment after user confirmation.",
+    "The rent and electricity columns may not sum to amount paid in the supplied sheet; retain all raw columns and flag differences.",
+    "Planned billing dates are not confirmed paid transactions."
+  ]
+}
