@@ -3,6 +3,7 @@ import { createBudgetsRepo } from './sqlite/repositories/budgets-repo.js';
 import { createCategoriesRepo } from './sqlite/repositories/categories-repo.js';
 import type { RepoContext } from './sqlite/repositories/context.js';
 import { createGoalsRepo } from './sqlite/repositories/goals-repo.js';
+import { createHousingRepo } from './sqlite/repositories/housing-repo.js';
 import {
   createChangeLogRepo,
   createLocalDataRepo,
@@ -16,6 +17,7 @@ import { createReportsRepo } from './sqlite/repositories/reports-repo.js';
 import { createSearchRepo } from './sqlite/repositories/search-repo.js';
 import { createTagsRepo } from './sqlite/repositories/tags-repo.js';
 import { createTransactionsRepo } from './sqlite/repositories/transactions-repo.js';
+import { createSplitsRepo } from './sqlite/repositories/splits-repo.js';
 
 export * from './category-master.js';
 export * from './sqlite/schema.js';
@@ -31,10 +33,12 @@ export * from './sqlite/repositories/context.js';
 export * from './sqlite/repositories/accounts-repo.js';
 export * from './sqlite/repositories/categories-repo.js';
 export * from './sqlite/repositories/transactions-repo.js';
+export * from './sqlite/repositories/splits-repo.js';
 export * from './sqlite/repositories/tags-repo.js';
 export * from './sqlite/repositories/budgets-repo.js';
 export * from './sqlite/repositories/recurring-repo.js';
 export * from './sqlite/repositories/goals-repo.js';
+export * from './sqlite/repositories/housing-repo.js';
 export * from './sqlite/repositories/merchant-rules-repo.js';
 export * from './sqlite/repositories/reports-repo.js';
 export * from './sqlite/repositories/search-repo.js';
@@ -45,6 +49,8 @@ export * from './pg/migrations/0001_initial.js';
 export * from './pg/migrations/0002_phase1_foundation.js';
 export * from './pg/housing-schema.js';
 export * from './pg/server-repo.js';
+export * from './pg/housing-repo.js';
+export * from './pg/splits-repo.js';
 
 /** Instantiate all SQLite repositories sharing one RepoContext. */
 export function createRepositories(ctx: RepoContext) {
@@ -56,6 +62,8 @@ export function createRepositories(ctx: RepoContext) {
     budgets: createBudgetsRepo(ctx),
     recurring: createRecurringRepo(ctx),
     goals: createGoalsRepo(ctx),
+    housing: createHousingRepo(ctx),
+    splits: createSplitsRepo(ctx),
     merchantRules: createMerchantRulesRepo(ctx),
     reports: createReportsRepo(ctx.db),
     search: createSearchRepo(ctx.db),

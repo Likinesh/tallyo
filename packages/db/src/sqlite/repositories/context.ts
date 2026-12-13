@@ -26,6 +26,7 @@ export type SyncedTableName =
   | 'accounts'
   | 'categories'
   | 'transactions'
+  | 'transaction_groups'
   | 'tags'
   | 'transaction_tags'
   | 'budgets'
