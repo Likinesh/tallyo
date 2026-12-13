@@ -1,3 +1,4 @@
+import { sqliteHousingSchema } from './housing-schema.js';
 import {
   index,
   integer,
@@ -30,6 +31,25 @@ export const categoriesTable = sqliteTable('categories', {
   kind: text('kind', { enum: ['expense', 'income'] }).notNull(),
   icon: text('icon'),
   color: text('color'),
+  isSystem: integer('is_system', { mode: 'boolean' }).notNull().default(false),
+  updatedAt: integer('updated_at').notNull(),
+  deletedAt: integer('deleted_at'),
+  deviceId: text('device_id').notNull(),
+  version: integer('version').notNull().default(1),
+});
+
+/** SQLite schema for grouped transaction splits. */
+export const transactionGroupsTable = sqliteTable('transaction_groups', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id')
+    .notNull()
+    .references(() => accountsTable.id),
+  totalMinor: integer('total_minor').notNull(),
+  currency: text('currency').notNull().default('INR'),
+  occurredOn: text('occurred_on').notNull(),
+  merchant: text('merchant'),
+  note: text('note'),
+  source: text('source').notNull().default('manual'),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),
   deviceId: text('device_id').notNull(),
@@ -65,6 +85,7 @@ export const transactionsTable = sqliteTable(
     merchant: text('merchant'),
     note: text('note'),
     transferGroupId: text('transfer_group_id'),
+    splitGroupId: text('split_group_id'),
     recurringRuleId: text('recurring_rule_id').references(() => recurringRulesTable.id),
     source: text('source', { enum: ['manual', 'import', 'nl', 'receipt', 'recurring'] })
       .notNull()
@@ -190,6 +211,8 @@ export const receiptAttachmentsTable = sqliteTable('receipt_attachments', {
 export const sqliteSchema = {
   accounts: accountsTable,
   categories: categoriesTable,
+  transactionGroups: transactionGroupsTable,
+  ...sqliteHousingSchema,
   recurringRules: recurringRulesTable,
   transactions: transactionsTable,
   tags: tagsTable,

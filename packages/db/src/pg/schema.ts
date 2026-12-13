@@ -1,6 +1,8 @@
+import { pgHousingSchema, pgTransactionGroupsTable } from './housing-schema.js';
 import {
   bigserial,
   boolean,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -12,6 +14,16 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+/** Global read-only catalog used to seed reserved categories for new accounts. */
+export const pgCategoryCatalogTable = pgTable('category_catalog', {
+  id: uuid('id').primaryKey(),
+  name: text('name').notNull(),
+  parentId: uuid('parent_id'),
+  kind: text('kind').notNull(),
+  icon: text('icon'),
+  color: text('color'),
+});
 
 /** Better Auth compatible user table (also serves as Tallyo users table). */
 export const pgUsersTable = pgTable('users', {
@@ -98,38 +110,53 @@ export const pgServerChangesTable = pgTable(
 );
 
 /** Synced accounts table in Postgres (user-scoped). */
-export const pgAccountsTable = pgTable('accounts', {
-  id: uuid('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => pgUsersTable.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  type: text('type').notNull(),
-  currency: text('currency').notNull().default('INR'),
-  openingBalanceMinor: integer('opening_balance_minor').notNull().default(0),
-  archived: boolean('archived').notNull().default(false),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
-  deletedAt: timestamp('deleted_at', { withTimezone: true }),
-  deviceId: uuid('device_id').notNull(),
-  version: integer('version').notNull().default(1),
-});
+export const pgAccountsTable = pgTable(
+  'accounts',
+  {
+    id: uuid('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => pgUsersTable.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    type: text('type').notNull(),
+    currency: text('currency').notNull().default('INR'),
+    openingBalanceMinor: integer('opening_balance_minor').notNull().default(0),
+    archived: boolean('archived').notNull().default(false),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deviceId: uuid('device_id').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (table) => [uniqueIndex('idx_pg_accounts_user_id').on(table.userId, table.id)],
+);
 
 /** Synced categories table in Postgres (user-scoped). */
-export const pgCategoriesTable = pgTable('categories', {
-  id: uuid('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => pgUsersTable.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  parentId: uuid('parent_id'),
-  kind: text('kind').notNull(),
-  icon: text('icon'),
-  color: text('color'),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
-  deletedAt: timestamp('deleted_at', { withTimezone: true }),
-  deviceId: uuid('device_id').notNull(),
-  version: integer('version').notNull().default(1),
-});
+export const pgCategoriesTable = pgTable(
+  'categories',
+  {
+    id: uuid('id').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => pgUsersTable.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    parentId: uuid('parent_id'),
+    kind: text('kind').notNull(),
+    icon: text('icon'),
+    color: text('color'),
+    isSystem: boolean('is_system').notNull().default(false),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deviceId: uuid('device_id').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    foreignKey({
+      columns: [table.userId, table.parentId],
+      foreignColumns: [table.userId, table.id],
+    }),
+  ],
+);
 
 /** Synced recurring rules table in Postgres (user-scoped). */
 export const pgRecurringRulesTable = pgTable('recurring_rules', {
@@ -158,6 +185,7 @@ export const pgTransactionsTable = pgTable(
       .references(() => pgUsersTable.id, { onDelete: 'cascade' }),
     accountId: uuid('account_id').notNull(),
     categoryId: uuid('category_id'),
+    splitGroupId: uuid('split_group_id'),
     amountMinor: integer('amount_minor').notNull(),
     currency: text('currency').notNull().default('INR'),
     occurredOn: text('occurred_on').notNull(),
@@ -172,7 +200,21 @@ export const pgTransactionsTable = pgTable(
     deviceId: uuid('device_id').notNull(),
     version: integer('version').notNull().default(1),
   },
-  (table) => [index('idx_pg_tx_user_date').on(table.userId, table.occurredOn)],
+  (table) => [
+    index('idx_pg_tx_user_date').on(table.userId, table.occurredOn),
+    foreignKey({
+      columns: [table.userId, table.accountId],
+      foreignColumns: [pgAccountsTable.userId, pgAccountsTable.id],
+    }),
+    foreignKey({
+      columns: [table.userId, table.categoryId],
+      foreignColumns: [pgCategoriesTable.userId, pgCategoriesTable.id],
+    }),
+    foreignKey({
+      columns: [table.userId, table.splitGroupId],
+      foreignColumns: [pgTransactionGroupsTable.userId, pgTransactionGroupsTable.id],
+    }),
+  ],
 );
 
 /** Synced tags table in Postgres (user-scoped). */
@@ -224,6 +266,10 @@ export const pgBudgetsTable = pgTable(
   },
   (table) => [
     uniqueIndex('idx_pg_budgets_user_cat_month').on(table.userId, table.categoryId, table.month),
+    foreignKey({
+      columns: [table.userId, table.categoryId],
+      foreignColumns: [pgCategoriesTable.userId, pgCategoriesTable.id],
+    }),
   ],
 );
 
@@ -244,19 +290,28 @@ export const pgGoalsTable = pgTable('goals', {
 });
 
 /** Synced merchant_rules table in Postgres (user-scoped). */
-export const pgMerchantRulesTable = pgTable('merchant_rules', {
-  id: uuid('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => pgUsersTable.id, { onDelete: 'cascade' }),
-  pattern: text('pattern').notNull(),
-  categoryId: uuid('category_id').notNull(),
-  hits: integer('hits').notNull().default(0),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
-  deletedAt: timestamp('deleted_at', { withTimezone: true }),
-  deviceId: uuid('device_id').notNull(),
-  version: integer('version').notNull().default(1),
-});
+export const pgMerchantRulesTable = pgTable(
+  'merchant_rules',
+  {
+    id: uuid('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => pgUsersTable.id, { onDelete: 'cascade' }),
+    pattern: text('pattern').notNull(),
+    categoryId: uuid('category_id').notNull(),
+    hits: integer('hits').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deviceId: uuid('device_id').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.userId, table.categoryId],
+      foreignColumns: [pgCategoriesTable.userId, pgCategoriesTable.id],
+    }),
+  ],
+);
 
 /** Daily cloud AI usage counter per user (enforces 10/day quota). */
 export const pgAiUsageDailyTable = pgTable(
@@ -281,6 +336,7 @@ export const pgAiCacheTable = pgTable('ai_cache', {
 
 /** Complete Postgres Drizzle schema object. */
 export const pgSchema = {
+  categoryCatalog: pgCategoryCatalogTable,
   users: pgUsersTable,
   sessions: pgSessionsTable,
   authAccounts: pgAuthAccountsTable,
@@ -298,6 +354,7 @@ export const pgSchema = {
   merchantRules: pgMerchantRulesTable,
   aiUsageDaily: pgAiUsageDailyTable,
   aiCache: pgAiCacheTable,
+  ...pgHousingSchema,
 };
 
 /** Type representing the complete Postgres schema. */

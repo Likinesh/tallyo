@@ -11,6 +11,8 @@ The same logical schema runs in local SQLite and server Postgres. Define it once
 - **Deletes:** soft delete with `deleted_at`; rows are never physically removed during sync.
 - **Sync columns on every synced table:** `updated_at`, `deleted_at`, `device_id`, `version`.
 - **Signs:** expenses are negative, income positive, and a transfer is two rows with opposite signs sharing a `transfer_group_id`.
+- **Category identity:** SQLite category IDs are local primary keys; Postgres category identity is `(user_id, id)` so each user can sync the same stable system IDs. `is_system` marks reserved catalog records. PostgreSQL seeds the canonical 115-entry catalog for existing users during migration and for new users on account creation.
+- **Splits:** `transaction_groups` retains the source payment total and metadata; child transaction lines carry the categorized amounts. Child amounts must sum exactly to the header, and reporting counts child rows only.
 
 ## Core tables (SQLite)
 
@@ -104,6 +106,10 @@ CREATE TABLE merchant_rules (
 
 Note: `transactions` references `recurring_rules`; create `recurring_rules` first in the migration, or declare the foreign key after both tables exist.
 
+## Housing and billing tables
+
+The local and server schemas include tenant-scoped housing agreements, charge definitions, bills, bill items, payments, payment allocations, and deposit records. Amounts remain integer minor units; meter readings and quantities are stored in thousandths. Dated meter readings are persisted separately from bill-item snapshots so the original evidence and each issued calculation remain available. Agreement billing-cycle fields keep invoice date, rent service period, utility service period, and due date distinct. A refundable deposit is an asset balance, not an expense. Issued-bill immutability, allocation balancing, and calculation rules belong to the domain/repository layer and are not implied by these schema migrations.
+
 ## Local-only tables (never synced)
 
 ```sql
@@ -158,7 +164,7 @@ CREATE TABLE server_changes (
 CREATE INDEX idx_changes_user_seq ON server_changes(user_id, server_seq);
 ```
 
-The synced tables above also exist in Postgres with a `user_id uuid NOT NULL` column and `timestamptz` audit columns. Every server query filters by `user_id`.
+The synced tables above also exist in Postgres with a `user_id text NOT NULL` column and `timestamptz` audit columns. Category and cross-table foreign keys are tenant-scoped. Every server query filters by `user_id`.
 
 ## Derived values
 

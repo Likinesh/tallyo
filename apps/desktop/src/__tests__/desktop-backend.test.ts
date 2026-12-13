@@ -42,7 +42,7 @@ describe('DesktopBackendService', () => {
       expect(nl.merchant).toBe('Swiggy');
 
       const catRes = await service.ai.suggestCategory('Swiggy', -45000);
-      expect(catRes.categoryName).toBe('Food and Dining');
+      expect(catRes.categoryName).toBe('Food & Dining');
 
       const tx = await service.transactions.create({
         accountId: acc.id,
@@ -59,7 +59,7 @@ describe('DesktopBackendService', () => {
       expect(canvas.availableMonths).toEqual(['2026-12']);
       expect(canvas.kpis.totalSpentMinor).toBe(45000);
       expect(canvas.ledgerRows).toHaveLength(1);
-      expect(canvas.ledgerRows[0]?.categoryName).toBe('Food and Dining');
+      expect(canvas.ledgerRows[0]?.categoryName).toBe('Food & Dining');
 
       const backupB64 = await service.exportEncryptedBackupBase64('my-strong-passphrase');
       expect(backupB64.length).toBeGreaterThan(50);

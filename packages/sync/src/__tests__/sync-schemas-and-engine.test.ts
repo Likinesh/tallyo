@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFixedClock } from '@tallyo/core';
 import {
   PG_MIGRATION_0001_SQL,
+  PG_MIGRATION_0002_SQL,
   SEED_CATEGORIES,
   createRepositories,
   pgSchema,
@@ -41,6 +42,7 @@ describe('sync schemas, push/pull server, and two-device convergence', () => {
   beforeAll(async () => {
     sharedPglite = new PGlite();
     await sharedPglite.exec(PG_MIGRATION_0001_SQL);
+    await sharedPglite.exec(PG_MIGRATION_0002_SQL);
     sharedPgDb = drizzle(sharedPglite, { schema: pgSchema });
   }, 30_000);
 

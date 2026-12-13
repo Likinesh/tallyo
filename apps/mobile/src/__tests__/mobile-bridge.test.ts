@@ -19,7 +19,7 @@ describe('@tallyo/mobile bridge', () => {
       expect(draft.merchant).toBe('Swiggy');
 
       const suggestion = await bridge.ai.suggestCategory('Swiggy', -45000);
-      expect(suggestion.categoryName).toBe('Food and Dining');
+      expect(suggestion.categoryName).toBe('Food & Dining');
 
       await bridge.transactions.create({
         accountId: acc.id,
@@ -76,8 +76,8 @@ describe('@tallyo/mobile bridge', () => {
 
       // FR-03: Categories create (parent + nested) & delete with reassignment
       const categories = await bridge.categories.list();
-      const foodCat = categories.find((c) => c.name === 'Food and Dining');
-      if (!foodCat) throw new Error('Expected Food and Dining seed category');
+      const foodCat = categories.find((c) => c.name === 'Food & Dining');
+      if (!foodCat) throw new Error('Expected Food & Dining seed category');
       const snacksCat = await bridge.categories.create({
         name: 'Evening Snacks',
         kind: 'expense',
@@ -98,7 +98,7 @@ describe('@tallyo/mobile bridge', () => {
       expect(updatedTx.amountMinor).toBe(-30000);
       expect(updatedTx.note).toBe('Team tea');
 
-      // Delete category reassigning linked transaction to Food and Dining
+      // Delete category reassigning linked transaction to Food & Dining
       await bridge.categories.softDelete(snacksCat.id, foodCat?.id);
       const afterReassign = await bridge.transactions.search({ text: 'Chai Point' });
       expect(afterReassign.items[0]?.categoryId).toBe(foodCat?.id);
