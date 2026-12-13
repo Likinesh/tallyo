@@ -46,6 +46,11 @@ contextBridge.exposeInMainWorld('tallyoApi', {
       ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_GET, transactionId),
     removeByTransactionId: (transactionId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_REMOVE, transactionId),
+    listAll: (limit?: number) => ipcRenderer.invoke(IPC_CHANNELS.RECEIPT_LIST_ALL, limit),
+  },
+  splits: {
+    create: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SPLITS_CREATE, input),
+    getById: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.SPLITS_GET, id),
   },
   merchantRules: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.MERCHANT_RULES_LIST),
@@ -78,24 +83,53 @@ contextBridge.exposeInMainWorld('tallyoApi', {
   },
   housing: {
     listAgreements: () => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENTS_LIST),
-    createAgreement: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENT_CREATE, input),
-    updateAgreement: (id: string, input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, id, input),
-    createChargeDefinition: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGE_CREATE, input),
-    listChargeDefinitions: (agreementId: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGES_LIST, agreementId),
-    createDraftBill: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_CREATE, input),
-    replaceDraftBillItems: (billId: string, items: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_ITEMS_REPLACE, billId, items),
-    listBills: (agreementId: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILLS_LIST, agreementId),
-    listBillItems: (billId: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST, billId),
+    createAgreement: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENT_CREATE, input),
+    updateAgreement: (id: string, input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, id, input),
+    createChargeDefinition: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGE_CREATE, input),
+    listChargeDefinitions: (agreementId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGES_LIST, agreementId),
+    createDraftBill: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_CREATE, input),
+    replaceDraftBillItems: (billId: string, items: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_ITEMS_REPLACE, billId, items),
+    listBills: (agreementId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILLS_LIST, agreementId),
+    listBillItems: (billId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST, billId),
     issueBill: (billId: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_ISSUE, billId),
-    recordPayment: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PAYMENT_CREATE, input),
-    listPayments: (billId: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PAYMENTS_LIST, billId),
-    createDeposit: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_DEPOSIT_CREATE, input),
-    applyPrepaidRentCredit: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY, input),
-    listDeposits: (agreementId: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_DEPOSITS_LIST, agreementId),
+    recordPayment: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PAYMENT_CREATE, input),
+    listPayments: (billId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PAYMENTS_LIST, billId),
+    createDeposit: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_DEPOSIT_CREATE, input),
+    applyPrepaidRentCredit: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY, input),
+    listDeposits: (agreementId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_DEPOSITS_LIST, agreementId),
+    recordMeterReading: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_METER_READING_RECORD, input),
+    listMeterReadings: (chargeDefinitionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_METER_READINGS_LIST, chargeDefinitionId),
+    allocatePayment: (input: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PAYMENT_ALLOCATE, input),
+    importRecommendedAgreements: () => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_IMPORT_PRESETS),
+  },
+  migration: {
+    previewLegacyCategories: () => ipcRenderer.invoke(IPC_CHANNELS.MIGRATION_PREVIEW),
+    applyLegacyCategoryBatch: (decisions: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MIGRATION_APPLY, decisions),
+    listHistoricalHousingReconciliation: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.MIGRATION_HOUSING_RECONCILIATION),
   },
   reports: {
     getDashboard: (month: string) => ipcRenderer.invoke(IPC_CHANNELS.REPORTS_DASHBOARD, month),
     getCanvas: (scopeMonth?: string) => ipcRenderer.invoke(IPC_CHANNELS.REPORTS_CANVAS, scopeMonth),
+    getCashflow: (month: string) => ipcRenderer.invoke(IPC_CHANNELS.REPORTS_CASHFLOW, month),
+    getCalendar: (month: string) => ipcRenderer.invoke(IPC_CHANNELS.REPORTS_CALENDAR, month),
   },
   ai: {
     suggestCategory: (merchant: string, amountMinor: number) =>
@@ -119,6 +153,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
   sync: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_STATUS),
     syncNow: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_NOW),
+    dismissConflictWarnings: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_DISMISS_WARNINGS),
   },
   backup: {
     exportBase64: (passphrase: string) =>
@@ -147,6 +182,10 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     revokeDevice: (deviceId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.AUTH_DEVICE_REVOKE, deviceId),
     signOutEverywhere: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_OUT_EVERYWHERE),
+    createPairingCode: (oneTimeCode: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUTH_PAIRING_CREATE, oneTimeCode),
+    verifyPairingCode: (qrText: string, code: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUTH_PAIRING_VERIFY, qrText, code),
   },
   ui: {
     onOpenQuickAdd: (callback: () => void) => {

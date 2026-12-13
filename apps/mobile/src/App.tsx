@@ -69,6 +69,13 @@ import {
 } from '@tallyo/core';
 import { createSqliteConnection, type AccountWithBalance } from '@tallyo/db';
 import {
+  MobileCommandScreens,
+  MobileHousingScreen,
+  MobileLegacyMigrationCard,
+  MobileSplitModal,
+  MobileSyncConflictAndPairingCard,
+} from './MobileV4Screens.js';
+import {
   TALLYO_TOKENS,
   TallyoBridgeProvider,
   budgetLevel,
@@ -159,7 +166,99 @@ function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =>
     await props.bridge.settings.set('access_mode', 'guest');
     props.onComplete();
   };
-  return <SafeAreaView style={{ flex: 1, backgroundColor: '#1a120e', padding: 24, justifyContent: 'center' }}><Text style={{ color: '#d4af6a', fontSize: 34, fontWeight: '800' }}>Tallyo</Text><Text style={{ color: '#f4eadb', fontSize: 22, fontWeight: '700', marginTop: 12 }}>A calmer way to understand your money.</Text><View style={{ backgroundColor: '#241812', borderRadius: 20, padding: 20, marginTop: 28, gap: 10 }}>{mode === 'signup' ? <TextInput placeholder="Name" placeholderTextColor="#9c8872" value={name} onChangeText={setName} style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /> : null}<TextInput placeholder="Email" placeholderTextColor="#9c8872" value={email} onChangeText={setEmail} autoCapitalize="none" style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} />{mode !== 'forgot' ? <TextInput placeholder="Password" placeholderTextColor="#9c8872" value={password} onChangeText={setPassword} secureTextEntry style={{ borderWidth: 1, borderColor: '#4a362a', borderRadius: 8, padding: 12, color: '#f4eadb' }} /> : null}{error ? <Text style={{ color: '#d0584b' }}>{error}</Text> : null}<Pressable onPress={() => void submit()} style={{ backgroundColor: '#d4af6a', padding: 14, borderRadius: 10 }}><Text style={{ color: '#1a120e', fontWeight: '800', textAlign: 'center' }}>{mode === 'signin' ? 'Sign in' : mode === 'forgot' ? 'Request reset link' : 'Create account'}</Text></Pressable>{mode === 'signin' ? <Pressable onPress={() => setMode('forgot')}><Text style={{ color: '#e4c98a', textAlign: 'center' }}>Forgot password?</Text></Pressable> : null}<Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}><Text style={{ color: '#e4c98a', textAlign: 'center' }}>{mode === 'signin' ? 'Create an account' : 'Back to sign in'}</Text></Pressable><Pressable onPress={() => void guest()}><Text style={{ color: '#9bb07a', textAlign: 'center', fontWeight: '700' }}>Continue as guest · expires in 48 hours</Text></Pressable></View></SafeAreaView>;
+  return (
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: '#1a120e', padding: 24, justifyContent: 'center' }}
+    >
+      <Text style={{ color: '#d4af6a', fontSize: 34, fontWeight: '800' }}>Tallyo</Text>
+      <Text style={{ color: '#f4eadb', fontSize: 22, fontWeight: '700', marginTop: 12 }}>
+        A calmer way to understand your money.
+      </Text>
+      <View
+        style={{
+          backgroundColor: '#241812',
+          borderRadius: 20,
+          padding: 20,
+          marginTop: 28,
+          gap: 10,
+        }}
+      >
+        {mode === 'signup' ? (
+          <TextInput
+            placeholder="Name"
+            placeholderTextColor="#9c8872"
+            value={name}
+            onChangeText={setName}
+            style={{
+              borderWidth: 1,
+              borderColor: '#4a362a',
+              borderRadius: 8,
+              padding: 12,
+              color: '#f4eadb',
+            }}
+          />
+        ) : null}
+        <TextInput
+          placeholder="Email"
+          placeholderTextColor="#9c8872"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          style={{
+            borderWidth: 1,
+            borderColor: '#4a362a',
+            borderRadius: 8,
+            padding: 12,
+            color: '#f4eadb',
+          }}
+        />
+        {mode !== 'forgot' ? (
+          <TextInput
+            placeholder="Password"
+            placeholderTextColor="#9c8872"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            style={{
+              borderWidth: 1,
+              borderColor: '#4a362a',
+              borderRadius: 8,
+              padding: 12,
+              color: '#f4eadb',
+            }}
+          />
+        ) : null}
+        {error ? <Text style={{ color: '#d0584b' }}>{error}</Text> : null}
+        <Pressable
+          onPress={() => void submit()}
+          style={{ backgroundColor: '#d4af6a', padding: 14, borderRadius: 10 }}
+        >
+          <Text style={{ color: '#1a120e', fontWeight: '800', textAlign: 'center' }}>
+            {mode === 'signin'
+              ? 'Sign in'
+              : mode === 'forgot'
+                ? 'Request reset link'
+                : 'Create account'}
+          </Text>
+        </Pressable>
+        {mode === 'signin' ? (
+          <Pressable onPress={() => setMode('forgot')}>
+            <Text style={{ color: '#e4c98a', textAlign: 'center' }}>Forgot password?</Text>
+          </Pressable>
+        ) : null}
+        <Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
+          <Text style={{ color: '#e4c98a', textAlign: 'center' }}>
+            {mode === 'signin' ? 'Create an account' : 'Back to sign in'}
+          </Text>
+        </Pressable>
+        <Pressable onPress={() => void guest()}>
+          <Text style={{ color: '#9bb07a', textAlign: 'center', fontWeight: '700' }}>
+            Continue as guest · expires in 48 hours
+          </Text>
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  );
 }
 const RECURRING_FREQUENCIES: readonly RecurringFrequency[] = [
   'daily',
@@ -348,6 +447,7 @@ function MobileShell() {
   const [customViewName, setCustomViewName] = useState('');
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [splitModalOpen, setSplitModalOpen] = useState(false);
   const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
@@ -399,7 +499,14 @@ function MobileShell() {
       setAccessRequired(settingsQuery.data?.access_mode !== 'guest');
     }
     setAccessReady(true);
-  }, [authStateQuery.data, authStateQuery.isSuccess, bridge, qc, settingsQuery.data, settingsQuery.isSuccess]);
+  }, [
+    authStateQuery.data,
+    authStateQuery.isSuccess,
+    bridge,
+    qc,
+    settingsQuery.data,
+    settingsQuery.isSuccess,
+  ]);
 
   const createTx = useCreateTransaction();
   const updateTx = useUpdateTransaction();
@@ -1627,10 +1734,25 @@ function MobileShell() {
             : 'Offline Ready';
 
   if (!accessReady) {
-    return <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}><View style={styles.loading}><Text style={{ color: palette.text }}>Loading Tallyo…</Text></View></SafeAreaView>;
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
+        <View style={styles.loading}>
+          <Text style={{ color: palette.text }}>Loading Tallyo…</Text>
+        </View>
+      </SafeAreaView>
+    );
   }
   if (accessRequired) {
-    return <MobileAccessGate bridge={bridge} onComplete={() => { setAccessRequired(false); void qc.invalidateQueries({ queryKey: ['settings'] }); void qc.invalidateQueries({ queryKey: ['auth-state'] }); }} />;
+    return (
+      <MobileAccessGate
+        bridge={bridge}
+        onComplete={() => {
+          setAccessRequired(false);
+          void qc.invalidateQueries({ queryKey: ['settings'] });
+          void qc.invalidateQueries({ queryKey: ['auth-state'] });
+        }}
+      />
+    );
   }
 
   const tabs: { id: TallyoTab; label: string }[] = [
@@ -1642,6 +1764,10 @@ function MobileShell() {
     { id: 'budgets', label: 'Budgets' },
     { id: 'categories', label: 'Categories' },
     { id: 'goals', label: 'Goals' },
+    { id: 'housing', label: 'Housing' },
+    { id: 'calendar', label: 'Calendar' },
+    { id: 'cashflow', label: 'Cashflow' },
+    { id: 'vault', label: 'Vault' },
     { id: 'reports', label: 'Reports' },
     { id: 'forecast', label: 'Forecast' },
     { id: 'anomalies', label: 'Anomalies' },
@@ -1662,7 +1788,10 @@ function MobileShell() {
           accessibilityRole="button"
           accessibilityLabel="Open navigation menu"
           onPress={() => setMobileMenuOpen(true)}
-          style={[styles.menuButton, { backgroundColor: palette.surfaceMuted, borderColor: palette.border }]}
+          style={[
+            styles.menuButton,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
         >
           <Text style={{ color: palette.text, fontSize: 22, fontWeight: '700' }}>☰</Text>
         </Pressable>
@@ -2022,6 +2151,13 @@ function MobileShell() {
                 palette={palette}
                 fontScale={fontScale}
               />
+              <Chip
+                label="Split"
+                selected={false}
+                onPress={() => setSplitModalOpen(true)}
+                palette={palette}
+                fontScale={fontScale}
+              />
             </View>
 
             {txSubView === 'trash' ? (
@@ -2115,7 +2251,12 @@ function MobileShell() {
                       <View style={[styles.rowBetween, { alignItems: 'flex-start' }]}>
                         <Text
                           numberOfLines={1}
-                          style={{ color: palette.primary, fontWeight: '700', fontSize: 12, flex: 1 }}
+                          style={{
+                            color: palette.primary,
+                            fontWeight: '700',
+                            fontSize: 12,
+                            flex: 1,
+                          }}
                         >
                           {entry.op.toUpperCase()} · {entry.tableName} · {entry.rowId.slice(0, 8)}…
                         </Text>
@@ -3362,6 +3503,12 @@ function MobileShell() {
               onStatus={setStatusMessage}
               onError={reportError}
             />
+            <MobileLegacyMigrationCard
+              bridge={bridge}
+              palette={palette}
+              onStatus={setStatusMessage}
+              onError={reportError}
+            />
           </ScrollView>
         )}
 
@@ -3568,31 +3715,170 @@ function MobileShell() {
           </ScrollView>
         )}
 
+        {activeTab === 'housing' && (
+          <MobileHousingScreen
+            bridge={bridge}
+            palette={palette}
+            fontScale={fontScale}
+            onStatus={setStatusMessage}
+            onError={reportError}
+          />
+        )}
+
+        {(activeTab === 'calendar' || activeTab === 'cashflow' || activeTab === 'vault') && (
+          <MobileCommandScreens
+            tab={activeTab}
+            selectedMonth={selectedMonth}
+            bridge={bridge}
+            palette={palette}
+            fontScale={fontScale}
+          />
+        )}
+
         {(activeTab === 'reports' || activeTab === 'forecast') && (
           <ScrollView>
-            <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-              <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>{activeTab === 'reports' ? 'Reports & Trends' : 'Forecast & Safe-to-spend'}</Text>
-              <Text style={{ color: palette.textMuted, marginTop: 8 }}>Projected month-end: {formatMoney(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}</Text>
-              <Text style={{ color: palette.primary, marginTop: 6 }}>Safe to spend today: {formatMoney(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}</Text>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>
+                {activeTab === 'reports' ? 'Reports & Trends' : 'Forecast & Safe-to-spend'}
+              </Text>
+              <Text style={{ color: palette.textMuted, marginTop: 8 }}>
+                Projected month-end:{' '}
+                {formatMoney(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
+              </Text>
+              <Text style={{ color: palette.primary, marginTop: 6 }}>
+                Safe to spend today:{' '}
+                {formatMoney(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
+              </Text>
             </View>
-            {(dashboardQuery.data?.trends ?? []).map((pt) => <View key={pt.month} style={[styles.rowCard, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text }}>{pt.month}</Text><Text style={{ color: palette.textMuted }}>+{formatMoney(pt.incomeMinor)} / −{formatMoney(pt.expenseMinor)}</Text></View>)}
+            {(dashboardQuery.data?.trends ?? []).map((pt) => (
+              <View
+                key={pt.month}
+                style={[
+                  styles.rowCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <Text style={{ color: palette.text }}>{pt.month}</Text>
+                <Text style={{ color: palette.textMuted }}>
+                  +{formatMoney(pt.incomeMinor)} / −{formatMoney(pt.expenseMinor)}
+                </Text>
+              </View>
+            ))}
           </ScrollView>
         )}
 
         {activeTab === 'anomalies' && (
-          <ScrollView><View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>Anomalies & Subscriptions</Text><Text style={{ color: palette.textMuted, marginTop: 10 }}>Duplicates: {dashboardQuery.data?.anomalies.duplicates.length ?? 0}</Text><Text style={{ color: palette.textMuted, marginTop: 6 }}>Unusual amounts: {dashboardQuery.data?.anomalies.unusualAmounts.length ?? 0}</Text><Text style={{ color: palette.textMuted, marginTop: 6 }}>Recurring charges: {dashboardQuery.data?.anomalies.subscriptions.length ?? 0}</Text></View></ScrollView>
+          <ScrollView>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>
+                Anomalies & Subscriptions
+              </Text>
+              <Text style={{ color: palette.textMuted, marginTop: 10 }}>
+                Duplicates: {dashboardQuery.data?.anomalies.duplicates.length ?? 0}
+              </Text>
+              <Text style={{ color: palette.textMuted, marginTop: 6 }}>
+                Unusual amounts: {dashboardQuery.data?.anomalies.unusualAmounts.length ?? 0}
+              </Text>
+              <Text style={{ color: palette.textMuted, marginTop: 6 }}>
+                Recurring charges: {dashboardQuery.data?.anomalies.subscriptions.length ?? 0}
+              </Text>
+            </View>
+          </ScrollView>
         )}
 
         {activeTab === 'subscriptions' && (
-          <ScrollView><MobileSubscriptionManager detections={dashboardQuery.data?.anomalies.subscriptions ?? []} settings={settingsQuery.data ?? {}} palette={palette} onSaved={() => void qc.invalidateQueries({ queryKey: ['settings'] })} onError={reportError} /></ScrollView>
+          <ScrollView>
+            <MobileSubscriptionManager
+              detections={dashboardQuery.data?.anomalies.subscriptions ?? []}
+              settings={settingsQuery.data ?? {}}
+              palette={palette}
+              onSaved={() => void qc.invalidateQueries({ queryKey: ['settings'] })}
+              onError={reportError}
+            />
+          </ScrollView>
         )}
 
         {(activeTab === 'import-export' || activeTab === 'sync-backup') && (
-          <ScrollView><View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>{activeTab === 'import-export' ? 'Import & Export' : 'Sync, Devices & Backup'}</Text><Text style={{ color: palette.textMuted, marginTop: 8 }}>{activeTab === 'import-export' ? 'Open Transactions to import statements or export your ledger.' : 'Open Settings to manage encrypted backups and device sync.'}</Text><Pressable accessibilityRole="button" onPress={() => setActiveTab(activeTab === 'import-export' ? 'transactions' : 'settings')} style={[styles.primaryBtn, { backgroundColor: palette.primary, marginTop: 16 }]}><Text style={{ color: palette.primaryText, fontWeight: '700' }}>Open {activeTab === 'import-export' ? 'Transactions' : 'Settings'}</Text></Pressable></View></ScrollView>
+          <ScrollView>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>
+                {activeTab === 'import-export' ? 'Import & Export' : 'Sync, Devices & Backup'}
+              </Text>
+              <Text style={{ color: palette.textMuted, marginTop: 8 }}>
+                {activeTab === 'import-export'
+                  ? 'Open Transactions to import statements or export your ledger.'
+                  : 'Open Settings to manage encrypted backups and device sync.'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  setActiveTab(activeTab === 'import-export' ? 'transactions' : 'settings')
+                }
+                style={[styles.primaryBtn, { backgroundColor: palette.primary, marginTop: 16 }]}
+              >
+                <Text style={{ color: palette.primaryText, fontWeight: '700' }}>
+                  Open {activeTab === 'import-export' ? 'Transactions' : 'Settings'}
+                </Text>
+              </Pressable>
+            </View>
+          </ScrollView>
         )}
 
         {activeTab === 'finance-chat' && (
-          <ScrollView><View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}><Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>Finance Chat</Text><View style={styles.inlineRow}><TextInput value={chatQuestion} onChangeText={setChatQuestion} placeholder="Ask about your finances" placeholderTextColor={palette.textMuted} style={[styles.input, styles.flex1, { borderColor: palette.border, color: palette.text }]} /><Pressable accessibilityRole="button" onPress={async () => { if (!chatQuestion.trim()) return; const res = await bridge.ai.askChat(chatQuestion); setChatAnswer(res.answer); }} style={[styles.primaryBtn, { backgroundColor: palette.primary }]}><Text style={{ color: palette.primaryText, fontWeight: '700' }}>Ask</Text></Pressable></View>{chatAnswer ? <Text style={{ color: palette.text, marginTop: 8 }}>{chatAnswer}</Text> : null}</View></ScrollView>
+          <ScrollView>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>
+                Finance Chat
+              </Text>
+              <View style={styles.inlineRow}>
+                <TextInput
+                  value={chatQuestion}
+                  onChangeText={setChatQuestion}
+                  placeholder="Ask about your finances"
+                  placeholderTextColor={palette.textMuted}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    if (!chatQuestion.trim()) return;
+                    const res = await bridge.ai.askChat(chatQuestion);
+                    setChatAnswer(res.answer);
+                  }}
+                  style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                >
+                  <Text style={{ color: palette.primaryText, fontWeight: '700' }}>Ask</Text>
+                </Pressable>
+              </View>
+              {chatAnswer ? (
+                <Text style={{ color: palette.text, marginTop: 8 }}>{chatAnswer}</Text>
+              ) : null}
+            </View>
+          </ScrollView>
         )}
 
         {activeTab === 'insights' && (
@@ -3958,6 +4244,13 @@ function MobileShell() {
                 </Pressable>
               </View>
             </View>
+            <MobileSyncConflictAndPairingCard
+              bridge={bridge}
+              palette={palette}
+              conflictWarnings={syncSnap?.conflictWarnings ?? []}
+              onStatus={setStatusMessage}
+              onError={reportError}
+            />
 
             <MobileTrustSettingsSection
               settings={settingsQuery.data ?? {}}
@@ -4015,10 +4308,17 @@ function MobileShell() {
           <View style={[styles.drawer, { backgroundColor: palette.surface }]}>
             <View style={styles.rowBetween}>
               <View>
-                <Text style={{ color: palette.primary, fontSize: 24, fontWeight: '800' }}>Tallyo</Text>
+                <Text style={{ color: palette.primary, fontSize: 24, fontWeight: '800' }}>
+                  Tallyo
+                </Text>
                 <Text style={{ color: palette.textMuted, fontSize: 12 }}>Private Ledger</Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close navigation menu" onPress={() => setMobileMenuOpen(false)} style={styles.menuButton}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close navigation menu"
+                onPress={() => setMobileMenuOpen(false)}
+                style={styles.menuButton}
+              >
                 <Text style={{ color: palette.text, fontSize: 20 }}>×</Text>
               </Pressable>
             </View>
@@ -4026,12 +4326,25 @@ function MobileShell() {
               {[
                 ['Home', ['dashboard']],
                 ['Activity', ['transactions', 'inbox', 'canvas']],
-                ['Plan', ['budgets', 'goals', 'forecast']],
+                ['Plan', ['budgets', 'goals', 'forecast', 'calendar', 'cashflow']],
+                ['Property', ['housing']],
                 ['Insights', ['reports', 'anomalies', 'subscriptions', 'insights', 'finance-chat']],
-                ['Settings & Data', ['accounts', 'categories', 'import-export', 'sync-backup', 'settings']],
+                [
+                  'Settings & Data',
+                  ['accounts', 'categories', 'vault', 'import-export', 'sync-backup', 'settings'],
+                ],
               ].map(([group, ids]) => (
                 <View key={String(group)} style={styles.drawerGroup}>
-                  <Text style={{ color: palette.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 1 }}>{String(group).toUpperCase()}</Text>
+                  <Text
+                    style={{
+                      color: palette.textMuted,
+                      fontSize: 11,
+                      fontWeight: '800',
+                      letterSpacing: 1,
+                    }}
+                  >
+                    {String(group).toUpperCase()}
+                  </Text>
                   {(ids as string[]).map((id) => {
                     const tab = tabs.find((item) => item.id === id);
                     if (!tab) return null;
@@ -4040,10 +4353,26 @@ function MobileShell() {
                         key={id}
                         accessibilityRole="button"
                         accessibilityState={{ selected: activeTab === tab.id }}
-                        onPress={() => { setActiveTab(tab.id); setMobileMenuOpen(false); }}
-                        style={[styles.drawerItem, { backgroundColor: activeTab === tab.id ? palette.primary : 'transparent' }]}
+                        onPress={() => {
+                          setActiveTab(tab.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        style={[
+                          styles.drawerItem,
+                          {
+                            backgroundColor: activeTab === tab.id ? palette.primary : 'transparent',
+                          },
+                        ]}
                       >
-                        <Text style={{ color: activeTab === tab.id ? palette.primaryText : palette.text, fontWeight: '700', fontSize: 14 }}>{tab.label}</Text>
+                        <Text
+                          style={{
+                            color: activeTab === tab.id ? palette.primaryText : palette.text,
+                            fontWeight: '700',
+                            fontSize: 14,
+                          }}
+                        >
+                          {tab.label}
+                        </Text>
                       </Pressable>
                     );
                   })}
@@ -4051,7 +4380,11 @@ function MobileShell() {
               ))}
             </ScrollView>
           </View>
-          <Pressable style={styles.drawerDismiss} accessibilityLabel="Close navigation menu" onPress={() => setMobileMenuOpen(false)} />
+          <Pressable
+            style={styles.drawerDismiss}
+            accessibilityLabel="Close navigation menu"
+            onPress={() => setMobileMenuOpen(false)}
+          />
         </View>
       </Modal>
 
@@ -4727,6 +5060,16 @@ function MobileShell() {
         palette={palette}
         onUnlocked={() => setAppLocked(false)}
       />
+      <MobileSplitModal
+        visible={splitModalOpen}
+        bridge={bridge}
+        accounts={accounts}
+        categories={categories}
+        palette={palette}
+        onClose={() => setSplitModalOpen(false)}
+        onStatus={setStatusMessage}
+        onError={reportError}
+      />
     </SafeAreaView>
   );
 }
@@ -4788,8 +5131,27 @@ const styles = StyleSheet.create({
   tabBar: { maxHeight: 52, paddingHorizontal: 12, paddingVertical: 8 },
   tabPill: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, marginRight: 8 },
   body: { flex: 1, padding: 16 },
-  menuButton: { minWidth: 44, minHeight: 44, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: 8 },
-  addFab: { position: 'absolute', right: 22, bottom: 26, width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', elevation: 8, zIndex: 10 },
+  menuButton: {
+    minWidth: 44,
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  addFab: {
+    position: 'absolute',
+    right: 22,
+    bottom: 26,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 8,
+    zIndex: 10,
+  },
   drawerBackdrop: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.45)' },
   drawer: { width: '82%', padding: 20, paddingTop: 16 },
   drawerDismiss: { flex: 1 },

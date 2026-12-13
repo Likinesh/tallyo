@@ -1,16 +1,22 @@
 import {
   CSV_PRESETS,
+  buildCashflowAnalysis,
   buildExpenseCanvasAnalytics,
+  buildFinancialCalendar,
+  buildHistoricalHousingReconciliationCandidates,
   calculateGoalProgress,
   calculateMonthForecast,
   calculateNetWorthTimeline,
   createIdGenerator,
   createOffsetClock,
+  createPairingPayload,
   detectAnomaliesAndSubscriptions,
   exportTransactionsToCsv,
   mapCsvRowsToTransactions,
   parseCsvRows,
   previewCsvImportRows,
+  verifyPairingPayloadCode,
+  type DevicePairingPayload,
 } from '@tallyo/core';
 import {
   OnDeviceClassifier,
@@ -139,6 +145,7 @@ export async function createMobileBridge(options: {
   const getToken = options.getAuthToken ?? (() => storage.get(AUTH_TOKEN_KEY));
 
   const classifier = new OnDeviceClassifier();
+  const pendingPairingPayloads = new Map<string, DevicePairingPayload>();
   const syncClient = new SyncClient({
     db: options.connection.db,
     deviceId,
@@ -298,6 +305,11 @@ export async function createMobileBridge(options: {
       },
       getByTransactionId: (transactionId) => repos.receipts.getByTransactionId(transactionId),
       removeByTransactionId: (transactionId) => repos.receipts.removeByTransactionId(transactionId),
+      listAll: (limit) => repos.receipts.listAll(limit),
+    },
+    splits: {
+      create: (input) => repos.splits.create(input),
+      getById: (id) => repos.splits.getById(id),
     },
     merchantRules: {
       list: () => repos.merchantRules.list(),
@@ -338,9 +350,39 @@ export async function createMobileBridge(options: {
       create: (input) => repos.goals.create(input),
       contribute: (id, deltaMinor) => repos.goals.addContribution(id, deltaMinor),
     },
+    housing: {
+      listAgreements: () => repos.housing.listAgreements(),
+      createAgreement: (input) => repos.housing.createAgreement(input),
+      updateAgreement: (id, input) => repos.housing.updateAgreement(id, input),
+      createChargeDefinition: (input) => repos.housing.createChargeDefinition(input),
+      listChargeDefinitions: (agreementId) => repos.housing.listChargeDefinitions(agreementId),
+      createDraftBill: (input) => repos.housing.createDraftBill(input),
+      replaceDraftBillItems: (billId, items) =>
+        repos.housing.replaceDraftBillItems(billId, [...items]),
+      listBills: (agreementId) => repos.housing.listBills(agreementId),
+      listBillItems: (billId) => repos.housing.listBillItems(billId),
+      issueBill: (billId) => repos.housing.issueBill(billId),
+      recordPayment: (input) => repos.housing.recordPayment(input),
+      listPayments: (billId) => repos.housing.listPayments(billId),
+      createDeposit: (input) => repos.housing.createDeposit(input),
+      applyPrepaidRentCredit: (input) => repos.housing.applyPrepaidRentCredit(input),
+      listDeposits: (agreementId) => repos.housing.listDeposits(agreementId),
+      recordMeterReading: (input) => repos.housing.recordMeterReading(input),
+      listMeterReadings: (chargeDefinitionId) =>
+        repos.housing.listMeterReadings(chargeDefinitionId),
+      allocatePayment: (input) => repos.housing.allocatePayment(input),
+      importRecommendedAgreements: () => repos.housing.importRecommendedAgreements(),
+    },
+    migration: {
+      previewLegacyCategories: () => repos.migration.previewLegacyCategoryMigration(),
+      applyLegacyCategoryBatch: (decisions) =>
+        repos.migration.applyLegacyCategoryBatch({ decisions }),
+      listHistoricalHousingReconciliation: async () =>
+        buildHistoricalHousingReconciliationCandidates(),
+    },
     reports: {
       getDashboard: async (month) => {
-        const [totals, breakdown, trends, topMerchants, accounts, allTxs, rules] =
+        const [totals, breakdown, trends, topMerchants, accounts, allTxs, rules, housing] =
           await Promise.all([
             repos.reports.getMonthTotals(month),
             repos.reports.getCategoryBreakdown(month),
@@ -349,6 +391,7 @@ export async function createMobileBridge(options: {
             repos.accounts.listWithBalances({ includeArchived: false }),
             repos.transactions.listAllNonDeleted(),
             repos.recurring.list(),
+            repos.housing.getReport(month),
           ]);
         return {
           totals,
@@ -363,6 +406,7 @@ export async function createMobileBridge(options: {
           }),
           anomalies: detectAnomaliesAndSubscriptions(allTxs),
           netWorthTimeline: calculateNetWorthTimeline(accounts, allTxs, month, 6),
+          housing,
         };
       },
       getCanvas: async (scopeMonth) => {
@@ -376,6 +420,53 @@ export async function createMobileBridge(options: {
           categories,
           budgets,
           scopeMonth,
+        });
+      },
+      getCashflow: async (month) => {
+        const [transactions, categories, accounts, recurringRules] = await Promise.all([
+          repos.transactions.listAllNonDeleted(),
+          repos.categories.list(),
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.recurring.list(),
+        ]);
+        return buildCashflowAnalysis({
+          month,
+          today: clock.today(),
+          transactions,
+          categories,
+          accounts,
+          recurringRules,
+        });
+      },
+      getCalendar: async (month) => {
+        const [agreements, recurringRules] = await Promise.all([
+          repos.housing.listAgreements(),
+          repos.recurring.list(),
+        ]);
+        const billGroups = await Promise.all(
+          agreements.map(async (a) => {
+            const bills = await repos.housing.listBills(a.id);
+            return bills.map((b) => ({
+              id: b.id,
+              propertyName: a.propertyName,
+              billingMonth: b.billingMonth,
+              invoiceOn: b.invoiceOn,
+              dueOn: b.dueOn,
+              rentPeriodStart: b.rentPeriodStart,
+              rentPeriodEnd: b.rentPeriodEnd,
+              utilityPeriodStart: b.utilityPeriodStart,
+              utilityPeriodEnd: b.utilityPeriodEnd,
+              totalMinor: b.totalMinor,
+              paidMinor: b.paidMinor,
+              status: b.status,
+              paidOn: null,
+            }));
+          }),
+        );
+        return buildFinancialCalendar({
+          month,
+          bills: billGroups.flat(),
+          recurringRules,
         });
       },
     },
@@ -460,6 +551,9 @@ export async function createMobileBridge(options: {
         return { ...syncClient.getStatus(), pendingCount };
       },
       syncNow: () => syncClient.syncNow(),
+      dismissConflictWarnings: async () => {
+        syncClient.dismissConflictWarnings();
+      },
     },
     backup: {
       exportBase64: async (passphrase) => {
@@ -595,6 +689,35 @@ export async function createMobileBridge(options: {
         }
         await storage.remove(AUTH_TOKEN_KEY);
         await storage.remove(AUTH_EMAIL_KEY);
+      },
+      createPairingCode: async (oneTimeCode) => {
+        const res = await createPairingPayload({
+          deviceId,
+          deviceName: 'Tallyo Mobile',
+          oneTimeCode,
+          wrappedKeyHint: `device:${deviceId.slice(0, 8)}`,
+          nowMs: clock.now(),
+        });
+        pendingPairingPayloads.set(res.payload.pairingId, res.payload);
+        return res;
+      },
+      verifyPairingCode: async (qrText, code) => {
+        try {
+          if (qrText.startsWith('tallyo://pair')) {
+            const parsedUrl = new URL(qrText);
+            const pairingId = parsedUrl.searchParams.get('id');
+            const cached = pairingId ? pendingPairingPayloads.get(pairingId) : undefined;
+            if (!cached) return false;
+            return verifyPairingPayloadCode(cached, code, clock.now());
+          }
+          const parsed = JSON.parse(qrText) as {
+            payload?: Parameters<typeof verifyPairingPayloadCode>[0];
+          };
+          if (!parsed.payload) return false;
+          return verifyPairingPayloadCode(parsed.payload, code, clock.now());
+        } catch {
+          return false;
+        }
       },
     },
   };

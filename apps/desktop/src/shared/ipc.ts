@@ -37,6 +37,9 @@ export const IPC_CHANNELS = {
   RECEIPT_ATTACH: 'tallyo:receipts:attach',
   RECEIPT_GET: 'tallyo:receipts:get',
   RECEIPT_REMOVE: 'tallyo:receipts:remove',
+  RECEIPT_LIST_ALL: 'tallyo:receipts:listAll',
+  SPLITS_CREATE: 'tallyo:splits:create',
+  SPLITS_GET: 'tallyo:splits:getById',
   MERCHANT_RULES_LIST: 'tallyo:merchantRules:list',
   MERCHANT_RULES_UPSERT: 'tallyo:merchantRules:upsert',
   MERCHANT_RULES_UPDATE: 'tallyo:merchantRules:update',
@@ -54,11 +57,16 @@ export const IPC_CHANNELS = {
   GOALS_CONTRIBUTE: 'tallyo:goals:contribute',
   REPORTS_DASHBOARD: 'tallyo:reports:dashboard',
   REPORTS_CANVAS: 'tallyo:reports:canvas',
+  REPORTS_CASHFLOW: 'tallyo:reports:cashflow',
+  REPORTS_CALENDAR: 'tallyo:reports:calendar',
   HOUSING_AGREEMENTS_LIST: 'tallyo:housing:agreements:list',
   HOUSING_AGREEMENT_CREATE: 'tallyo:housing:agreements:create',
   HOUSING_AGREEMENT_UPDATE: 'tallyo:housing:agreements:update',
+  HOUSING_IMPORT_PRESETS: 'tallyo:housing:agreements:importPresets',
   HOUSING_CHARGES_LIST: 'tallyo:housing:charges:list',
   HOUSING_CHARGE_CREATE: 'tallyo:housing:charges:create',
+  HOUSING_METER_READINGS_LIST: 'tallyo:housing:meterReadings:list',
+  HOUSING_METER_READING_RECORD: 'tallyo:housing:meterReadings:record',
   HOUSING_BILLS_LIST: 'tallyo:housing:bills:list',
   HOUSING_BILL_CREATE: 'tallyo:housing:bills:create',
   HOUSING_BILL_ITEMS_LIST: 'tallyo:housing:billItems:list',
@@ -66,9 +74,13 @@ export const IPC_CHANNELS = {
   HOUSING_BILL_ISSUE: 'tallyo:housing:bills:issue',
   HOUSING_PAYMENTS_LIST: 'tallyo:housing:payments:list',
   HOUSING_PAYMENT_CREATE: 'tallyo:housing:payments:create',
+  HOUSING_PAYMENT_ALLOCATE: 'tallyo:housing:payments:allocate',
   HOUSING_DEPOSITS_LIST: 'tallyo:housing:deposits:list',
   HOUSING_DEPOSIT_CREATE: 'tallyo:housing:deposits:create',
   HOUSING_PREPAID_RENT_APPLY: 'tallyo:housing:prepaidRent:apply',
+  MIGRATION_PREVIEW: 'tallyo:migration:previewLegacy',
+  MIGRATION_APPLY: 'tallyo:migration:applyLegacy',
+  MIGRATION_HOUSING_RECONCILIATION: 'tallyo:migration:housingReconciliation',
   AI_SUGGEST_CATEGORY: 'tallyo:ai:suggestCategory',
   AI_PARSE_NL: 'tallyo:ai:parseNl',
   AI_MONTHLY_SUMMARY: 'tallyo:ai:monthlySummary',
@@ -80,6 +92,7 @@ export const IPC_CHANNELS = {
   LOCAL_DATA_CLEAR: 'tallyo:local-data:clear',
   SYNC_STATUS: 'tallyo:sync:status',
   SYNC_NOW: 'tallyo:sync:now',
+  SYNC_DISMISS_WARNINGS: 'tallyo:sync:dismissWarnings',
   BACKUP_EXPORT: 'tallyo:backup:export',
   BACKUP_VERIFY: 'tallyo:backup:verify',
   BACKUP_RESTORE: 'tallyo:backup:restore',
@@ -95,6 +108,8 @@ export const IPC_CHANNELS = {
   AUTH_DEVICE_RENAME: 'tallyo:auth:renameDevice',
   AUTH_DEVICE_REVOKE: 'tallyo:auth:revokeDevice',
   AUTH_SIGN_OUT_EVERYWHERE: 'tallyo:auth:signOutEverywhere',
+  AUTH_PAIRING_CREATE: 'tallyo:auth:pairingCreate',
+  AUTH_PAIRING_VERIFY: 'tallyo:auth:pairingVerify',
   NOTIFICATION_SHOW: 'tallyo:notification:show',
   ON_OPEN_QUICK_ADD: 'tallyo:ui:openQuickAdd',
   ON_SYSTEM_LOCK: 'tallyo:ui:systemLock',
@@ -366,6 +381,40 @@ const HousingPrepaidRentApplySchema = IpcStrictObject({
   amountMinor: MinorUnitsSchema.positive(),
   appliedOn: IpcDateSchema,
 });
+export const SplitCreateSchema = IpcStrictObject({
+  accountId: IpcIdSchema,
+  totalMinor: MinorUnitsSchema.refine((n) => n !== 0),
+  occurredOn: IpcDateSchema,
+  currency: CurrencyCodeSchema.optional(),
+  merchant: z.string().trim().max(200).nullable().optional(),
+  note: z.string().trim().max(1000).nullable().optional(),
+  lines: z
+    .array(
+      IpcStrictObject({
+        categoryId: IpcIdSchema.nullable(),
+        amountMinor: MinorUnitsSchema,
+        note: z.string().trim().max(1000).nullable().optional(),
+      }),
+    )
+    .min(2)
+    .max(50),
+});
+export const HousingMeterReadingSchema = IpcStrictObject({
+  agreementId: IpcIdSchema,
+  chargeDefinitionId: IpcIdSchema,
+  readingOn: IpcDateSchema,
+  readingMilli: z.number().int().nonnegative().safe(),
+  note: z.string().max(1000).nullable().optional(),
+});
+export const HousingPaymentAllocateSchema = IpcStrictObject({
+  paymentId: IpcIdSchema,
+  billItemId: IpcIdSchema,
+  amountMinor: MinorUnitsSchema.positive(),
+});
+export const MigrationApplyDecisionSchema = z
+  .array(IpcStrictObject({ transactionId: IpcIdSchema, categoryId: IpcIdSchema }))
+  .min(1)
+  .max(500);
 const ArgTuple = z.tuple;
 const IpcArgumentSchemas: Partial<
   Record<(typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS], z.ZodType>
@@ -398,6 +447,9 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.RECEIPT_ATTACH]: ArgTuple([ReceiptAttachSchema]),
   [IPC_CHANNELS.RECEIPT_GET]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.RECEIPT_REMOVE]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.RECEIPT_LIST_ALL]: ArgTuple([z.number().int().min(1).max(500).optional()]),
+  [IPC_CHANNELS.SPLITS_CREATE]: ArgTuple([SplitCreateSchema]),
+  [IPC_CHANNELS.SPLITS_GET]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.MERCHANT_RULES_LIST]: ArgTuple([]),
   [IPC_CHANNELS.MERCHANT_RULES_UPSERT]: ArgTuple([MerchantRuleSchema]),
   [IPC_CHANNELS.MERCHANT_RULES_UPDATE]: ArgTuple([IpcIdSchema, MerchantRuleUpdateSchema]),
@@ -415,11 +467,16 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.GOALS_CONTRIBUTE]: ArgTuple([IpcIdSchema, MinorUnitsSchema]),
   [IPC_CHANNELS.REPORTS_DASHBOARD]: ArgTuple([MonthKeySchema]),
   [IPC_CHANNELS.REPORTS_CANVAS]: ArgTuple([IpcMonthSchema.optional()]),
+  [IPC_CHANNELS.REPORTS_CASHFLOW]: ArgTuple([MonthKeySchema]),
+  [IPC_CHANNELS.REPORTS_CALENDAR]: ArgTuple([MonthKeySchema]),
   [IPC_CHANNELS.HOUSING_AGREEMENTS_LIST]: ArgTuple([]),
   [IPC_CHANNELS.HOUSING_AGREEMENT_CREATE]: ArgTuple([HousingAgreementSchema]),
   [IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE]: ArgTuple([IpcIdSchema, HousingAgreementSchema]),
+  [IPC_CHANNELS.HOUSING_IMPORT_PRESETS]: ArgTuple([]),
   [IPC_CHANNELS.HOUSING_CHARGES_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_CHARGE_CREATE]: ArgTuple([HousingChargeSchema]),
+  [IPC_CHANNELS.HOUSING_METER_READINGS_LIST]: ArgTuple([IpcIdSchema]),
+  [IPC_CHANNELS.HOUSING_METER_READING_RECORD]: ArgTuple([HousingMeterReadingSchema]),
   [IPC_CHANNELS.HOUSING_BILLS_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_BILL_CREATE]: ArgTuple([HousingBillInputSchema]),
   [IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST]: ArgTuple([IpcIdSchema]),
@@ -430,9 +487,13 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.HOUSING_BILL_ISSUE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_PAYMENTS_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_PAYMENT_CREATE]: ArgTuple([HousingPaymentSchema]),
+  [IPC_CHANNELS.HOUSING_PAYMENT_ALLOCATE]: ArgTuple([HousingPaymentAllocateSchema]),
   [IPC_CHANNELS.HOUSING_DEPOSITS_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_DEPOSIT_CREATE]: ArgTuple([HousingDepositSchema]),
   [IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY]: ArgTuple([HousingPrepaidRentApplySchema]),
+  [IPC_CHANNELS.MIGRATION_PREVIEW]: ArgTuple([]),
+  [IPC_CHANNELS.MIGRATION_APPLY]: ArgTuple([MigrationApplyDecisionSchema]),
+  [IPC_CHANNELS.MIGRATION_HOUSING_RECONCILIATION]: ArgTuple([]),
   [IPC_CHANNELS.AI_SUGGEST_CATEGORY]: ArgTuple([z.string().trim().max(200), MinorUnitsSchema]),
   [IPC_CHANNELS.AI_PARSE_NL]: ArgTuple([IpcTextSchema.max(2_000)]),
   [IPC_CHANNELS.AI_MONTHLY_SUMMARY]: ArgTuple([MonthKeySchema]),
@@ -447,6 +508,7 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.LOCAL_DATA_CLEAR]: ArgTuple([]),
   [IPC_CHANNELS.SYNC_STATUS]: ArgTuple([]),
   [IPC_CHANNELS.SYNC_NOW]: ArgTuple([]),
+  [IPC_CHANNELS.SYNC_DISMISS_WARNINGS]: ArgTuple([]),
   [IPC_CHANNELS.BACKUP_EXPORT]: ArgTuple([IpcPassphraseSchema]),
   [IPC_CHANNELS.BACKUP_VERIFY]: ArgTuple([z.string().min(1).max(16_000_000), IpcPassphraseSchema]),
   [IPC_CHANNELS.BACKUP_RESTORE]: ArgTuple([z.string().min(1).max(16_000_000), IpcPassphraseSchema]),
@@ -466,6 +528,11 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.AUTH_DEVICE_RENAME]: ArgTuple([IpcIdSchema, z.string().trim().min(1).max(120)]),
   [IPC_CHANNELS.AUTH_DEVICE_REVOKE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.AUTH_SIGN_OUT_EVERYWHERE]: ArgTuple([]),
+  [IPC_CHANNELS.AUTH_PAIRING_CREATE]: ArgTuple([z.string().trim().min(4).max(64)]),
+  [IPC_CHANNELS.AUTH_PAIRING_VERIFY]: ArgTuple([
+    z.string().min(10).max(4000),
+    z.string().trim().min(4).max(64),
+  ]),
   [IPC_CHANNELS.NOTIFICATION_SHOW]: ArgTuple([LocalNotificationSchema]),
   [IPC_CHANNELS.APP_LOCK_STATE]: ArgTuple([z.boolean()]),
 };

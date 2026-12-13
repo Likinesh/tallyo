@@ -131,6 +131,14 @@ export async function startLocalBridgeServer(options: {
         return service.receipts.getByTransactionId(args[0] as string);
       case 'receipts.removeByTransactionId':
         return service.receipts.removeByTransactionId(args[0] as string);
+      case 'receipts.listAll':
+        return service.receipts.listAll?.(args[0] as number | undefined);
+      case 'splits.create':
+        return service.splits?.create(
+          args[0] as Parameters<NonNullable<typeof service.splits>['create']>[0],
+        );
+      case 'splits.getById':
+        return service.splits?.getById(args[0] as string);
       case 'merchantRules.list':
         return service.merchantRules.list();
       case 'merchantRules.upsert':
@@ -168,39 +176,85 @@ export async function startLocalBridgeServer(options: {
         return service.goals.contribute(args[0] as string, args[1] as number);
       case 'reports.getDashboard':
         return service.reports.getDashboard(args[0] as string);
-  case 'reports.getCanvas':
-    return service.reports.getCanvas(args[0] as string | undefined);
-  case 'housing.listAgreements':
-    return service.housing.listAgreements();
-  case 'housing.createAgreement':
-    return service.housing.createAgreement(args[0] as Parameters<typeof service.housing.createAgreement>[0]);
-  case 'housing.updateAgreement':
-    return service.housing.updateAgreement(args[0] as string, args[1] as Parameters<typeof service.housing.updateAgreement>[1]);
-  case 'housing.createChargeDefinition':
-    return service.housing.createChargeDefinition(args[0] as Parameters<typeof service.housing.createChargeDefinition>[0]);
-  case 'housing.listChargeDefinitions':
-    return service.housing.listChargeDefinitions(args[0] as string);
-  case 'housing.createDraftBill':
-    return service.housing.createDraftBill(args[0] as Parameters<typeof service.housing.createDraftBill>[0]);
-  case 'housing.replaceDraftBillItems':
-    return service.housing.replaceDraftBillItems(args[0] as string, args[1] as Parameters<typeof service.housing.replaceDraftBillItems>[1]);
-  case 'housing.listBills':
-    return service.housing.listBills(args[0] as string);
-  case 'housing.listBillItems':
-    return service.housing.listBillItems(args[0] as string);
-  case 'housing.issueBill':
-    return service.housing.issueBill(args[0] as string);
-  case 'housing.recordPayment':
-    return service.housing.recordPayment(args[0] as Parameters<typeof service.housing.recordPayment>[0]);
-  case 'housing.listPayments':
-    return service.housing.listPayments(args[0] as string);
-  case 'housing.createDeposit':
-    return service.housing.createDeposit(args[0] as Parameters<typeof service.housing.createDeposit>[0]);
-  case 'housing.applyPrepaidRentCredit':
-    return service.housing.applyPrepaidRentCredit(args[0] as Parameters<typeof service.housing.applyPrepaidRentCredit>[0]);
-  case 'housing.listDeposits':
-    return service.housing.listDeposits(args[0] as string);
-  case 'ai.suggestCategory':
+      case 'reports.getCanvas':
+        return service.reports.getCanvas(args[0] as string | undefined);
+      case 'reports.getCashflow':
+        return service.reports.getCashflow?.(args[0] as string);
+      case 'reports.getCalendar':
+        return service.reports.getCalendar?.(args[0] as string);
+      case 'housing.listAgreements':
+        return service.housing.listAgreements();
+      case 'housing.createAgreement':
+        return service.housing.createAgreement(
+          args[0] as Parameters<typeof service.housing.createAgreement>[0],
+        );
+      case 'housing.updateAgreement':
+        return service.housing.updateAgreement(
+          args[0] as string,
+          args[1] as Parameters<typeof service.housing.updateAgreement>[1],
+        );
+      case 'housing.importRecommendedAgreements':
+        return service.housing.importRecommendedAgreements?.();
+      case 'housing.createChargeDefinition':
+        return service.housing.createChargeDefinition(
+          args[0] as Parameters<typeof service.housing.createChargeDefinition>[0],
+        );
+      case 'housing.listChargeDefinitions':
+        return service.housing.listChargeDefinitions(args[0] as string);
+      case 'housing.recordMeterReading':
+        return service.housing.recordMeterReading?.(
+          args[0] as Parameters<
+            NonNullable<NonNullable<typeof service.housing>['recordMeterReading']>
+          >[0],
+        );
+      case 'housing.listMeterReadings':
+        return service.housing.listMeterReadings?.(args[0] as string);
+      case 'housing.createDraftBill':
+        return service.housing.createDraftBill(
+          args[0] as Parameters<typeof service.housing.createDraftBill>[0],
+        );
+      case 'housing.replaceDraftBillItems':
+        return service.housing.replaceDraftBillItems(
+          args[0] as string,
+          args[1] as Parameters<typeof service.housing.replaceDraftBillItems>[1],
+        );
+      case 'housing.listBills':
+        return service.housing.listBills(args[0] as string);
+      case 'housing.listBillItems':
+        return service.housing.listBillItems(args[0] as string);
+      case 'housing.issueBill':
+        return service.housing.issueBill(args[0] as string);
+      case 'housing.recordPayment':
+        return service.housing.recordPayment(
+          args[0] as Parameters<typeof service.housing.recordPayment>[0],
+        );
+      case 'housing.allocatePayment':
+        return service.housing.allocatePayment?.(
+          args[0] as Parameters<
+            NonNullable<NonNullable<typeof service.housing>['allocatePayment']>
+          >[0],
+        );
+      case 'housing.listPayments':
+        return service.housing.listPayments(args[0] as string);
+      case 'housing.createDeposit':
+        return service.housing.createDeposit(
+          args[0] as Parameters<typeof service.housing.createDeposit>[0],
+        );
+      case 'housing.applyPrepaidRentCredit':
+        return service.housing.applyPrepaidRentCredit(
+          args[0] as Parameters<typeof service.housing.applyPrepaidRentCredit>[0],
+        );
+      case 'housing.listDeposits':
+        return service.housing.listDeposits(args[0] as string);
+      case 'migration.previewLegacyCategories':
+        return service.migration?.previewLegacyCategories();
+      case 'migration.applyLegacyCategoryBatch':
+        return service.migration?.applyLegacyCategoryBatch(
+          args[0] as readonly { transactionId: string; categoryId: string }[],
+        );
+      case 'migration.listHistoricalHousingReconciliation':
+        return service.migration?.listHistoricalHousingReconciliation();
+      case 'ai.suggestCategory':
         return service.ai.suggestCategory(args[0] as string, args[1] as number);
       case 'ai.parseNaturalLanguage':
         return service.ai.parseNaturalLanguage(args[0] as string);
@@ -222,6 +276,8 @@ export async function startLocalBridgeServer(options: {
         return service.sync.getStatus();
       case 'sync.syncNow':
         return service.sync.syncNow();
+      case 'sync.dismissConflictWarnings':
+        return service.sync.dismissConflictWarnings?.();
       case 'backup.export':
         return service.backup.exportBase64(args[0] as string);
       case 'backup.verify':
@@ -250,6 +306,10 @@ export async function startLocalBridgeServer(options: {
         return service.auth.revokeDevice(args[0] as string);
       case 'auth.signOutEverywhere':
         return service.auth.signOutEverywhere();
+      case 'auth.createPairingCode':
+        return service.auth.createPairingCode?.(args[0] as string);
+      case 'auth.verifyPairingCode':
+        return service.auth.verifyPairingCode?.(args[0] as string, args[1] as string);
       default:
         throw new Error(`Unknown RPC method: ${method}`);
     }

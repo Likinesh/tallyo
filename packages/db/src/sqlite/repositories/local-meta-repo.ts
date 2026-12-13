@@ -173,6 +173,15 @@ export function createReceiptsRepo(db: TallyoSqliteDb) {
       return rows[0] ?? null;
     },
 
+    /** List all local receipt attachments ordered newest first (never synced in v1). */
+    async listAll(limit = 100): Promise<ReceiptAttachmentRecord[]> {
+      return db
+        .select()
+        .from(receiptAttachmentsTable)
+        .orderBy(desc(receiptAttachmentsTable.createdAt))
+        .limit(limit);
+    },
+
     /** Remove a local-only receipt attachment from the encrypted vault. */
     async removeByTransactionId(transactionId: string): Promise<void> {
       await db

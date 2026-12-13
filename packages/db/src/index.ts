@@ -12,6 +12,7 @@ import {
   createSyncStateRepo,
 } from './sqlite/repositories/local-meta-repo.js';
 import { createMerchantRulesRepo } from './sqlite/repositories/merchant-rules-repo.js';
+import { createMigrationRepo } from './sqlite/repositories/migration-repo.js';
 import { createRecurringRepo } from './sqlite/repositories/recurring-repo.js';
 import { createReportsRepo } from './sqlite/repositories/reports-repo.js';
 import { createSearchRepo } from './sqlite/repositories/search-repo.js';
@@ -41,6 +42,7 @@ export * from './sqlite/repositories/recurring-repo.js';
 export * from './sqlite/repositories/goals-repo.js';
 export * from './sqlite/repositories/housing-repo.js';
 export * from './sqlite/repositories/merchant-rules-repo.js';
+export * from './sqlite/repositories/migration-repo.js';
 export * from './sqlite/repositories/reports-repo.js';
 export * from './sqlite/repositories/search-repo.js';
 export * from './sqlite/repositories/local-meta-repo.js';
@@ -67,6 +69,7 @@ export function createRepositories(ctx: RepoContext) {
     housing: createHousingRepo(ctx),
     splits: createSplitsRepo(ctx),
     merchantRules: createMerchantRulesRepo(ctx),
+    migration: createMigrationRepo(ctx),
     reports: createReportsRepo(ctx.db),
     search: createSearchRepo(ctx.db),
     changeLog: createChangeLogRepo(ctx.db),

@@ -83,6 +83,13 @@ import { TrustSettingsPanel } from './TrustSettingsPanel.js';
 import { SubscriptionManagerPanel } from './SubscriptionManagerPanel.js';
 import { UnderstandActPanel } from './UnderstandActPanel.js';
 import { HousingManagerPanel } from './HousingManagerPanel.js';
+import {
+  CashflowAnalysisPanel,
+  DocumentVaultPanel,
+  FinancialCalendarPanel,
+  LegacyMigrationPanel,
+  SplitTransactionModal,
+} from './CommandScreensPanel.js';
 
 const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -94,6 +101,9 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'categories', label: 'Categories' },
   { id: 'goals', label: 'Goals & Net Worth' },
   { id: 'housing', label: 'Housing Manager' },
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'cashflow', label: 'Cashflow' },
+  { id: 'vault', label: 'Document Vault' },
   { id: 'reports', label: 'Reports & Trends' },
   { id: 'forecast', label: 'Forecast & Safe-to-spend' },
   { id: 'anomalies', label: 'Anomalies' },
@@ -108,7 +118,7 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
 const SIDEBAR_GROUPS: readonly { label: string; tabIds: readonly TallyoTab[] }[] = [
   { label: 'Home', tabIds: ['dashboard'] },
   { label: 'Activity', tabIds: ['transactions', 'inbox', 'canvas'] },
-  { label: 'Plan', tabIds: ['budgets', 'goals', 'forecast'] },
+  { label: 'Plan', tabIds: ['budgets', 'goals', 'forecast', 'calendar', 'cashflow'] },
   { label: 'Property', tabIds: ['housing'] },
   {
     label: 'Insights',
@@ -116,7 +126,7 @@ const SIDEBAR_GROUPS: readonly { label: string; tabIds: readonly TallyoTab[] }[]
   },
   {
     label: 'Settings & Data',
-    tabIds: ['accounts', 'categories', 'import-export', 'sync-backup', 'settings'],
+    tabIds: ['accounts', 'categories', 'vault', 'import-export', 'sync-backup', 'settings'],
   },
 ];
 
@@ -290,6 +300,7 @@ export function DesktopApp() {
   const [customViewName, setCustomViewName] = useState('');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
+  const [splitModalOpen, setSplitModalOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
   const [pageOffset, setPageOffset] = useState(0);
@@ -1689,6 +1700,13 @@ export function DesktopApp() {
                   <div className="flex gap-2">
                     <button
                       type="button"
+                      onClick={() => setSplitModalOpen(true)}
+                      className="btn btn-secondary text-sm"
+                    >
+                      Split Transaction
+                    </button>
+                    <button
+                      type="button"
                       onClick={async () => {
                         const csv = await bridge.transactions.exportCsv();
                         setCsvText(csv);
@@ -2995,6 +3013,11 @@ export function DesktopApp() {
                   onStatus={setStatusBanner}
                   onError={reportError}
                 />
+                <LegacyMigrationPanel
+                  bridge={bridge}
+                  onStatus={setStatusBanner}
+                  onError={reportError}
+                />
               </section>
             )}
 
@@ -3124,17 +3147,54 @@ export function DesktopApp() {
                   <section className="card space-y-4" aria-label="Housing asset and billing report">
                     <header>
                       <h3 className="text-lg font-semibold">Housing · billing and assets</h3>
-                      <p className="mt-1 text-sm text-ink-muted">Shown separately from transaction spending to avoid counting a bill and its payment twice.</p>
+                      <p className="mt-1 text-sm text-ink-muted">
+                        Shown separately from transaction spending to avoid counting a bill and its
+                        payment twice.
+                      </p>
                     </header>
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      <div><p className="kpi-label">Bills issued for month</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.billedMinor)}</p></div>
-                      <div><p className="kpi-label">Outstanding on those bills</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.outstandingMinor)}</p></div>
-                      <div><p className="kpi-label">Payments received this month</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.receivedMinor)}</p></div>
-                      <div><p className="kpi-label">Prepaid rent applied</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.prepaidRentAppliedMinor)}</p></div>
-                      <div><p className="kpi-label">Refundable deposit assets</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.refundableDepositAssetMinor)}</p></div>
-                      <div><p className="kpi-label">Prepaid-rent asset balance</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.prepaidRentAssetMinor)}</p></div>
+                      <div>
+                        <p className="kpi-label">Bills issued for month</p>
+                        <p className="num mt-2 text-xl font-semibold">
+                          {money(dashboardQuery.data.housing.billedMinor)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="kpi-label">Outstanding on those bills</p>
+                        <p className="num mt-2 text-xl font-semibold">
+                          {money(dashboardQuery.data.housing.outstandingMinor)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="kpi-label">Payments received this month</p>
+                        <p className="num mt-2 text-xl font-semibold">
+                          {money(dashboardQuery.data.housing.receivedMinor)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="kpi-label">Prepaid rent applied</p>
+                        <p className="num mt-2 text-xl font-semibold">
+                          {money(dashboardQuery.data.housing.prepaidRentAppliedMinor)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="kpi-label">Refundable deposit assets</p>
+                        <p className="num mt-2 text-xl font-semibold">
+                          {money(dashboardQuery.data.housing.refundableDepositAssetMinor)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="kpi-label">Prepaid-rent asset balance</p>
+                        <p className="num mt-2 text-xl font-semibold">
+                          {money(dashboardQuery.data.housing.prepaidRentAssetMinor)}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-ink-muted">Transaction reports count split child postings, exclude internal transfers and investment-account activity, and do not add housing bill totals or deposit/prepaid-rent assets to consumption expense.</p>
+                    <p className="text-xs text-ink-muted">
+                      Transaction reports count split child postings, exclude internal transfers and
+                      investment-account activity, and do not add housing bill totals or
+                      deposit/prepaid-rent assets to consumption expense.
+                    </p>
                   </section>
                 ) : null}
                 <div className="card">
@@ -3156,6 +3216,16 @@ export function DesktopApp() {
             )}
 
             {activeTab === 'housing' && <HousingManagerPanel bridge={bridge} />}
+
+            {activeTab === 'calendar' && (
+              <FinancialCalendarPanel bridge={bridge} selectedMonth={selectedMonth} />
+            )}
+
+            {activeTab === 'cashflow' && (
+              <CashflowAnalysisPanel bridge={bridge} selectedMonth={selectedMonth} />
+            )}
+
+            {activeTab === 'vault' && <DocumentVaultPanel bridge={bridge} />}
 
             {activeTab === 'forecast' && (
               <section className="space-y-4" aria-label="Forecast and Safe-to-spend">
@@ -4070,6 +4140,15 @@ export function DesktopApp() {
         onClose={() => setCommandPaletteOpen(false)}
       />
       <KeyboardCheatSheetModal open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
+      <SplitTransactionModal
+        open={splitModalOpen}
+        bridge={bridge}
+        accounts={accounts}
+        categories={categories}
+        onClose={() => setSplitModalOpen(false)}
+        onStatus={setStatusBanner}
+        onError={reportError}
+      />
       <LockScreenOverlay
         locked={appLocked}
         unlockAnimating={unlockAnimating}

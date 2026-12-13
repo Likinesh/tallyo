@@ -84,6 +84,11 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
       getByTransactionId: (transactionId) => call('receipts.getByTransactionId', transactionId),
       removeByTransactionId: (transactionId) =>
         call('receipts.removeByTransactionId', transactionId),
+      listAll: (limit) => call('receipts.listAll', limit),
+    },
+    splits: {
+      create: (input) => call('splits.create', input),
+      getById: (id) => call('splits.getById', id),
     },
     merchantRules: {
       list: () => call('merchantRules.list'),
@@ -117,7 +122,8 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
       createChargeDefinition: (input) => call('housing.createChargeDefinition', input),
       listChargeDefinitions: (agreementId) => call('housing.listChargeDefinitions', agreementId),
       createDraftBill: (input) => call('housing.createDraftBill', input),
-      replaceDraftBillItems: (billId, items) => call('housing.replaceDraftBillItems', billId, items),
+      replaceDraftBillItems: (billId, items) =>
+        call('housing.replaceDraftBillItems', billId, items),
       listBills: (agreementId) => call('housing.listBills', agreementId),
       listBillItems: (billId) => call('housing.listBillItems', billId),
       issueBill: (billId) => call('housing.issueBill', billId),
@@ -126,10 +132,24 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
       createDeposit: (input) => call('housing.createDeposit', input),
       applyPrepaidRentCredit: (input) => call('housing.applyPrepaidRentCredit', input),
       listDeposits: (agreementId) => call('housing.listDeposits', agreementId),
+      recordMeterReading: (input) => call('housing.recordMeterReading', input),
+      listMeterReadings: (chargeDefinitionId) =>
+        call('housing.listMeterReadings', chargeDefinitionId),
+      allocatePayment: (input) => call('housing.allocatePayment', input),
+      importRecommendedAgreements: () => call('housing.importRecommendedAgreements'),
+    },
+    migration: {
+      previewLegacyCategories: () => call('migration.previewLegacyCategories'),
+      applyLegacyCategoryBatch: (decisions) =>
+        call('migration.applyLegacyCategoryBatch', decisions),
+      listHistoricalHousingReconciliation: () =>
+        call('migration.listHistoricalHousingReconciliation'),
     },
     reports: {
       getDashboard: (month) => call('reports.getDashboard', month),
       getCanvas: (scopeMonth) => call('reports.getCanvas', scopeMonth),
+      getCashflow: (month) => call('reports.getCashflow', month),
+      getCalendar: (month) => call('reports.getCalendar', month),
     },
     ai: {
       suggestCategory: (merchant, amountMinor) => call('ai.suggestCategory', merchant, amountMinor),
@@ -149,6 +169,7 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
     sync: {
       getStatus: () => call('sync.getStatus'),
       syncNow: () => call('sync.syncNow'),
+      dismissConflictWarnings: () => call('sync.dismissConflictWarnings'),
     },
     backup: {
       exportBase64: (passphrase) => call('backup.export', passphrase),
@@ -166,6 +187,8 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
       renameDevice: (deviceId, name) => call('auth.renameDevice', deviceId, name),
       revokeDevice: (deviceId) => call('auth.revokeDevice', deviceId),
       signOutEverywhere: () => call('auth.signOutEverywhere'),
+      createPairingCode: (oneTimeCode) => call('auth.createPairingCode', oneTimeCode),
+      verifyPairingCode: (qrText, code) => call('auth.verifyPairingCode', qrText, code),
     },
   };
 }

@@ -2,6 +2,8 @@ import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   addDays,
+  buildHousingAgreementImportPresets,
+  CANONICAL_IDS,
   ConflictError,
   getMonthRange,
   MonthKeySchema,
@@ -127,6 +129,108 @@ export function createHousingRepo(ctx: RepoContext) {
         .from(housingAgreementsTable)
         .where(isNull(housingAgreementsTable.deletedAt))
         .orderBy(asc(housingAgreementsTable.propertyName));
+    },
+    /** Idempotently import recommended 06 housing agreement presets with unconfirmed cycle flags. */
+    async importRecommendedAgreements() {
+      const presets = buildHousingAgreementImportPresets();
+      const existing = await this.listAgreements();
+      const existingNames = new Set(existing.map((row) => row.propertyName.toLowerCase()));
+      const created: Array<typeof housingAgreementsTable.$inferSelect> = [];
+      await ctx.db.transaction(async (tx) => {
+        for (const preset of presets) {
+          if (existingNames.has(preset.propertyName.toLowerCase())) continue;
+          const agreement = {
+            id: ctx.generateId(),
+            propertyName: preset.propertyName,
+            address: null,
+            occupancyType: preset.occupancyType,
+            status: preset.status,
+            startOn: preset.startOn,
+            endOn: preset.endOn,
+            rentDueDay: preset.billingIssueDay,
+            billingCycleMode: preset.billingCycleMode,
+            billingCycleConfirmed: preset.billingCycleConfirmed,
+            billingIssueTiming: preset.billingIssueTiming,
+            billingIssueDay: preset.billingIssueDay,
+            rentPeriodOffsetMonths: 0,
+            meteredPeriodOffsetMonths: preset.meteredPeriodOffsetMonths,
+            defaultDueAfterDays: 5,
+            monthlyRentMinor: preset.monthlyRentMinor,
+            securityDepositDueMinor: preset.securityDepositDueMinor,
+            currency: 'INR',
+            lockInMonths: preset.lockInMonths,
+            noticePeriodDays: preset.noticePeriodDays,
+            minimumStayMonths: preset.minimumStayMonths,
+            notes: preset.notes,
+            ...stamp(),
+          };
+          await tx.insert(housingAgreementsTable).values(agreement);
+          await appendChangeLog(tx, {
+            tableName: 'housing_agreements',
+            rowId: agreement.id,
+            op: 'upsert',
+            payload: { ...agreement },
+            createdAt: agreement.updatedAt,
+          });
+          if (preset.monthlyRentMinor > 0) {
+            const rentDef = {
+              id: ctx.generateId(),
+              agreementId: agreement.id,
+              code: 'rent',
+              name: preset.occupancyType === 'pg' ? 'PG Monthly Stay & Rent' : 'Monthly Rent',
+              pricingMode: 'fixed' as const,
+              unitCode: 'month' as const,
+              rateMinor: preset.monthlyRentMinor,
+              categoryId:
+                preset.occupancyType === 'pg'
+                  ? CANONICAL_IDS.HOUSING_PG
+                  : CANONICAL_IDS.HOUSING_RENT,
+              effectiveFrom: preset.startOn,
+              effectiveTo: preset.endOn,
+              servicePeriodOffsetMonths: 0,
+              notes: null,
+              isActive: true,
+              ...stamp(),
+            };
+            await tx.insert(housingChargeDefinitionsTable).values(rentDef);
+            await appendChangeLog(tx, {
+              tableName: 'housing_charge_definitions',
+              rowId: rentDef.id,
+              op: 'upsert',
+              payload: { ...rentDef },
+              createdAt: rentDef.updatedAt,
+            });
+          }
+          if (preset.electricityRateMinor > 0) {
+            const elecDef = {
+              id: ctx.generateId(),
+              agreementId: agreement.id,
+              code: 'electricity',
+              name: 'Metered Electricity',
+              pricingMode: 'metered' as const,
+              unitCode: 'kwh' as const,
+              rateMinor: preset.electricityRateMinor,
+              categoryId: CANONICAL_IDS.HOUSING_ELECTRICITY,
+              effectiveFrom: preset.startOn,
+              effectiveTo: preset.endOn,
+              servicePeriodOffsetMonths: preset.meteredPeriodOffsetMonths,
+              notes: 'Rate seeded from historical preset',
+              isActive: true,
+              ...stamp(),
+            };
+            await tx.insert(housingChargeDefinitionsTable).values(elecDef);
+            await appendChangeLog(tx, {
+              tableName: 'housing_charge_definitions',
+              rowId: elecDef.id,
+              op: 'upsert',
+              payload: { ...elecDef },
+              createdAt: elecDef.updatedAt,
+            });
+          }
+          created.push(agreement);
+        }
+      });
+      return { createdCount: created.length, agreements: await this.listAgreements() };
     },
     async getAgreement(id: string) {
       const rows = await ctx.db
