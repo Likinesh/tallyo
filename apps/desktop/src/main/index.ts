@@ -244,6 +244,21 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   ipcMain.handle(IPC_CHANNELS.REPORTS_CANVAS, (_e, scopeMonth?: string) =>
     service.reports.getCanvas(scopeMonth),
   );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENTS_LIST, () => service.housing.listAgreements());
+  ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENT_CREATE, (_e, input) => service.housing.createAgreement(input));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, (_e, id: string, input) => service.housing.updateAgreement(id, input));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_CHARGES_LIST, (_e, agreementId: string) => service.housing.listChargeDefinitions(agreementId));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_CHARGE_CREATE, (_e, input) => service.housing.createChargeDefinition(input));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILLS_LIST, (_e, agreementId: string) => service.housing.listBills(agreementId));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_CREATE, (_e, input) => service.housing.createDraftBill(input));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST, (_e, billId: string) => service.housing.listBillItems(billId));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ITEMS_REPLACE, (_e, billId: string, items) => service.housing.replaceDraftBillItems(billId, items));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ISSUE, (_e, billId: string) => service.housing.issueBill(billId));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_PAYMENTS_LIST, (_e, billId: string) => service.housing.listPayments(billId));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_PAYMENT_CREATE, (_e, input) => service.housing.recordPayment(input));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_DEPOSITS_LIST, (_e, agreementId: string) => service.housing.listDeposits(agreementId));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_DEPOSIT_CREATE, (_e, input) => service.housing.createDeposit(input));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY, (_e, input) => service.housing.applyPrepaidRentCredit(input));
 
   ipcMain.handle(IPC_CHANNELS.AI_SUGGEST_CATEGORY, (_e, merchant: string, amountMinor: number) =>
     service.ai.suggestCategory(merchant, amountMinor),

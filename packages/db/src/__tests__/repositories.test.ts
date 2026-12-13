@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ValidationError, createFixedClock } from '@tallyo/core';
+import { ConflictError, ValidationError, createFixedClock } from '@tallyo/core';
 import { SEED_CATEGORIES, applyRemoteChanges, createRepositories } from '../index.js';
 import { openNodeSqliteConnection } from '../node.js';
 
@@ -19,12 +19,263 @@ function makeContext(conn: Awaited<ReturnType<typeof openNodeSqliteConnection>>)
 }
 
 describe('SQLite repositories and change_log invariants', () => {
+  it('protects catalog categories and enforces housing bill/payment invariants', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const catalogId = '0192f0c4-0000-7000-8000-000000000105';
+      await expect(repos.categories.update(catalogId, { name: 'Changed' })).rejects.toThrow(
+        ConflictError,
+      );
+      await expect(repos.categories.softDelete(catalogId)).rejects.toThrow(ConflictError);
+
+      const agreement = await repos.housing.createAgreement({
+        propertyName: 'Flat 4B',
+        occupancyType: 'rental',
+        monthlyRentMinor: 4200000,
+        billingCycleMode: 'month_end_current_period',
+        billingCycleConfirmed: true,
+        defaultDueAfterDays: 14,
+        billingIssueTiming: 'month_end',
+      });
+      const bill = await repos.housing.createDraftBill({
+        agreementId: agreement.id,
+        billingMonth: '2026-12',
+      });
+      expect(bill.dueOn).toBe('2027-01-14');
+      await repos.housing.replaceDraftBillItems(bill.id, [
+        {
+          name: 'Rent',
+          pricingMode: 'fixed',
+          unitCode: 'month',
+          rateMinor: 4200000,
+          calculatedAmountMinor: 4200000,
+          amountMinor: 4200000,
+        },
+      ]);
+      await repos.housing.issueBill(bill.id);
+      await expect(
+        repos.housing.replaceDraftBillItems(bill.id, [
+          {
+            name: 'Updated rent',
+            pricingMode: 'fixed',
+            unitCode: 'month',
+            rateMinor: 4200000,
+            calculatedAmountMinor: 4200000,
+            amountMinor: 4200000,
+          },
+        ]),
+      ).rejects.toThrow(ConflictError);
+      await expect(
+        repos.housing.recordPayment({
+          billId: bill.id,
+          paidOn: '2026-12-10',
+          amountMinor: 4200001,
+        }),
+      ).rejects.toThrow(ValidationError);
+      await repos.housing.recordPayment({
+        billId: bill.id,
+        paidOn: '2026-12-10',
+        amountMinor: 4200000,
+      });
+      expect((await repos.housing.listBills(agreement.id))[0]?.status).toBe('paid');
+    } finally {
+      await conn.close();
+    }
+  });
+  it('applies prepaid rent atomically to issued rent and reports its remaining asset without cash double-counting', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const suggested = await repos.housing.createAgreement({
+        propertyName: 'Unconfirmed profile',
+        occupancyType: 'rental',
+        billingCycleMode: 'month_start_previous_utilities',
+        billingCycleConfirmed: false,
+      });
+      await expect(
+        repos.housing.createDraftBill({ agreementId: suggested.id, billingMonth: '2026-10' }),
+      ).rejects.toThrow(ValidationError);
+      const agreement = await repos.housing.createAgreement({
+        propertyName: 'Prepaid home',
+        occupancyType: 'rental',
+        monthlyRentMinor: 50000,
+        billingCycleMode: 'month_end_current_period',
+        billingCycleConfirmed: true,
+        billingIssueTiming: 'month_end',
+      });
+      const rent = await repos.housing.createChargeDefinition({
+        agreementId: agreement.id,
+        code: 'rent',
+        name: 'Rent',
+        pricingMode: 'fixed',
+        unitCode: 'month',
+        rateMinor: 50000,
+      });
+      const bill = await repos.housing.createDraftBill({
+        agreementId: agreement.id,
+        billingMonth: '2026-10',
+      });
+      const [item] = await repos.housing.replaceDraftBillItems(bill.id, [
+        {
+          chargeDefinitionId: rent.id,
+          name: 'Rent',
+          pricingMode: 'fixed',
+          unitCode: 'month',
+          rateMinor: 50000,
+          calculatedAmountMinor: 50000,
+          amountMinor: 50000,
+          servicePeriodStart: bill.rentPeriodStart,
+          servicePeriodEnd: bill.rentPeriodEnd,
+          calculationSnapshotJson: JSON.stringify({ rateMinor: 50000 }),
+        },
+      ]);
+      if (!item) throw new Error('Expected the draft rent item to be created.');
+      await repos.housing.issueBill(bill.id);
+      const prepaid = await repos.housing.createDeposit({
+        agreementId: agreement.id,
+        depositType: 'prepaid_rent',
+        dueMinor: 50000,
+        paidMinor: 50000,
+        paidOn: '2026-09-20',
+      });
+      await expect(
+        repos.housing.applyPrepaidRentCredit({
+          depositId: prepaid.id,
+          billId: bill.id,
+          billItemId: item.id,
+          amountMinor: 60000,
+          appliedOn: '2026-10-05',
+        }),
+      ).rejects.toThrow(ValidationError);
+      await repos.housing.applyPrepaidRentCredit({
+        depositId: prepaid.id,
+        billId: bill.id,
+        billItemId: item.id,
+        amountMinor: 30000,
+        appliedOn: '2026-10-05',
+      });
+      expect(await repos.housing.getReport('2026-10')).toMatchObject({
+        billedMinor: 50000,
+        outstandingMinor: 20000,
+        receivedMinor: 0,
+        prepaidRentAppliedMinor: 30000,
+        prepaidRentAssetMinor: 20000,
+      });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('reports split children once and keeps transfers, investments, and housing assets out of expense totals', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const bank = await repos.accounts.create({ name: 'Bank', type: 'bank' });
+      const cash = await repos.accounts.create({ name: 'Cash', type: 'cash' });
+      const investment = await repos.accounts.create({ name: 'Investment', type: 'investment' });
+      await repos.transactions.create({
+        accountId: bank.id,
+        amountMinor: -1000,
+        occurredOn: '2026-12-05',
+      });
+      await repos.transactions.create({
+        accountId: bank.id,
+        amountMinor: 1500,
+        occurredOn: '2026-12-05',
+      });
+      await repos.splits.create({
+        accountId: bank.id,
+        totalMinor: -5000,
+        occurredOn: '2026-12-05',
+        lines: [{ amountMinor: -2000 }, { amountMinor: -3000 }],
+      });
+      await repos.transactions.createTransfer({
+        fromAccountId: bank.id,
+        toAccountId: cash.id,
+        amountMinor: 7000,
+        occurredOn: '2026-12-05',
+      });
+      await repos.transactions.create({
+        accountId: investment.id,
+        amountMinor: -9000,
+        occurredOn: '2026-12-05',
+      });
+      const totals = await repos.reports.getMonthTotals('2026-12');
+      expect(totals).toMatchObject({ incomeMinor: 1500, expenseMinor: 6000, netMinor: -4500 });
+      expect(
+        (await repos.reports.getCategoryBreakdown('2026-12')).reduce(
+          (sum, row) => sum + row.totalMinor,
+          0,
+        ),
+      ).toBe(6000);
+      expect(await repos.reports.getTrendSeries('2026-12', 1)).toMatchObject([
+        { incomeMinor: 1500, expenseMinor: 6000 },
+      ]);
+      expect(
+        (await repos.reports.getTopMerchants('2026-12')).reduce(
+          (sum, row) => sum + row.totalMinor,
+          0,
+        ),
+      ).toBe(6000);
+
+      const agreement = await repos.housing.createAgreement({
+        propertyName: 'Flat 4B',
+        occupancyType: 'rental',
+      });
+      await repos.housing.createDeposit({
+        agreementId: agreement.id,
+        depositType: 'security',
+        paidMinor: 10000,
+      });
+      await repos.housing.createDeposit({
+        agreementId: agreement.id,
+        depositType: 'prepaid_rent',
+        paidMinor: 5000,
+      });
+      expect(await repos.housing.getReport('2026-12')).toMatchObject({
+        refundableDepositAssetMinor: 10000,
+        prepaidRentAssetMinor: 5000,
+        billedMinor: 0,
+      });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('stores split transactions only when child amounts balance exactly', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const account = await repos.accounts.create({ name: 'Split account', type: 'bank' });
+      await expect(
+        repos.splits.create({
+          accountId: account.id,
+          totalMinor: -1000,
+          occurredOn: '2026-12-10',
+          lines: [{ amountMinor: -400 }, { amountMinor: -500 }],
+        }),
+      ).rejects.toThrow(ValidationError);
+      const split = await repos.splits.create({
+        accountId: account.id,
+        totalMinor: -1000,
+        occurredOn: '2026-12-10',
+        lines: [{ amountMinor: -400 }, { amountMinor: -600 }],
+      });
+      expect(split.lines.reduce((sum, line) => sum + line.amountMinor, 0)).toBe(
+        split.group.totalMinor,
+      );
+      expect((await repos.splits.getById(split.group.id))?.lines).toHaveLength(2);
+    } finally {
+      await conn.close();
+    }
+  });
+
   it('writes exactly one change_log row per mutation and preserves soft-deleted rows', async () => {
     const conn = await openNodeSqliteConnection(':memory:');
     try {
       const repos = makeContext(conn);
       const foodCatId = '0192f0c4-0000-7000-8000-000000000309';
-      const otherCatId = '0192f0c4-0000-7000-8000-000000000310';
 
       const acc = await repos.accounts.create({
         name: 'HDFC',
@@ -61,18 +312,30 @@ describe('SQLite repositories and change_log invariants', () => {
       expect(allChanges).toHaveLength(4);
       expect(allChanges[3]?.op).toBe('delete');
 
-      // Reassign category on delete
+      // Reassign a custom category on delete; built-in catalog entries are immutable.
+      const temporaryCategory = await repos.categories.create({
+        name: 'Temporary',
+        kind: 'expense',
+      });
+      const replacementCategory = await repos.categories.create({
+        name: 'Replacement',
+        kind: 'expense',
+      });
       const tx2 = await repos.transactions.create({
         accountId: acc.id,
-        categoryId: foodCatId,
+        categoryId: temporaryCategory.id,
         amountMinor: -20000,
         occurredOn: '2026-12-06',
         merchant: 'Zomato',
       });
-      await expect(repos.categories.softDelete(foodCatId)).rejects.toThrow(ValidationError);
-      await repos.categories.softDelete(foodCatId, { reassignToCategoryId: otherCatId });
+      await expect(repos.categories.softDelete(temporaryCategory.id)).rejects.toThrow(
+        ValidationError,
+      );
+      await repos.categories.softDelete(temporaryCategory.id, {
+        reassignToCategoryId: replacementCategory.id,
+      });
       const reassigned = await repos.transactions.getById(tx2.id);
-      expect(reassigned?.categoryId).toBe(otherCatId);
+      expect(reassigned?.categoryId).toBe(replacementCategory.id);
     } finally {
       await conn.close();
     }

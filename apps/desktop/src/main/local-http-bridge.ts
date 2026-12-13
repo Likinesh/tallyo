@@ -168,9 +168,39 @@ export async function startLocalBridgeServer(options: {
         return service.goals.contribute(args[0] as string, args[1] as number);
       case 'reports.getDashboard':
         return service.reports.getDashboard(args[0] as string);
-      case 'reports.getCanvas':
-        return service.reports.getCanvas(args[0] as string | undefined);
-      case 'ai.suggestCategory':
+  case 'reports.getCanvas':
+    return service.reports.getCanvas(args[0] as string | undefined);
+  case 'housing.listAgreements':
+    return service.housing.listAgreements();
+  case 'housing.createAgreement':
+    return service.housing.createAgreement(args[0] as Parameters<typeof service.housing.createAgreement>[0]);
+  case 'housing.updateAgreement':
+    return service.housing.updateAgreement(args[0] as string, args[1] as Parameters<typeof service.housing.updateAgreement>[1]);
+  case 'housing.createChargeDefinition':
+    return service.housing.createChargeDefinition(args[0] as Parameters<typeof service.housing.createChargeDefinition>[0]);
+  case 'housing.listChargeDefinitions':
+    return service.housing.listChargeDefinitions(args[0] as string);
+  case 'housing.createDraftBill':
+    return service.housing.createDraftBill(args[0] as Parameters<typeof service.housing.createDraftBill>[0]);
+  case 'housing.replaceDraftBillItems':
+    return service.housing.replaceDraftBillItems(args[0] as string, args[1] as Parameters<typeof service.housing.replaceDraftBillItems>[1]);
+  case 'housing.listBills':
+    return service.housing.listBills(args[0] as string);
+  case 'housing.listBillItems':
+    return service.housing.listBillItems(args[0] as string);
+  case 'housing.issueBill':
+    return service.housing.issueBill(args[0] as string);
+  case 'housing.recordPayment':
+    return service.housing.recordPayment(args[0] as Parameters<typeof service.housing.recordPayment>[0]);
+  case 'housing.listPayments':
+    return service.housing.listPayments(args[0] as string);
+  case 'housing.createDeposit':
+    return service.housing.createDeposit(args[0] as Parameters<typeof service.housing.createDeposit>[0]);
+  case 'housing.applyPrepaidRentCredit':
+    return service.housing.applyPrepaidRentCredit(args[0] as Parameters<typeof service.housing.applyPrepaidRentCredit>[0]);
+  case 'housing.listDeposits':
+    return service.housing.listDeposits(args[0] as string);
+  case 'ai.suggestCategory':
         return service.ai.suggestCategory(args[0] as string, args[1] as number);
       case 'ai.parseNaturalLanguage':
         return service.ai.parseNaturalLanguage(args[0] as string);

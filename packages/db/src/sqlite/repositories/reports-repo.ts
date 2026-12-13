@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, ne, sql } from 'drizzle-orm';
 import { MonthKeySchema, ValidationError, getMonthRange, shiftMonthKey } from '@tallyo/core';
-import { categoriesTable, transactionsTable } from '../schema.js';
+import { accountsTable, categoriesTable, transactionsTable } from '../schema.js';
 import type { TallyoSqliteDb } from '../connection.js';
 
 /** Aggregated income, expense, and net totals for a calendar month. */
@@ -58,9 +58,11 @@ export function createReportsRepo(db: TallyoSqliteDb) {
           txCount: sql<number>`count(*)`.as('tx_count'),
         })
         .from(transactionsTable)
+        .innerJoin(accountsTable, eq(transactionsTable.accountId, accountsTable.id))
         .where(
           and(
             isNull(transactionsTable.deletedAt),
+            ne(accountsTable.type, 'investment'),
             isNull(transactionsTable.transferGroupId),
             gte(transactionsTable.occurredOn, start),
             lte(transactionsTable.occurredOn, end),
@@ -99,10 +101,12 @@ export function createReportsRepo(db: TallyoSqliteDb) {
           txCount: sql<number>`count(*)`.as('tx_count'),
         })
         .from(transactionsTable)
+        .innerJoin(accountsTable, eq(transactionsTable.accountId, accountsTable.id))
         .leftJoin(categoriesTable, eq(transactionsTable.categoryId, categoriesTable.id))
         .where(
           and(
             isNull(transactionsTable.deletedAt),
+            ne(accountsTable.type, 'investment'),
             isNull(transactionsTable.transferGroupId),
             gte(transactionsTable.occurredOn, start),
             lte(transactionsTable.occurredOn, end),
@@ -147,9 +151,11 @@ export function createReportsRepo(db: TallyoSqliteDb) {
             ),
         })
         .from(transactionsTable)
+        .innerJoin(accountsTable, eq(transactionsTable.accountId, accountsTable.id))
         .where(
           and(
             isNull(transactionsTable.deletedAt),
+            ne(accountsTable.type, 'investment'),
             isNull(transactionsTable.transferGroupId),
             gte(transactionsTable.occurredOn, start),
             lte(transactionsTable.occurredOn, end),
@@ -193,9 +199,11 @@ export function createReportsRepo(db: TallyoSqliteDb) {
           txCount: sql<number>`count(*)`.as('tx_count'),
         })
         .from(transactionsTable)
+        .innerJoin(accountsTable, eq(transactionsTable.accountId, accountsTable.id))
         .where(
           and(
             isNull(transactionsTable.deletedAt),
+            ne(accountsTable.type, 'investment'),
             isNull(transactionsTable.transferGroupId),
             gte(transactionsTable.occurredOn, start),
             lte(transactionsTable.occurredOn, end),

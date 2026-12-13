@@ -113,6 +113,9 @@ export function createCategoriesRepo(ctx: RepoContext) {
         if (!existing) {
           throw new NotFoundError('Category', id);
         }
+        if (existing.isSystem) {
+          throw new ConflictError('System categories are managed by the canonical catalog');
+        }
 
         const nextParentId = patch.parentId !== undefined ? patch.parentId : existing.parentId;
         if (nextParentId === id) {
@@ -130,6 +133,9 @@ export function createCategoriesRepo(ctx: RepoContext) {
           }
           if (parent.parentId !== null) {
             throw new ValidationError('Categories support at most one level of nesting');
+          }
+          if (parent.kind !== existing.kind) {
+            throw new ValidationError('Subcategory kind must match parent category kind');
           }
         }
 
@@ -182,6 +188,9 @@ export function createCategoriesRepo(ctx: RepoContext) {
         const existing = rows[0];
         if (!existing) {
           throw new NotFoundError('Category', id);
+        }
+        if (existing.isSystem) {
+          throw new ConflictError('System categories are managed by the canonical catalog');
         }
 
         const childRows = await tx

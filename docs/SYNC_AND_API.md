@@ -5,6 +5,8 @@ Clients push local changes and pull remote changes over HTTPS. The server is sta
 ## Conventions
 
 - Base path `/api`, JSON bodies, UTF-8, ISO dates, amounts as integer minor units.
+- **Privacy boundary:** HTTPS protects sync data in transit, but sync changes are ordinary JSON and the server stores readable payloads. The encrypted local SQLite vault and encrypted backups do not make cloud sync end-to-end encrypted. Tallyo does not currently implement end-to-end encryption for sync.
+- Housing agreements, bills, payments, and deposit/prepaid-rent records are currently local-vault only; they are not present in the client sync allowlist or sync snapshot workflow.
 - All bodies validated with Zod schemas exported from `packages/sync` and shared by client and server.
 - Errors use `{ "error": { "code": "string", "message": "string" } }` with the right HTTP status.
 - Every request after sign-in sends `Authorization: Bearer <token>` and `X-Device-Id: <uuid>`.
