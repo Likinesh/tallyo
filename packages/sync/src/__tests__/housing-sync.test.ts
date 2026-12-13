@@ -312,5 +312,36 @@ describe('housing & split group two-device sync convergence', () => {
     expect(conflictPush.conflictWarnings).toHaveLength(1);
     expect(conflictPush.conflictWarnings?.[0]?.field).toBe('amountMinor');
     expect(conflictPush.conflictWarnings?.[0]?.resolution).toBe('applied_incoming_flagged');
+
+    // Also verify SyncClient retains conflictWarnings and allows dismissing them.
+    const deviceC = '0192f0c4-0000-7000-8000-0000000000c2';
+    const connClient = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = createRepositories({
+        db: connClient.db,
+        deviceId: deviceC,
+        clock: createFixedClock(1765100005000),
+        generateId: () => `id-${Math.random()}`,
+      });
+      const client = new SyncClient({
+        db: connClient.db,
+        deviceId: deviceC,
+        transport: createInProcessSyncTransport({
+          db: pgDb,
+          userId: 'user-housing-sync',
+          deviceId: deviceC,
+        }),
+        now: () => 1765100006000,
+      });
+      await client.syncNow();
+      await repos.transactions.update(txId, { amountMinor: -99_000 });
+      await client.syncNow();
+      expect(client.getStatus().conflictWarnings).toBeDefined();
+      expect(client.getStatus().conflictWarnings?.length).toBeGreaterThanOrEqual(1);
+      client.dismissConflictWarnings();
+      expect(client.getStatus().conflictWarnings).toEqual([]);
+    } finally {
+      await connClient.close();
+    }
   });
 });

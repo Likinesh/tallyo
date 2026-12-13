@@ -1,0 +1,611 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  formatDate,
+  formatMoney,
+  parseMoney,
+  toLocalDateString,
+  type Account,
+  type Category,
+} from '@tallyo/core';
+import type { TallyoClientBridge } from '@tallyo/ui';
+
+/** Modal composer for exact-balanced split transactions across multiple categories (Phase 3/4 parity). */
+export function SplitTransactionModal(props: {
+  open: boolean;
+  bridge: TallyoClientBridge;
+  accounts: readonly Account[];
+  categories: readonly Category[];
+  onClose: () => void;
+  onStatus: (msg: string) => void;
+  onError: (err: unknown) => void;
+}) {
+  const qc = useQueryClient();
+  const [accountId, setAccountId] = useState(props.accounts[0]?.id ?? '');
+  const [merchant, setMerchant] = useState('');
+  const [occurredOn, setOccurredOn] = useState(
+    toLocalDateString(Date.now(), -new Date().getTimezoneOffset()),
+  );
+  const [totalRupees, setTotalRupees] = useState('');
+  const [note, setNote] = useState('');
+  const [lines, setLines] = useState<
+    Array<{ categoryId: string; amountRupees: string; note: string }>
+  >([
+    { categoryId: '', amountRupees: '', note: '' },
+    { categoryId: '', amountRupees: '', note: '' },
+  ]);
+
+  if (!props.open) return null;
+
+  const targetAccountId = accountId || props.accounts[0]?.id || '';
+  const totalMinor = totalRupees.trim() ? -Math.abs(parseMoney(totalRupees)) : 0;
+  const allocatedMinor = lines.reduce(
+    (sum, line) => sum + (line.amountRupees.trim() ? -Math.abs(parseMoney(line.amountRupees)) : 0),
+    0,
+  );
+  const remainingMinor = totalMinor - allocatedMinor;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!props.bridge.splits) {
+      props.onError(new Error('Split transactions require an updated local bridge.'));
+      return;
+    }
+    if (totalMinor === 0 || remainingMinor !== 0) {
+      props.onError(new Error('Split line amounts must balance exactly to the source total.'));
+      return;
+    }
+    try {
+      await props.bridge.splits.create({
+        accountId: targetAccountId,
+        totalMinor,
+        occurredOn,
+        merchant: merchant.trim() || null,
+        note: note.trim() || null,
+        lines: lines.map((line) => ({
+          categoryId: line.categoryId || null,
+          amountMinor: -Math.abs(parseMoney(line.amountRupees || '0')),
+          note: line.note.trim() || null,
+        })),
+      });
+      await qc.invalidateQueries();
+      props.onStatus('Split transaction created across categories.');
+      props.onClose();
+    } catch (err) {
+      props.onError(err);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create Split Transaction"
+    >
+      <form
+        onSubmit={submit}
+        className="card max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto"
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-bold text-ink">Split Transaction</h3>
+            <p className="text-xs text-ink-muted">
+              Allocates one receipt or transfer payment across multiple categories without
+              double-counting.
+            </p>
+          </div>
+          <button type="button" onClick={props.onClose} className="btn btn-secondary text-xs">
+            Close
+          </button>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-xs text-ink-muted">
+            Account
+            <select
+              value={targetAccountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="input mt-1 text-sm"
+            >
+              {props.accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-ink-muted">
+            Date
+            <input
+              type="date"
+              value={occurredOn}
+              onChange={(e) => setOccurredOn(e.target.value)}
+              className="input mt-1 text-sm"
+              required
+            />
+          </label>
+          <label className="text-xs text-ink-muted">
+            Merchant / Payee
+            <input
+              type="text"
+              value={merchant}
+              onChange={(e) => setMerchant(e.target.value)}
+              placeholder="e.g. Noida Boys PG / Multiplex"
+              className="input mt-1 text-sm"
+            />
+          </label>
+          <label className="text-xs text-ink-muted">
+            Total Outflow (₹)
+            <input
+              type="text"
+              value={totalRupees}
+              onChange={(e) => setTotalRupees(e.target.value)}
+              placeholder="12000.00"
+              className="input mt-1 text-sm"
+              required
+            />
+          </label>
+        </div>
+
+        <label className="block text-xs text-ink-muted">
+          Group Note
+          <input
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Optional context for all split lines"
+            className="input mt-1 text-sm"
+          />
+        </label>
+
+        <div className="space-y-2 rounded-lg border border-line-subtle bg-raised p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-ink">Split Lines ({lines.length})</span>
+            <span
+              className={
+                remainingMinor === 0
+                  ? 'text-positive font-semibold'
+                  : 'text-warn-text font-semibold'
+              }
+            >
+              Remaining to allocate: {formatMoney(Math.abs(remainingMinor))}
+            </span>
+          </div>
+          {lines.map((line, index) => (
+            <div key={index} className="grid gap-2 sm:grid-cols-12">
+              <select
+                value={line.categoryId}
+                onChange={(e) =>
+                  setLines((prev) =>
+                    prev.map((row, i) =>
+                      i === index ? { ...row, categoryId: e.target.value } : row,
+                    ),
+                  )
+                }
+                className="input text-xs sm:col-span-5"
+              >
+                <option value="">Uncategorized</option>
+                {props.categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={line.amountRupees}
+                onChange={(e) =>
+                  setLines((prev) =>
+                    prev.map((row, i) =>
+                      i === index ? { ...row, amountRupees: e.target.value } : row,
+                    ),
+                  )
+                }
+                placeholder="Amount ₹"
+                className="input text-xs sm:col-span-3"
+                required
+              />
+              <input
+                type="text"
+                value={line.note}
+                onChange={(e) =>
+                  setLines((prev) =>
+                    prev.map((row, i) => (i === index ? { ...row, note: e.target.value } : row)),
+                  )
+                }
+                placeholder="Line note"
+                className="input text-xs sm:col-span-3"
+              />
+              {lines.length > 2 ? (
+                <button
+                  type="button"
+                  onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
+                  className="text-xs text-danger hover:underline sm:col-span-1"
+                >
+                  ×
+                </button>
+              ) : null}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() =>
+              setLines((prev) => [...prev, { categoryId: '', amountRupees: '', note: '' }])
+            }
+            className="btn btn-secondary text-xs"
+          >
+            + Add Split Line
+          </button>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={props.onClose} className="btn btn-secondary text-sm">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={remainingMinor !== 0 || totalMinor === 0}
+            className="btn btn-primary text-sm"
+          >
+            Save Balanced Split
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Unified Financial Calendar panel (Brief 20). */
+export function FinancialCalendarPanel(props: {
+  bridge: TallyoClientBridge;
+  selectedMonth: string;
+}) {
+  const calendarQuery = useQuery({
+    queryKey: ['calendar', props.selectedMonth],
+    queryFn: () => props.bridge.reports.getCalendar?.(props.selectedMonth) ?? Promise.resolve([]),
+  });
+  const events = calendarQuery.data ?? [];
+
+  return (
+    <section className="space-y-4" aria-label="Financial Calendar">
+      <header>
+        <h2 className="text-2xl font-bold">Financial Calendar ({props.selectedMonth})</h2>
+        <p className="mt-1 text-sm text-ink-muted">
+          Upcoming recurring schedules, rent invoices, and due dates — kept distinct from payment
+          settlement dates.
+        </p>
+      </header>
+
+      <div className="card space-y-2">
+        {events.length === 0 ? (
+          <p className="text-sm text-ink-muted">
+            No scheduled bills, rent due dates, or recurring events found for {props.selectedMonth}.
+          </p>
+        ) : (
+          events.map((evt) => (
+            <div
+              key={evt.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-sm"
+            >
+              <div>
+                <div className="font-semibold text-ink">{evt.title}</div>
+                <div className="text-xs text-ink-muted">
+                  {formatDate(evt.date)} · {evt.detail}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="pill text-xs">{evt.status}</span>
+                <span className="num font-semibold">{formatMoney(evt.amountMinor)}</span>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Cashflow Analysis panel (Brief 06) excluding own-account transfers and investment movements. */
+export function CashflowAnalysisPanel(props: {
+  bridge: TallyoClientBridge;
+  selectedMonth: string;
+}) {
+  const cashflowQuery = useQuery({
+    queryKey: ['cashflow', props.selectedMonth],
+    queryFn: () => props.bridge.reports.getCashflow?.(props.selectedMonth) ?? Promise.resolve(null),
+  });
+  const data = cashflowQuery.data;
+
+  return (
+    <section className="space-y-4" aria-label="Cashflow Analysis">
+      <header>
+        <h2 className="text-2xl font-bold">Cashflow Analysis ({props.selectedMonth})</h2>
+        <p className="mt-1 text-sm text-ink-muted">
+          Actual and projected inflow/outflow plus essential vs discretionary mix, excluding
+          transfers and investments.
+        </p>
+      </header>
+
+      {data ? (
+        <>
+          <div className="grid gap-4 md:grid-cols-4">
+            <div className="card">
+              <div className="kpi-label">Actual Inflow</div>
+              <div className="kpi-value mt-1 text-positive">
+                {formatMoney(data.actualIncomeMinor)}
+              </div>
+              <div className="mt-1 text-xs text-ink-muted">
+                Projected: {formatMoney(data.projectedIncomeMinor)}
+              </div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">Actual Outflow</div>
+              <div className="kpi-value mt-1">{formatMoney(data.actualOutflowMinor)}</div>
+              <div className="mt-1 text-xs text-ink-muted">
+                Projected: {formatMoney(data.projectedOutflowMinor)}
+              </div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">Essential Spend</div>
+              <div className="kpi-value mt-1">{formatMoney(data.essentialOutflowMinor)}</div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">Discretionary Spend</div>
+              <div className="kpi-value mt-1">{formatMoney(data.discretionaryOutflowMinor)}</div>
+            </div>
+          </div>
+
+          <div className="card space-y-2">
+            <h3 className="font-semibold text-ink">Top Cashflow Groups</h3>
+            {data.byGroup.length === 0 ? (
+              <p className="text-xs text-ink-muted">
+                No posted inflows or outflows in this period.
+              </p>
+            ) : (
+              data.byGroup.map((row) => (
+                <div
+                  key={`${row.kind}-${row.label}`}
+                  className="flex items-center justify-between border-b border-line-subtle py-2 text-sm last:border-b-0"
+                >
+                  <span>
+                    {row.label} <span className="text-xs text-ink-muted">({row.kind})</span>
+                  </span>
+                  <span className="num font-semibold">{formatMoney(row.amountMinor)}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="card text-sm text-ink-muted">Calculating cashflow…</div>
+      )}
+    </section>
+  );
+}
+
+/** Local encrypted Receipt & Document Vault browser (Brief 16). */
+export function DocumentVaultPanel(props: { bridge: TallyoClientBridge }) {
+  const [search, setSearch] = useState('');
+  const vaultQuery = useQuery({
+    queryKey: ['receipts-vault'],
+    queryFn: () => props.bridge.receipts.listAll?.(100) ?? Promise.resolve([]),
+  });
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const all = vaultQuery.data ?? [];
+    if (!q) return all;
+    return all.filter(
+      (r) =>
+        (r.extractedText ?? '').toLowerCase().includes(q) ||
+        (r.transactionId ?? '').toLowerCase().includes(q),
+    );
+  }, [vaultQuery.data, search]);
+
+  return (
+    <section className="space-y-4" aria-label="Document and Receipt Vault">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-2xl font-bold">Document &amp; Receipt Vault</h2>
+          <p className="mt-1 text-sm text-ink-muted">
+            Receipts stay strictly local in your encrypted SQLite vault (excluded from cloud sync).
+          </p>
+        </div>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search OCR text or transaction ID…"
+          className="input max-w-xs text-sm"
+        />
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="card text-sm text-ink-muted">
+          No receipts stored in the vault yet. Attach one when creating or editing a transaction.
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-3">
+          {rows.map((item) => (
+            <div key={item.id} className="card space-y-2">
+              {item.thumbnailDataUrl || item.imageBytes ? (
+                <img
+                  src={
+                    item.thumbnailDataUrl ??
+                    `data:image/jpeg;base64,${String(item.imageBytes ?? '')}`
+                  }
+                  alt="Stored receipt"
+                  className="h-36 w-full rounded border border-line-subtle bg-raised object-contain"
+                />
+              ) : null}
+              <div className="text-xs font-semibold text-ink">
+                Tx: {item.transactionId ?? 'Unlinked'}
+              </div>
+              <div className="line-clamp-3 text-xs text-ink-muted">
+                {item.extractedText ?? 'No OCR text extracted'}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Reversible legacy-category migration & 06d historical housing review queue (Phase 4). */
+export function LegacyMigrationPanel(props: {
+  bridge: TallyoClientBridge;
+  onStatus: (msg: string) => void;
+  onError: (err: unknown) => void;
+}) {
+  const qc = useQueryClient();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const previewQuery = useQuery({
+    queryKey: ['legacy-migration-preview'],
+    queryFn: () =>
+      props.bridge.migration?.previewLegacyCategories() ??
+      Promise.resolve({
+        totalTransactionsScanned: 0,
+        candidateCount: 0,
+        highConfidenceCount: 0,
+        reviewRequiredCount: 0,
+        items: [],
+      }),
+  });
+
+  const reconciliationQuery = useQuery({
+    queryKey: ['housing-06d-reconciliation'],
+    queryFn: () =>
+      props.bridge.migration?.listHistoricalHousingReconciliation() ?? Promise.resolve([]),
+  });
+
+  const items = previewQuery.data?.items ?? [];
+  const reconciliationRows = reconciliationQuery.data ?? [];
+
+  const applySafeMappings = async () => {
+    if (!props.bridge.migration) return;
+    const eligible = items.filter(
+      (row) =>
+        row.suggestion.targetCategoryId !== null &&
+        (selectedIds.size === 0 ? !row.suggestion.needsReview : selectedIds.has(row.transactionId)),
+    );
+    if (eligible.length === 0) {
+      props.onStatus('No mapped candidates selected to apply.');
+      return;
+    }
+    try {
+      const res = await props.bridge.migration.applyLegacyCategoryBatch(
+        eligible.map((row) => ({
+          transactionId: row.transactionId,
+          categoryId: row.suggestion.targetCategoryId ?? '',
+        })),
+      );
+      setSelectedIds(new Set());
+      await qc.invalidateQueries();
+      props.onStatus(`Updated ${res.updatedCount} transactions via reversible migration batch.`);
+    } catch (err) {
+      props.onError(err);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="card space-y-3" aria-label="Legacy Taxonomy Migration Queue">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold text-ink">
+              Legacy Category Review &amp; Migration Queue ({previewQuery.data?.candidateCount ?? 0}
+              )
+            </h3>
+            <p className="text-xs text-ink-muted">
+              Reviews ambiguous legacy labels (Food, Extra, Travel, Gift, Savings, 1RK GGN, Noida
+              PG) without silent mutation.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={applySafeMappings}
+            disabled={items.length === 0}
+            className="btn btn-primary text-xs"
+          >
+            {selectedIds.size > 0 ? `Apply Selected (${selectedIds.size})` : 'Apply Safe Mappings'}
+          </button>
+        </div>
+
+        {items.length === 0 ? (
+          <p className="text-xs text-ink-muted">
+            All scanned ledger transactions already use v4 canonical categories.
+          </p>
+        ) : (
+          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+            {items.slice(0, 50).map((row) => (
+              <label
+                key={row.transactionId}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs"
+              >
+                <span className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(row.transactionId)}
+                    onChange={(e) => {
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(row.transactionId);
+                        else next.delete(row.transactionId);
+                        return next;
+                      });
+                    }}
+                  />
+                  <span>
+                    <strong>{row.merchant || row.note || row.currentCategoryName}</strong> ·{' '}
+                    {formatDate(row.occurredOn)} · {formatMoney(row.amountMinor)}
+                  </span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="pill">{row.currentCategoryName}</span>
+                  <span>→</span>
+                  <span
+                    className={row.suggestion.needsReview ? 'pill pill-amber' : 'pill pill-gold'}
+                  >
+                    {row.suggestion.targetCategoryLabel}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card space-y-2" aria-label="Historical Housing Reconciliation Queue">
+        <h3 className="font-semibold text-ink">
+          Gurugram 1RK Historical Reconciliation Queue (06d)
+        </h3>
+        <p className="text-xs text-ink-muted">
+          Combined historical rent + utility payments preserved for explicit line allocation after
+          billing confirmation.
+        </p>
+        <div className="space-y-2">
+          {reconciliationRows.map((row) => (
+            <div
+              key={row.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs"
+            >
+              <div>
+                <div className="font-semibold text-ink">
+                  {row.paymentDate} · {row.propertyName} ({row.paidBy})
+                </div>
+                <div className="text-ink-muted">{row.note}</div>
+              </div>
+              <div className="text-right">
+                <div className="num font-semibold">{formatMoney(row.amountPaidMinor)}</div>
+                <div className="pill pill-amber mt-1">{row.reviewStatus}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

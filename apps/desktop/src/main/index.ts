@@ -27,13 +27,17 @@ import {
 import type { KeychainProvider } from '@tallyo/db/node';
 import { sanitizeErrorForReporting } from '@tallyo/ui';
 import {
+  HousingMeterReadingSchema,
+  HousingPaymentAllocateSchema,
   IPC_CHANNELS,
   assertBoundedIpcArguments,
   ImportCsvArgsSchema,
   ImportCsvCustomArgsSchema,
   LocalNotificationSchema,
+  MigrationApplyDecisionSchema,
   parseIpcArguments,
   ReceiptAttachSchema,
+  SplitCreateSchema,
 } from '../shared/ipc.js';
 import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
 import { DailyBackupScheduler } from './daily-backup-scheduler.js';
@@ -199,6 +203,13 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   handleTrusted(IPC_CHANNELS.RECEIPT_REMOVE, (_event, transactionId: string) =>
     service.receipts.removeByTransactionId(transactionId),
   );
+  handleTrusted(IPC_CHANNELS.RECEIPT_LIST_ALL, (_event, limit?: number) =>
+    service.receipts.listAll?.(limit),
+  );
+  handleTrusted(IPC_CHANNELS.SPLITS_CREATE, (_event, rawInput: unknown) =>
+    service.splits?.create(SplitCreateSchema.parse(rawInput)),
+  );
+  handleTrusted(IPC_CHANNELS.SPLITS_GET, (_event, id: string) => service.splits?.getById(id));
 
   ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_LIST, () => service.merchantRules.list());
   ipcMain.handle(IPC_CHANNELS.MERCHANT_RULES_UPSERT, (_e, input) =>
@@ -244,21 +255,74 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   ipcMain.handle(IPC_CHANNELS.REPORTS_CANVAS, (_e, scopeMonth?: string) =>
     service.reports.getCanvas(scopeMonth),
   );
+  handleTrusted(IPC_CHANNELS.REPORTS_CASHFLOW, (_e, month: string) =>
+    service.reports.getCashflow?.(month),
+  );
+  handleTrusted(IPC_CHANNELS.REPORTS_CALENDAR, (_e, month: string) =>
+    service.reports.getCalendar?.(month),
+  );
   ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENTS_LIST, () => service.housing.listAgreements());
-  ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENT_CREATE, (_e, input) => service.housing.createAgreement(input));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, (_e, id: string, input) => service.housing.updateAgreement(id, input));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_CHARGES_LIST, (_e, agreementId: string) => service.housing.listChargeDefinitions(agreementId));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_CHARGE_CREATE, (_e, input) => service.housing.createChargeDefinition(input));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_BILLS_LIST, (_e, agreementId: string) => service.housing.listBills(agreementId));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_CREATE, (_e, input) => service.housing.createDraftBill(input));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST, (_e, billId: string) => service.housing.listBillItems(billId));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ITEMS_REPLACE, (_e, billId: string, items) => service.housing.replaceDraftBillItems(billId, items));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ISSUE, (_e, billId: string) => service.housing.issueBill(billId));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_PAYMENTS_LIST, (_e, billId: string) => service.housing.listPayments(billId));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_PAYMENT_CREATE, (_e, input) => service.housing.recordPayment(input));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_DEPOSITS_LIST, (_e, agreementId: string) => service.housing.listDeposits(agreementId));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_DEPOSIT_CREATE, (_e, input) => service.housing.createDeposit(input));
-  ipcMain.handle(IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY, (_e, input) => service.housing.applyPrepaidRentCredit(input));
+  ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENT_CREATE, (_e, input) =>
+    service.housing.createAgreement(input),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, (_e, id: string, input) =>
+    service.housing.updateAgreement(id, input),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_IMPORT_PRESETS, () =>
+    service.housing.importRecommendedAgreements?.(),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_CHARGES_LIST, (_e, agreementId: string) =>
+    service.housing.listChargeDefinitions(agreementId),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_CHARGE_CREATE, (_e, input) =>
+    service.housing.createChargeDefinition(input),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_METER_READINGS_LIST, (_e, chargeDefinitionId: string) =>
+    service.housing.listMeterReadings?.(chargeDefinitionId),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_METER_READING_RECORD, (_e, rawInput: unknown) =>
+    service.housing.recordMeterReading?.(HousingMeterReadingSchema.parse(rawInput)),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILLS_LIST, (_e, agreementId: string) =>
+    service.housing.listBills(agreementId),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_CREATE, (_e, input) =>
+    service.housing.createDraftBill(input),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST, (_e, billId: string) =>
+    service.housing.listBillItems(billId),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ITEMS_REPLACE, (_e, billId: string, items) =>
+    service.housing.replaceDraftBillItems(billId, items),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ISSUE, (_e, billId: string) =>
+    service.housing.issueBill(billId),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_PAYMENTS_LIST, (_e, billId: string) =>
+    service.housing.listPayments(billId),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_PAYMENT_CREATE, (_e, input) =>
+    service.housing.recordPayment(input),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_PAYMENT_ALLOCATE, (_e, rawInput: unknown) =>
+    service.housing.allocatePayment?.(HousingPaymentAllocateSchema.parse(rawInput)),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_DEPOSITS_LIST, (_e, agreementId: string) =>
+    service.housing.listDeposits(agreementId),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_DEPOSIT_CREATE, (_e, input) =>
+    service.housing.createDeposit(input),
+  );
+  ipcMain.handle(IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY, (_e, input) =>
+    service.housing.applyPrepaidRentCredit(input),
+  );
+  handleTrusted(IPC_CHANNELS.MIGRATION_PREVIEW, () => service.migration?.previewLegacyCategories());
+  handleTrusted(IPC_CHANNELS.MIGRATION_APPLY, (_e, rawDecisions: unknown) =>
+    service.migration?.applyLegacyCategoryBatch(MigrationApplyDecisionSchema.parse(rawDecisions)),
+  );
+  handleTrusted(IPC_CHANNELS.MIGRATION_HOUSING_RECONCILIATION, () =>
+    service.migration?.listHistoricalHousingReconciliation(),
+  );
 
   ipcMain.handle(IPC_CHANNELS.AI_SUGGEST_CATEGORY, (_e, merchant: string, amountMinor: number) =>
     service.ai.suggestCategory(merchant, amountMinor),
@@ -283,6 +347,7 @@ function registerIpcHandlers(service: DesktopBackendService): void {
 
   ipcMain.handle(IPC_CHANNELS.SYNC_STATUS, () => service.sync.getStatus());
   ipcMain.handle(IPC_CHANNELS.SYNC_NOW, () => service.sync.syncNow());
+  handleTrusted(IPC_CHANNELS.SYNC_DISMISS_WARNINGS, () => service.sync.dismissConflictWarnings?.());
 
   ipcMain.handle(IPC_CHANNELS.BACKUP_EXPORT, (_e, passphrase: string) =>
     service.exportEncryptedBackupBase64(passphrase),
@@ -349,6 +414,12 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   );
   handleTrusted(IPC_CHANNELS.AUTH_DEVICE_REVOKE, (_e, id: string) => service.auth.revokeDevice(id));
   handleTrusted(IPC_CHANNELS.AUTH_SIGN_OUT_EVERYWHERE, () => service.auth.signOutEverywhere());
+  handleTrusted(IPC_CHANNELS.AUTH_PAIRING_CREATE, (_e, oneTimeCode: string) =>
+    service.auth.createPairingCode?.(oneTimeCode),
+  );
+  handleTrusted(IPC_CHANNELS.AUTH_PAIRING_VERIFY, (_e, qrText: string, code: string) =>
+    service.auth.verifyPairingCode?.(qrText, code),
+  );
 }
 
 async function createMainWindow(): Promise<BrowserWindow> {

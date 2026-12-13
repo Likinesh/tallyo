@@ -44,6 +44,14 @@ test('Housing Manager keeps suggested billing unconfirmed and honors due-date se
     await expect(page.getByText(/Billing convention updated/)).toBeVisible();
     await expect(page.getByText('Due date', { exact: true })).toBeVisible();
     await expect(page.getByText('Not set', { exact: true })).toHaveCount(0);
+
+    // Verify new v4 command screens navigate cleanly without errors
+    await page.getByTestId('nav-calendar').click();
+    await expect(page.getByRole('heading', { name: /Financial Calendar/ })).toBeVisible();
+    await page.getByTestId('nav-cashflow').click();
+    await expect(page.getByRole('heading', { name: /Cashflow Analysis/ })).toBeVisible();
+    await page.getByTestId('nav-vault').click();
+    await expect(page.getByRole('heading', { name: /Document & Receipt Vault/ })).toBeVisible();
   } finally {
     await viteServer.close();
     await bridge.close();

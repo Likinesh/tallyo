@@ -625,4 +625,77 @@ describe('SQLite repositories and change_log invariants', () => {
       await conn.close();
     }
   });
+
+  it('previews and applies legacy category migration, lists receipts, and idempotently imports housing presets', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const bank = await repos.accounts.create({ name: 'Main Bank', type: 'bank' });
+      const legacyFood = await repos.categories.create({ name: 'Food', kind: 'expense' });
+      const legacyExtra = await repos.categories.create({ name: 'Extra', kind: 'expense' });
+
+      const curdTx = await repos.transactions.create({
+        accountId: bank.id,
+        categoryId: legacyFood.id,
+        amountMinor: -2000,
+        occurredOn: '2026-08-25',
+        merchant: 'Curd',
+        note: 'Curd',
+      });
+      const zeptoTx = await repos.transactions.create({
+        accountId: bank.id,
+        categoryId: legacyExtra.id,
+        amountMinor: -81100,
+        occurredOn: '2026-10-30',
+        merchant: 'Zepto',
+        note: 'Zepto supplies',
+      });
+
+      const preview = await repos.migration.previewLegacyCategoryMigration();
+      expect(preview.candidateCount).toBeGreaterThanOrEqual(2);
+      const curdCandidate = preview.items.find((i) => i.transactionId === curdTx.id);
+      const zeptoCandidate = preview.items.find((i) => i.transactionId === zeptoTx.id);
+      expect(curdCandidate?.suggestion.targetCategoryLabel).toBe('Food & Dining > Dairy & Curd');
+      expect(zeptoCandidate?.suggestion.targetCategoryLabel).toBe(
+        'Groceries & Household > Online Groceries',
+      );
+
+      if (curdCandidate?.suggestion.targetCategoryId) {
+        const applied = await repos.migration.applyLegacyCategoryBatch({
+          decisions: [
+            {
+              transactionId: curdTx.id,
+              categoryId: curdCandidate.suggestion.targetCategoryId,
+            },
+          ],
+        });
+        expect(applied.updatedCount).toBe(1);
+        const updated = await repos.transactions.getById(curdTx.id);
+        expect(updated?.categoryId).toBe(curdCandidate.suggestion.targetCategoryId);
+      }
+
+      await repos.receipts.save({
+        id: 'rcpt-1',
+        transactionId: curdTx.id,
+        localPath: '/tmp/receipt.jpg',
+        imageBytes: 'AQID',
+        thumbnailDataUrl: 'data:image/png;base64,AAAA',
+        extractedText: 'Curd 20.00',
+        createdAt: 1765000000000,
+      });
+      const allReceipts = await repos.receipts.listAll();
+      expect(allReceipts.map((r) => r.id)).toEqual(['rcpt-1']);
+
+      const firstImport = await repos.housing.importRecommendedAgreements();
+      expect(firstImport.createdCount).toBe(2);
+      const ggn = firstImport.agreements.find((a) => a.propertyName.includes('Gurugram 1RK'));
+      expect(ggn?.billingCycleConfirmed).toBe(false);
+      expect(ggn?.billingCycleMode).toBe('month_start_previous_utilities');
+
+      const secondImport = await repos.housing.importRecommendedAgreements();
+      expect(secondImport.createdCount).toBe(0);
+    } finally {
+      await conn.close();
+    }
+  });
 });

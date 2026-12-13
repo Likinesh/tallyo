@@ -211,4 +211,46 @@ describe('DesktopBackendService', () => {
     ).toThrow();
     expect(() => parseIpcArguments(IPC_CHANNELS.BACKUP_RESTORE, ['payload', 'short'])).toThrow();
   });
+
+  it('supports split transactions, v4 command screens, housing presets/meters, migration, and device pairing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-desktop-v4-'));
+    tempDirs.push(dir);
+    const service = await createDesktopBackendService({
+      vaultPath: join(dir, 'desktop.vault'),
+      keychain: createMemoryKeychainProvider(),
+    });
+    try {
+      const bank = await service.accounts.create({ name: 'ICICI', type: 'bank' });
+      const cats = await service.categories.list();
+      const firstCat = cats[0]?.id ?? null;
+      const splitRes = await service.splits?.create({
+        accountId: bank.id,
+        totalMinor: -12000,
+        occurredOn: '2026-12-09',
+        merchant: 'Split Test',
+        lines: [
+          { categoryId: firstCat, amountMinor: -8000, note: 'Rent' },
+          { categoryId: null, amountMinor: -4000, note: 'Deposit' },
+        ],
+      });
+      expect(splitRes?.lines).toHaveLength(2);
+      const fetchedSplit = await service.splits?.getById(splitRes?.group.id ?? '');
+      expect(fetchedSplit?.group.totalMinor).toBe(-12000);
+
+      const presetRes = await service.housing.importRecommendedAgreements?.();
+      expect(presetRes?.createdCount).toBe(2);
+
+      const cashflow = await service.reports.getCashflow?.('2026-12');
+      expect(cashflow?.month).toBe('2026-12');
+      const calendar = await service.reports.getCalendar?.('2026-12');
+      expect(Array.isArray(calendar)).toBe(true);
+
+      const pairing = await service.auth.createPairingCode?.('749201');
+      expect(pairing?.qrText).toContain('tallyo://pair');
+      expect(await service.auth.verifyPairingCode?.(pairing?.qrText ?? '', '749201')).toBe(true);
+      expect(await service.auth.verifyPairingCode?.(pairing?.qrText ?? '', '000000')).toBe(false);
+    } finally {
+      await service.close();
+    }
+  });
 });

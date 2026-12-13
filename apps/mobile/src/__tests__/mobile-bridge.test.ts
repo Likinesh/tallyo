@@ -210,6 +210,29 @@ describe('@tallyo/mobile bridge', () => {
       await bridge.settings.set('ai_cloud_enabled', 'true');
       const settings = await bridge.settings.getAll();
       expect(settings.ai_cloud_enabled).toBe('true');
+
+      // Phase 4-6 parity: splits, housing presets, calendar, cashflow, migration preview, pairing
+      const splitRes = await bridge.splits?.create({
+        accountId: hdfc.id,
+        totalMinor: -50000,
+        occurredOn: '2026-12-08',
+        merchant: 'Mobile Split',
+        lines: [
+          { categoryId: foodCat.id, amountMinor: -30000 },
+          { categoryId: null, amountMinor: -20000 },
+        ],
+      });
+      expect(splitRes?.lines).toHaveLength(2);
+      const presets = await bridge.housing?.importRecommendedAgreements?.();
+      expect(presets?.createdCount).toBe(2);
+      const recon = await bridge.migration?.listHistoricalHousingReconciliation();
+      expect((recon ?? []).length).toBeGreaterThanOrEqual(3);
+      const cashflow = await bridge.reports.getCashflow?.('2026-12');
+      expect(cashflow?.month).toBe('2026-12');
+      const cal = await bridge.reports.getCalendar?.('2026-12');
+      expect(Array.isArray(cal)).toBe(true);
+      const pairing = await bridge.auth.createPairingCode?.('123456');
+      expect(await bridge.auth.verifyPairingCode?.(pairing?.qrText ?? '', '123456')).toBe(true);
     } finally {
       await conn.close();
     }

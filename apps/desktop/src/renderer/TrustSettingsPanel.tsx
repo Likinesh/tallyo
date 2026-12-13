@@ -51,6 +51,9 @@ export function TrustSettingsPanel({
   const [backupSchedulePassphrase, setBackupSchedulePassphrase] = useState('');
   const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
   const [diagnosticsText, setDiagnosticsText] = useState<string | null>(null);
+  const [pairingCodeInput, setPairingCodeInput] = useState('482910');
+  const [pairingQrText, setPairingQrText] = useState<string | null>(null);
+  const [pairingVerifiedMsg, setPairingVerifiedMsg] = useState<string | null>(null);
 
   const devicesQuery = useQuery({
     queryKey: ['devices', signedIn],
@@ -369,6 +372,95 @@ export function TrustSettingsPanel({
             : 'Never'}
         </div>
 
+        <div className="rounded-lg border border-line-subtle bg-raised p-3 text-xs text-ink-2">
+          <strong>Local Encrypted Vault:</strong> Ledger SQLite data stays encrypted on this machine
+          via OS keychain sealing; enable periodic backups above before upgrading OS hardware.
+        </div>
+
+        {(syncStatus.data?.conflictWarnings?.length ?? 0) > 0 ? (
+          <div
+            className="rounded-lg border border-warn bg-raised p-3 text-xs space-y-2"
+            role="alert"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-warn-text">
+                {syncStatus.data?.conflictWarnings?.length} Sync Conflict(s) Flagged for Review
+              </strong>
+              <button
+                type="button"
+                onClick={async () => {
+                  await bridge.sync.dismissConflictWarnings?.();
+                  await qc.invalidateQueries({ queryKey: ['sync-status'] });
+                  onStatus('Conflict warnings acknowledged.');
+                }}
+                className="btn btn-secondary text-xs"
+              >
+                Acknowledge
+              </button>
+            </div>
+            {(syncStatus.data?.conflictWarnings ?? []).slice(0, 5).map((cw, idx) => (
+              <div key={idx} className="text-ink-muted">
+                {cw.table} ({cw.rowId}) · field `{cw.field}` · {cw.resolution}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="rounded-lg border border-line-subtle bg-raised p-3 space-y-2">
+          <div className="text-xs font-semibold text-ink">
+            One-Time Device Pairing (Zero Passphrase Exposure)
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={pairingCodeInput}
+              onChange={(e) => setPairingCodeInput(e.target.value)}
+              placeholder="6-digit pairing OTP"
+              className="input w-40 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await bridge.auth.createPairingCode?.(pairingCodeInput);
+                  if (res) {
+                    setPairingQrText(res.qrText);
+                    setPairingVerifiedMsg(null);
+                    onStatus('Generated time-limited pairing payload.');
+                  }
+                } catch (err) {
+                  onError(err);
+                }
+              }}
+              className="btn btn-secondary text-xs"
+            >
+              Generate Pairing URI
+            </button>
+            {pairingQrText ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await bridge.auth.verifyPairingCode?.(pairingQrText, pairingCodeInput);
+                  setPairingVerifiedMsg(
+                    ok ? 'Pairing code verified & active.' : 'Invalid or expired code.',
+                  );
+                }}
+                className="btn btn-secondary text-xs"
+              >
+                Verify Code
+              </button>
+            ) : null}
+          </div>
+          {pairingQrText ? (
+            <pre className="overflow-x-auto rounded border border-line-subtle bg-surface p-2 font-mono text-[11px] text-ink-2">
+              {pairingQrText}
+            </pre>
+          ) : null}
+          {pairingVerifiedMsg ? (
+            <div className="text-xs text-positive">{pairingVerifiedMsg}</div>
+          ) : null}
+        </div>
+
         {diagnosticsText ? (
           <pre className="rounded border border-line-subtle bg-raised p-2 font-mono text-xs text-ink-2">
             {diagnosticsText}
@@ -454,7 +546,11 @@ export function TrustSettingsPanel({
             <p className="text-xs text-ink-muted">
               Sign in above to view active devices or revoke sessions remotely.
             </p>
-            <button type="button" onClick={onRefreshSignIn} className="btn btn-secondary text-xs text-accent-text">
+            <button
+              type="button"
+              onClick={onRefreshSignIn}
+              className="btn btn-secondary text-xs text-accent-text"
+            >
               Refresh Sign In
             </button>
           </div>

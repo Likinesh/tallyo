@@ -2,17 +2,23 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   CSV_PRESETS,
+  buildCashflowAnalysis,
   buildExpenseCanvasAnalytics,
+  buildFinancialCalendar,
+  buildHistoricalHousingReconciliationCandidates,
   calculateGoalProgress,
   calculateMonthForecast,
   calculateNetWorthTimeline,
   createIdGenerator,
   createOffsetClock,
+  createPairingPayload,
   detectAnomaliesAndSubscriptions,
   exportTransactionsToCsv,
   mapCsvRowsToTransactions,
   parseCsvRows,
   previewCsvImportRows,
+  verifyPairingPayloadCode,
+  type DevicePairingPayload,
 } from '@tallyo/core';
 import {
   OnDeviceClassifier,
@@ -190,6 +196,7 @@ async function createDesktopBackendServiceInstance(
   let closing = false;
   const inFlightWrites = new Set<Promise<unknown>>();
   let closePromise: Promise<void> | null = null;
+  const pendingPairingPayloads = new Map<string, DevicePairingPayload>();
 
   async function resolveCloudAiProvider(): Promise<{
     provider: ServerProxyAiProvider | null;
@@ -392,6 +399,11 @@ async function createDesktopBackendServiceInstance(
         await repos.receipts.removeByTransactionId(transactionId);
         await vault.persist();
       },
+      listAll: (limit) => repos.receipts.listAll(limit),
+    },
+    splits: {
+      create: (input) => persistWrite(() => repos.splits.create(input)),
+      getById: (id) => repos.splits.getById(id),
     },
     budgets: {
       listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),
@@ -418,18 +430,34 @@ async function createDesktopBackendServiceInstance(
       listAgreements: () => repos.housing.listAgreements(),
       createAgreement: (input) => persistWrite(() => repos.housing.createAgreement(input)),
       updateAgreement: (id, input) => persistWrite(() => repos.housing.updateAgreement(id, input)),
-      createChargeDefinition: (input) => persistWrite(() => repos.housing.createChargeDefinition(input)),
+      createChargeDefinition: (input) =>
+        persistWrite(() => repos.housing.createChargeDefinition(input)),
       listChargeDefinitions: (agreementId) => repos.housing.listChargeDefinitions(agreementId),
       createDraftBill: (input) => persistWrite(() => repos.housing.createDraftBill(input)),
-      replaceDraftBillItems: (billId, items) => persistWrite(() => repos.housing.replaceDraftBillItems(billId, [...items])),
+      replaceDraftBillItems: (billId, items) =>
+        persistWrite(() => repos.housing.replaceDraftBillItems(billId, [...items])),
       listBills: (agreementId) => repos.housing.listBills(agreementId),
       listBillItems: (billId) => repos.housing.listBillItems(billId),
       issueBill: (billId) => persistWrite(() => repos.housing.issueBill(billId)),
       recordPayment: (input) => persistWrite(() => repos.housing.recordPayment(input)),
       listPayments: (billId) => repos.housing.listPayments(billId),
       createDeposit: (input) => persistWrite(() => repos.housing.createDeposit(input)),
-      applyPrepaidRentCredit: (input) => persistWrite(() => repos.housing.applyPrepaidRentCredit(input)),
+      applyPrepaidRentCredit: (input) =>
+        persistWrite(() => repos.housing.applyPrepaidRentCredit(input)),
       listDeposits: (agreementId) => repos.housing.listDeposits(agreementId),
+      recordMeterReading: (input) => persistWrite(() => repos.housing.recordMeterReading(input)),
+      listMeterReadings: (chargeDefinitionId) =>
+        repos.housing.listMeterReadings(chargeDefinitionId),
+      allocatePayment: (input) => persistWrite(() => repos.housing.allocatePayment(input)),
+      importRecommendedAgreements: () =>
+        persistWrite(() => repos.housing.importRecommendedAgreements()),
+    },
+    migration: {
+      previewLegacyCategories: () => repos.migration.previewLegacyCategoryMigration(),
+      applyLegacyCategoryBatch: (decisions) =>
+        persistWrite(() => repos.migration.applyLegacyCategoryBatch({ decisions })),
+      listHistoricalHousingReconciliation: async () =>
+        buildHistoricalHousingReconciliationCandidates(),
     },
     reports: {
       getDashboard: async (month) => {
@@ -474,6 +502,53 @@ async function createDesktopBackendServiceInstance(
           categories,
           budgets,
           scopeMonth,
+        });
+      },
+      getCashflow: async (month) => {
+        const [transactions, categories, accounts, recurringRules] = await Promise.all([
+          repos.transactions.listAllNonDeleted(),
+          repos.categories.list(),
+          repos.accounts.listWithBalances({ includeArchived: true }),
+          repos.recurring.list(),
+        ]);
+        return buildCashflowAnalysis({
+          month,
+          today: clock.today(),
+          transactions,
+          categories,
+          accounts,
+          recurringRules,
+        });
+      },
+      getCalendar: async (month) => {
+        const [agreements, recurringRules] = await Promise.all([
+          repos.housing.listAgreements(),
+          repos.recurring.list(),
+        ]);
+        const billGroups = await Promise.all(
+          agreements.map(async (a) => {
+            const bills = await repos.housing.listBills(a.id);
+            return bills.map((b) => ({
+              id: b.id,
+              propertyName: a.propertyName,
+              billingMonth: b.billingMonth,
+              invoiceOn: b.invoiceOn,
+              dueOn: b.dueOn,
+              rentPeriodStart: b.rentPeriodStart,
+              rentPeriodEnd: b.rentPeriodEnd,
+              utilityPeriodStart: b.utilityPeriodStart,
+              utilityPeriodEnd: b.utilityPeriodEnd,
+              totalMinor: b.totalMinor,
+              paidMinor: b.paidMinor,
+              status: b.status,
+              paidOn: null,
+            }));
+          }),
+        );
+        return buildFinancialCalendar({
+          month,
+          bills: billGroups.flat(),
+          recurringRules,
         });
       },
     },
@@ -583,6 +658,9 @@ async function createDesktopBackendServiceInstance(
         const res = await syncClient.syncNow();
         await vault.persist();
         return res;
+      },
+      dismissConflictWarnings: async () => {
+        syncClient.dismissConflictWarnings();
       },
     },
     backup: {
@@ -716,6 +794,40 @@ async function createDesktopBackendServiceInstance(
         }
         await options.keychain.deleteKey(AUTH_TOKEN_KEY);
         await options.keychain.deleteKey(AUTH_EMAIL_KEY);
+      },
+      createPairingCode: async (oneTimeCode) => {
+        const res = await createPairingPayload({
+          deviceId,
+          deviceName: 'Tallyo Desktop',
+          oneTimeCode,
+          wrappedKeyHint: `device:${deviceId.slice(0, 8)}`,
+          nowMs: clock.now(),
+        });
+        pendingPairingPayloads.set(res.payload.pairingId, res.payload);
+        return res;
+      },
+      verifyPairingCode: async (qrText, code) => {
+        if (qrText.startsWith('tallyo://pair')) {
+          const parsedUrl = new URL(qrText);
+          const pairingId = parsedUrl.searchParams.get('id');
+          const cached = pairingId ? pendingPairingPayloads.get(pairingId) : undefined;
+          if (!cached) return false;
+          return verifyPairingPayloadCode(cached, code, clock.now());
+        }
+        const parsed = z
+          .object({
+            pairingId: z.string(),
+            deviceId: z.string(),
+            deviceName: z.string(),
+            wrappedKeyHint: z.string(),
+            codeSalt: z.string(),
+            codeDigest: z.string(),
+            createdAtMs: z.number(),
+            expiresAtMs: z.number(),
+          })
+          .safeParse(JSON.parse(qrText));
+        if (!parsed.success) return false;
+        return verifyPairingPayloadCode(parsed.data, code, clock.now());
       },
     },
     async ocrReceipt(imageBytesBase64) {

@@ -703,14 +703,39 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
             is recorded.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowNewAgreement((shown) => !shown)}
-          aria-expanded={showNewAgreement}
-        >
-          {showNewAgreement ? 'Close agreement form' : 'Add agreement'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={async () => {
+              if (!api.importRecommendedAgreements) {
+                await addSuggestedProfiles();
+                return;
+              }
+              try {
+                const res = await api.importRecommendedAgreements();
+                await refreshHousing();
+                setNotice(
+                  res.createdCount > 0
+                    ? `Imported ${res.createdCount} preset agreement(s). Confirm billing convention before issuing bills.`
+                    : 'Recommended 06 housing presets are already loaded.',
+                );
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to import presets.');
+              }
+            }}
+          >
+            Import 06 Presets
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowNewAgreement((shown) => !shown)}
+            aria-expanded={showNewAgreement}
+          >
+            {showNewAgreement ? 'Close agreement form' : 'Add agreement'}
+          </button>
+        </div>
       </header>
 
       <div

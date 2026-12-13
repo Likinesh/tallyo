@@ -14,6 +14,7 @@ import {
   type PullResponse,
   type PushResponse,
   type SnapshotResponse,
+  type SyncConflictWarning,
   type SyncedTable,
 } from './schemas.js';
 import { processPull, processPushBatch, processSnapshot } from './server-engine.js';
@@ -42,6 +43,7 @@ export interface SyncStatusSnapshot {
   consecutiveFailures: number;
   nextRetryAt: number | null;
   lastError: string | null;
+  conflictWarnings?: SyncConflictWarning[];
 }
 
 /** Compute exponential backoff delay (2s, 4s, 8s, ... up to 5 minutes). */
@@ -200,6 +202,11 @@ export class SyncClient {
     return this.state;
   }
 
+  /** Clear acknowledged conflict warnings from the client status banner. */
+  dismissConflictWarnings(): void {
+    this.emit({ conflictWarnings: [] });
+  }
+
   private emit(partial: Partial<SyncStatusSnapshot>): void {
     this.state = { ...this.state, ...partial };
     for (const listener of this.listeners) {
@@ -256,6 +263,7 @@ export class SyncClient {
 
     let pushedTotal = 0;
     let pulledTotal = 0;
+    const conflictWarnings: SyncConflictWarning[] = [];
 
     try {
       // 1. Push unpushed change_log rows in batches of 500
@@ -281,6 +289,9 @@ export class SyncClient {
 
         const pushRes = await this.transport.push(records);
         conflictsResolved += pushRes.conflictsResolved;
+        if (pushRes.conflictWarnings?.length) {
+          conflictWarnings.push(...pushRes.conflictWarnings);
+        }
         await syncStateRepo.set('conflicts_resolved', String(conflictsResolved));
         const acceptedSet = new Set(pushRes.accepted);
         const ackSeqs = batch.filter((b) => acceptedSet.has(b.rowId)).map((b) => b.seq);
@@ -317,6 +328,8 @@ export class SyncClient {
         consecutiveFailures: 0,
         nextRetryAt: null,
         lastError: null,
+        conflictWarnings:
+          conflictWarnings.length > 0 ? conflictWarnings : this.state.conflictWarnings,
       });
 
       return { pushed: pushedTotal, pulled: pulledTotal };
