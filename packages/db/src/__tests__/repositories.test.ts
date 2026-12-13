@@ -23,8 +23,8 @@ describe('SQLite repositories and change_log invariants', () => {
     const conn = await openNodeSqliteConnection(':memory:');
     try {
       const repos = makeContext(conn);
-      const foodCatId = SEED_CATEGORIES[0]?.id ?? '';
-      const otherCatId = SEED_CATEGORIES[1]?.id ?? '';
+      const foodCatId = '0192f0c4-0000-7000-8000-000000000309';
+      const otherCatId = '0192f0c4-0000-7000-8000-000000000310';
 
       const acc = await repos.accounts.create({
         name: 'HDFC',

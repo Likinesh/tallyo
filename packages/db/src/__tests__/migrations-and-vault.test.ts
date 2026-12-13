@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseKeyError, createFixedClock } from '@tallyo/core';
 import {
-  SEED_CATEGORIES,
+  CATEGORY_MASTER,
   SQLITE_MIGRATION_0001,
   createRepositories,
   runSqliteMigrations,
@@ -38,6 +38,15 @@ describe('SQLite migrations and encrypted vault', () => {
       for (const expected of [
         'accounts',
         'categories',
+        'transaction_groups',
+        'housing_agreements',
+        'housing_charge_definitions',
+        'housing_meter_readings',
+        'housing_bills',
+        'housing_bill_items',
+        'housing_payments',
+        'housing_payment_allocations',
+        'housing_deposits',
         'transactions',
         'tags',
         'transaction_tags',
@@ -61,11 +70,17 @@ describe('SQLite migrations and encrypted vault', () => {
       expect(indexNames.has('idx_tx_account_date')).toBe(true);
       expect(indexNames.has('idx_tx_category_date')).toBe(true);
       expect(indexNames.has('idx_tx_report_date')).toBe(true);
+      expect(indexNames.has('idx_tx_split_group')).toBe(true);
 
       const catCount = conn.raw.prepare(`SELECT count(*) as cnt FROM categories`).get() as {
         cnt: number;
       };
-      expect(catCount.cnt).toBe(SEED_CATEGORIES.length);
+      expect(catCount.cnt).toBe(115);
+      expect(CATEGORY_MASTER).toHaveLength(115);
+      const systemCount = conn.raw
+        .prepare(`SELECT count(*) as cnt FROM categories WHERE is_system = 1`)
+        .get() as { cnt: number };
+      expect(systemCount.cnt).toBe(115);
 
       // Verify CHECK constraint rejects invalid account type
       expect(() => {
@@ -89,14 +104,27 @@ describe('SQLite migrations and encrypted vault', () => {
     try {
       const v1Applied = await runSqliteMigrations(conn.executor, [SQLITE_MIGRATION_0001], 1000);
       expect(v1Applied).toEqual([1]);
+      conn.raw
+        .prepare(
+          `INSERT INTO categories (id,name,parent_id,kind,icon,color,updated_at,device_id) VALUES ('custom-category','Personal Label',NULL,'expense',NULL,NULL,1000,'custom-device')`,
+        )
+        .run();
 
       const v2Applied = await conn.migrate();
-      expect(v2Applied).toEqual([2, 3]);
+      expect(v2Applied).toEqual([2, 3, 4, 5]);
 
       const indexes = conn.raw
         .prepare(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_tx_report_date'`)
         .all() as { name: string }[];
       expect(indexes).toHaveLength(1);
+      const preservedCustom = conn.raw
+        .prepare('SELECT name, is_system, deleted_at FROM categories WHERE id = ?')
+        .get('custom-category') as { name: string; is_system: number; deleted_at: number | null };
+      expect(preservedCustom).toEqual({ name: 'Personal Label', is_system: 0, deleted_at: null });
+      const renamedLegacy = conn.raw
+        .prepare('SELECT name FROM categories WHERE id = ?')
+        .get('0192f0c4-0000-7000-8000-000000000101') as { name: string };
+      expect(renamedLegacy.name).toBe('Food & Dining');
     } finally {
       await conn.close();
     }

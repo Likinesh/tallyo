@@ -17,11 +17,15 @@ import { createSearchRepo } from './sqlite/repositories/search-repo.js';
 import { createTagsRepo } from './sqlite/repositories/tags-repo.js';
 import { createTransactionsRepo } from './sqlite/repositories/transactions-repo.js';
 
+export * from './category-master.js';
 export * from './sqlite/schema.js';
 export * from './sqlite/seed.js';
 export * from './sqlite/migrations/0001_initial.js';
 export * from './sqlite/migrations/0002_reporting_index.js';
 export * from './sqlite/migrations/0003_receipt_vault_bytes.js';
+export * from './sqlite/migrations/0004_categories_housing_splits.js';
+export * from './sqlite/migrations/0005_housing_meter_readings.js';
+export * from './sqlite/housing-schema.js';
 export * from './sqlite/connection.js';
 export * from './sqlite/repositories/context.js';
 export * from './sqlite/repositories/accounts-repo.js';
@@ -38,6 +42,8 @@ export * from './sqlite/repositories/local-meta-repo.js';
 export * from './sqlite/repositories/remote-apply.js';
 export * from './pg/schema.js';
 export * from './pg/migrations/0001_initial.js';
+export * from './pg/migrations/0002_phase1_foundation.js';
+export * from './pg/housing-schema.js';
 export * from './pg/server-repo.js';
 
 /** Instantiate all SQLite repositories sharing one RepoContext. */
