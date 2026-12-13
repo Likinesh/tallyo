@@ -9,6 +9,7 @@ export * from './errors.js';
 export * from './forecast.js';
 export * from './format.js';
 export * from './guest-session.js';
+export * from './housing.js';
 export * from './id.js';
 export * from './imports.js';
 export * from './inbox.js';

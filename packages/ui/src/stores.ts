@@ -12,6 +12,7 @@ export type TallyoTab =
   | 'budgets'
   | 'categories'
   | 'goals'
+  | 'housing'
   | 'insights'
   | 'reports'
   | 'forecast'

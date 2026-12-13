@@ -101,6 +101,7 @@ async function parseNetworkJson<T>(
 
 /** Desktop backend service wrapping encrypted SQLite vault, repositories, AI, OCR, backup, and sync. */
 export interface DesktopBackendService extends TallyoClientBridge {
+  housing: NonNullable<TallyoClientBridge['housing']>;
   /** Recognize receipt image via Tesseract.js and extract draft transaction fields. */
   ocrReceipt(imageBytesBase64: string): Promise<{
     merchant: string | null;
@@ -413,9 +414,26 @@ async function createDesktopBackendServiceInstance(
       contribute: (id, deltaMinor) =>
         persistWrite(() => repos.goals.addContribution(id, deltaMinor)),
     },
+    housing: {
+      listAgreements: () => repos.housing.listAgreements(),
+      createAgreement: (input) => persistWrite(() => repos.housing.createAgreement(input)),
+      updateAgreement: (id, input) => persistWrite(() => repos.housing.updateAgreement(id, input)),
+      createChargeDefinition: (input) => persistWrite(() => repos.housing.createChargeDefinition(input)),
+      listChargeDefinitions: (agreementId) => repos.housing.listChargeDefinitions(agreementId),
+      createDraftBill: (input) => persistWrite(() => repos.housing.createDraftBill(input)),
+      replaceDraftBillItems: (billId, items) => persistWrite(() => repos.housing.replaceDraftBillItems(billId, [...items])),
+      listBills: (agreementId) => repos.housing.listBills(agreementId),
+      listBillItems: (billId) => repos.housing.listBillItems(billId),
+      issueBill: (billId) => persistWrite(() => repos.housing.issueBill(billId)),
+      recordPayment: (input) => persistWrite(() => repos.housing.recordPayment(input)),
+      listPayments: (billId) => repos.housing.listPayments(billId),
+      createDeposit: (input) => persistWrite(() => repos.housing.createDeposit(input)),
+      applyPrepaidRentCredit: (input) => persistWrite(() => repos.housing.applyPrepaidRentCredit(input)),
+      listDeposits: (agreementId) => repos.housing.listDeposits(agreementId),
+    },
     reports: {
       getDashboard: async (month) => {
-        const [totals, breakdown, trends, topMerchants, accounts, allTxs, rules] =
+        const [totals, breakdown, trends, topMerchants, accounts, allTxs, rules, housing] =
           await Promise.all([
             repos.reports.getMonthTotals(month),
             repos.reports.getCategoryBreakdown(month),
@@ -424,6 +442,7 @@ async function createDesktopBackendServiceInstance(
             repos.accounts.listWithBalances({ includeArchived: false }),
             repos.transactions.listAllNonDeleted(),
             repos.recurring.list(),
+            repos.housing.getReport(month),
           ]);
         const forecast = calculateMonthForecast({
           today: clock.today(),
@@ -441,6 +460,7 @@ async function createDesktopBackendServiceInstance(
           forecast,
           anomalies,
           netWorthTimeline,
+          housing,
         };
       },
       getCanvas: async (scopeMonth) => {

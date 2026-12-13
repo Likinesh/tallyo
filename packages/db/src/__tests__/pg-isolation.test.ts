@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PG_MIGRATION_0001_SQL,
   PG_MIGRATION_0002_SQL,
+  PG_MIGRATION_0003_SQL,
   createPgServerRepo,
   createPgHousingRepo,
   createPgSplitsRepo,
@@ -18,6 +19,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     const pglite = new PGlite();
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
+    await pglite.exec(PG_MIGRATION_0003_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const repo = createPgServerRepo(db);
 
@@ -76,6 +78,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     const pglite = new PGlite();
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
+    await pglite.exec(PG_MIGRATION_0003_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const repo = createPgSplitsRepo(db);
     const userId = 'split-user-a';
@@ -135,6 +138,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     const pglite = new PGlite();
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
+    await pglite.exec(PG_MIGRATION_0003_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const repo = createPgHousingRepo(db);
     await db.insert(pgUsersTable).values([
@@ -156,6 +160,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     const pglite = new PGlite();
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
+    await pglite.exec(PG_MIGRATION_0003_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const userA = 'category-user-a';
     const userB = 'category-user-b';
@@ -212,6 +217,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
         ('0192f0c4-0000-7000-8000-000000009999','legacy-user','Personal Label','expense',now(),'0192f0c4-0000-7000-8000-000000000001');
     `);
     await pglite.exec(PG_MIGRATION_0002_SQL);
+    await pglite.exec(PG_MIGRATION_0003_SQL);
 
     const rows = await pglite.query<{ id: string; name: string; is_system: boolean }>(`
       SELECT id::text,name,is_system FROM categories WHERE user_id='legacy-user' AND id IN (

@@ -82,6 +82,7 @@ import { MerchantRulesPanel } from './MerchantRulesPanel.js';
 import { TrustSettingsPanel } from './TrustSettingsPanel.js';
 import { SubscriptionManagerPanel } from './SubscriptionManagerPanel.js';
 import { UnderstandActPanel } from './UnderstandActPanel.js';
+import { HousingManagerPanel } from './HousingManagerPanel.js';
 
 const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -92,6 +93,7 @@ const TABS: readonly { id: TallyoTab; label: string }[] = [
   { id: 'budgets', label: 'Budgets & Recurring' },
   { id: 'categories', label: 'Categories' },
   { id: 'goals', label: 'Goals & Net Worth' },
+  { id: 'housing', label: 'Housing Manager' },
   { id: 'reports', label: 'Reports & Trends' },
   { id: 'forecast', label: 'Forecast & Safe-to-spend' },
   { id: 'anomalies', label: 'Anomalies' },
@@ -107,6 +109,7 @@ const SIDEBAR_GROUPS: readonly { label: string; tabIds: readonly TallyoTab[] }[]
   { label: 'Home', tabIds: ['dashboard'] },
   { label: 'Activity', tabIds: ['transactions', 'inbox', 'canvas'] },
   { label: 'Plan', tabIds: ['budgets', 'goals', 'forecast'] },
+  { label: 'Property', tabIds: ['housing'] },
   {
     label: 'Insights',
     tabIds: ['reports', 'anomalies', 'subscriptions', 'insights', 'finance-chat'],
@@ -3117,6 +3120,23 @@ export function DesktopApp() {
                     </div>
                   </div>
                 </div>
+                {dashboardQuery.data?.housing ? (
+                  <section className="card space-y-4" aria-label="Housing asset and billing report">
+                    <header>
+                      <h3 className="text-lg font-semibold">Housing · billing and assets</h3>
+                      <p className="mt-1 text-sm text-ink-muted">Shown separately from transaction spending to avoid counting a bill and its payment twice.</p>
+                    </header>
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                      <div><p className="kpi-label">Bills issued for month</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.billedMinor)}</p></div>
+                      <div><p className="kpi-label">Outstanding on those bills</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.outstandingMinor)}</p></div>
+                      <div><p className="kpi-label">Payments received this month</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.receivedMinor)}</p></div>
+                      <div><p className="kpi-label">Prepaid rent applied</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.prepaidRentAppliedMinor)}</p></div>
+                      <div><p className="kpi-label">Refundable deposit assets</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.refundableDepositAssetMinor)}</p></div>
+                      <div><p className="kpi-label">Prepaid-rent asset balance</p><p className="num mt-2 text-xl font-semibold">{money(dashboardQuery.data.housing.prepaidRentAssetMinor)}</p></div>
+                    </div>
+                    <p className="text-xs text-ink-muted">Transaction reports count split child postings, exclude internal transfers and investment-account activity, and do not add housing bill totals or deposit/prepaid-rent assets to consumption expense.</p>
+                  </section>
+                ) : null}
                 <div className="card">
                   <h3 className="mb-3 font-semibold">Monthly trend</h3>
                   <div className="grid gap-2 md:grid-cols-6">
@@ -3134,6 +3154,8 @@ export function DesktopApp() {
                 </div>
               </section>
             )}
+
+            {activeTab === 'housing' && <HousingManagerPanel bridge={bridge} />}
 
             {activeTab === 'forecast' && (
               <section className="space-y-4" aria-label="Forecast and Safe-to-spend">

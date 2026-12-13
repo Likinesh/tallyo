@@ -111,7 +111,7 @@ describe('SQLite migrations and encrypted vault', () => {
         .run();
 
       const v2Applied = await conn.migrate();
-      expect(v2Applied).toEqual([2, 3, 4, 5]);
+      expect(v2Applied).toEqual([2, 3, 4, 5, 6]);
 
       const indexes = conn.raw
         .prepare(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_tx_report_date'`)

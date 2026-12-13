@@ -47,6 +47,41 @@ import type {
   SmsParsedTransactionDraft,
 } from '@tallyo/ai';
 
+export type HousingBillingMode = 'month_end_current_period' | 'month_start_previous_utilities' | 'custom' | 'unconfigured';
+export type HousingPricingMode = 'fixed' | 'metered' | 'quantity' | 'per_day' | 'per_person' | 'per_item';
+export interface HousingAgreement {
+  id: string; propertyName: string; address: string | null; occupancyType: 'rental' | 'pg' | 'other';
+  status: 'draft' | 'active' | 'notice_given' | 'vacated' | 'closed'; startOn: string | null; endOn: string | null;
+  rentDueDay: number | null; billingCycleMode: HousingBillingMode; billingCycleConfirmed: boolean; billingIssueTiming: string;
+  billingIssueDay: number | null; rentPeriodOffsetMonths: number; meteredPeriodOffsetMonths: number;
+  defaultDueAfterDays: number | null; monthlyRentMinor: number; securityDepositDueMinor: number;
+  currency: string; notes: string | null;
+}
+export interface HousingChargeDefinition {
+  id: string; agreementId: string; code: string; name: string; pricingMode: HousingPricingMode;
+  unitCode: 'flat' | 'unit' | 'kwh' | 'litre' | 'cylinder' | 'day' | 'person' | 'item' | 'month'; rateMinor: number; categoryId: string | null; isActive: boolean;
+  effectiveFrom: string | null; effectiveTo: string | null; servicePeriodOffsetMonths: number | null;
+}
+export interface HousingBill {
+  id: string; agreementId: string; periodStart: string; periodEnd: string; billingMonth: string | null;
+  invoiceOn: string | null; rentPeriodStart: string | null; rentPeriodEnd: string | null;
+  utilityPeriodStart: string | null; utilityPeriodEnd: string | null; dueOn: string | null;
+  status: string; currency: string; totalMinor: number; paidMinor: number;
+}
+export interface HousingBillItem {
+  id: string; billId: string; chargeDefinitionId: string | null; name: string; pricingMode: HousingPricingMode; unitCode: string;
+  servicePeriodStart: string | null; servicePeriodEnd: string | null; servicePeriodOffsetMonths: number | null; quantityMilli: number | null;
+  previousReadingMilli: number | null; currentReadingMilli: number | null; rateMinor: number;
+  calculatedAmountMinor: number; manualAmountMinor: number | null; amountMinor: number;
+  isManualOverride: boolean; overrideReason: string | null; categoryId: string | null; calculationSnapshotJson: string;
+}
+export interface HousingPayment { id: string; billId: string; paidOn: string; amountMinor: number; paidBy: string | null; paymentMethod: string | null; notes: string | null }
+export interface HousingReportSummary {
+  month: string; billedMinor: number; outstandingMinor: number; receivedMinor: number; prepaidRentAppliedMinor: number;
+  refundableDepositAssetMinor: number; prepaidRentAssetMinor: number;
+}
+export interface HousingDeposit { id: string; agreementId: string; depositType: string; dueMinor: number; paidMinor: number; refundedMinor: number; retainedMinor: number; appliedMinor: number; paidOn: string | null; notes: string | null }
+
 /** Unified client bridge implemented by Desktop Electron IPC and Mobile local SQLite repositories. */
 export interface TallyoClientBridge {
   security?: {
@@ -153,6 +188,23 @@ export interface TallyoClientBridge {
     }): Promise<Goal>;
     contribute(id: string, deltaMinor: number): Promise<Goal>;
   };
+  housing?: {
+    listAgreements(): Promise<HousingAgreement[]>;
+    createAgreement(input: Partial<Omit<HousingAgreement, 'id'>> & Pick<HousingAgreement, 'propertyName' | 'occupancyType'>): Promise<HousingAgreement>;
+    updateAgreement(id: string, input: Partial<Omit<HousingAgreement, 'id'>> & Pick<HousingAgreement, 'propertyName' | 'occupancyType'>): Promise<HousingAgreement>;
+    createChargeDefinition(input: Omit<HousingChargeDefinition, 'id' | 'isActive'> & { notes?: string | null }): Promise<HousingChargeDefinition>;
+    listChargeDefinitions(agreementId: string): Promise<HousingChargeDefinition[]>;
+    createDraftBill(input: { agreementId: string; billingMonth: string; dueOn?: string | null; notes?: string | null }): Promise<HousingBill>;
+    replaceDraftBillItems(billId: string, items: readonly Omit<HousingBillItem, 'id' | 'billId'>[]): Promise<HousingBillItem[]>;
+    listBills(agreementId: string): Promise<HousingBill[]>;
+    listBillItems(billId: string): Promise<HousingBillItem[]>;
+    issueBill(billId: string): Promise<HousingBill>;
+    recordPayment(input: { billId: string; paidOn: string; amountMinor: number; paidBy?: string | null; paymentMethod?: string | null; notes?: string | null; allocation?: { billItemId: string; amountMinor: number } | null }): Promise<HousingPayment>;
+    listPayments(billId: string): Promise<HousingPayment[]>;
+    createDeposit(input: { agreementId: string; depositType?: 'security' | 'key' | 'utility' | 'prepaid_rent' | 'other'; dueMinor?: number; paidMinor?: number; paidOn?: string | null; notes?: string | null }): Promise<HousingDeposit>;
+    applyPrepaidRentCredit(input: { depositId: string; billId: string; billItemId: string; amountMinor: number; appliedOn: string }): Promise<HousingPayment>;
+    listDeposits(agreementId: string): Promise<HousingDeposit[]>;
+  };
   reports: {
     getDashboard(month: string): Promise<{
       totals: MonthTotals;
@@ -162,6 +214,7 @@ export interface TallyoClientBridge {
       forecast: MonthForecast;
       anomalies: AnomalyReport;
       netWorthTimeline: NetWorthPoint[];
+      housing?: HousingReportSummary;
     }>;
     getCanvas(scopeMonth?: string): Promise<ExpenseCanvasAnalytics>;
   };

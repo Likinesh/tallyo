@@ -1,6 +1,14 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
-import { ConflictError, NotFoundError, ValidationError } from '@tallyo/core';
+import {
+  addDays,
+  ConflictError,
+  getMonthRange,
+  MonthKeySchema,
+  NotFoundError,
+  resolveHousingBillPeriod,
+  ValidationError,
+} from '@tallyo/core';
 import {
   housingAgreementsTable,
   housingBillItemsTable,
@@ -24,6 +32,15 @@ const agreementSchema = z.object({
   startOn: dateSchema.nullable().default(null),
   endOn: dateSchema.nullable().default(null),
   rentDueDay: z.number().int().min(1).max(28).nullable().default(null),
+  billingCycleMode: z
+    .enum(['month_end_current_period', 'month_start_previous_utilities', 'custom', 'unconfigured'])
+    .default('unconfigured'),
+  billingCycleConfirmed: z.boolean().default(false),
+  billingIssueTiming: z.enum(['month_end', 'month_start', 'custom_day']).default('month_end'),
+  billingIssueDay: z.number().int().min(1).max(28).nullable().default(null),
+  rentPeriodOffsetMonths: z.number().int().min(-120).max(120).default(0),
+  meteredPeriodOffsetMonths: z.number().int().min(-120).max(120).default(0),
+  defaultDueAfterDays: z.number().int().min(0).max(90).nullable().default(null),
   monthlyRentMinor: moneySchema.default(0),
   securityDepositDueMinor: moneySchema.default(0),
   currency: z.string().length(3).default('INR'),
@@ -31,6 +48,7 @@ const agreementSchema = z.object({
 });
 const billItemSchema = z.object({
   id: idSchema.optional(),
+  chargeDefinitionId: idSchema.nullable().default(null),
   name: z.string().trim().min(1).max(160),
   pricingMode: z.enum(['fixed', 'metered', 'quantity', 'per_day', 'per_person', 'per_item']),
   unitCode: z.enum(['flat', 'unit', 'kwh', 'litre', 'cylinder', 'day', 'person', 'item', 'month']),
@@ -41,7 +59,13 @@ const billItemSchema = z.object({
   isManualOverride: z.boolean().default(false),
   overrideReason: z.string().trim().max(500).nullable().default(null),
   categoryId: idSchema.nullable().default(null),
-  calculationSnapshotJson: z.string().default('{}'),
+  servicePeriodStart: dateSchema.nullable().default(null),
+  servicePeriodEnd: dateSchema.nullable().default(null),
+  servicePeriodOffsetMonths: z.number().int().min(-120).max(120).nullable().default(null),
+  previousReadingMilli: z.number().int().nonnegative().nullable().default(null),
+  currentReadingMilli: z.number().int().nonnegative().nullable().default(null),
+  quantityMilli: z.number().int().nonnegative().nullable().default(null),
+  calculationSnapshotJson: z.string().max(20_000).default('{}'),
 });
 
 /** Local-first repository for housing agreements, billing evidence, payments, and deposits. */
@@ -59,6 +83,23 @@ export function createHousingRepo(ctx: RepoContext) {
       const record = { id: ctx.generateId(), ...parsed.data, ...stamp() };
       await ctx.db.insert(housingAgreementsTable).values(record);
       return record;
+    },
+    async updateAgreement(id: string, raw: unknown) {
+      const parsed = agreementSchema.safeParse(raw);
+      if (!parsed.success) throw new ValidationError(parsed.error.message);
+      const existing = await this.getAgreement(id);
+      if (!existing) throw new NotFoundError('Housing agreement', id);
+      const updated = {
+        ...parsed.data,
+        updatedAt: ctx.clock.now(),
+        version: existing.version + 1,
+        deviceId: ctx.deviceId,
+      };
+      await ctx.db
+        .update(housingAgreementsTable)
+        .set(updated)
+        .where(eq(housingAgreementsTable.id, id));
+      return { ...existing, ...updated };
     },
     async listAgreements() {
       return ctx.db
@@ -79,19 +120,28 @@ export function createHousingRepo(ctx: RepoContext) {
       agreementId: string;
       code: string;
       name: string;
-      pricingMode: string;
-      unitCode: string;
+      pricingMode: 'fixed' | 'metered' | 'quantity' | 'per_day' | 'per_person' | 'per_item';
+      unitCode:
+        'flat' | 'unit' | 'kwh' | 'litre' | 'cylinder' | 'day' | 'person' | 'item' | 'month';
       rateMinor: number;
       categoryId?: string | null;
       effectiveFrom?: string | null;
       effectiveTo?: string | null;
+      servicePeriodOffsetMonths?: number | null;
       notes?: string | null;
     }) {
       if (
         !idSchema.safeParse(input.agreementId).success ||
         !input.code.trim() ||
         !input.name.trim() ||
-        !moneySchema.safeParse(input.rateMinor).success
+        !moneySchema.safeParse(input.rateMinor).success ||
+        (input.effectiveFrom && !dateSchema.safeParse(input.effectiveFrom).success) ||
+        (input.effectiveTo && !dateSchema.safeParse(input.effectiveTo).success) ||
+        (input.effectiveFrom && input.effectiveTo && input.effectiveTo < input.effectiveFrom) ||
+        (input.servicePeriodOffsetMonths !== undefined &&
+          input.servicePeriodOffsetMonths !== null &&
+          (!Number.isInteger(input.servicePeriodOffsetMonths) ||
+            Math.abs(input.servicePeriodOffsetMonths) > 120))
       )
         throw new ValidationError('Invalid housing charge definition');
       const agreement = await this.getAgreement(input.agreementId);
@@ -102,7 +152,7 @@ export function createHousingRepo(ctx: RepoContext) {
         categoryId: input.categoryId ?? null,
         effectiveFrom: input.effectiveFrom ?? null,
         effectiveTo: input.effectiveTo ?? null,
-        servicePeriodOffsetMonths: null,
+        servicePeriodOffsetMonths: input.servicePeriodOffsetMonths ?? null,
         isActive: true,
         ...stamp(),
       };
@@ -174,34 +224,44 @@ export function createHousingRepo(ctx: RepoContext) {
     },
     async createDraftBill(input: {
       agreementId: string;
-      periodStart: string;
-      periodEnd: string;
-      billingMonth?: string | null;
-      invoiceOn?: string | null;
+      billingMonth: string;
       dueOn?: string | null;
-      currency?: string;
       notes?: string | null;
     }) {
-      if (
-        !dateSchema.safeParse(input.periodStart).success ||
-        !dateSchema.safeParse(input.periodEnd).success ||
-        input.periodEnd < input.periodStart
-      )
-        throw new ValidationError('Bill period must be a valid, ordered date range');
-      if (!(await this.getAgreement(input.agreementId)))
-        throw new NotFoundError('Housing agreement', input.agreementId);
+      const agreement = await this.getAgreement(input.agreementId);
+      if (!agreement) throw new NotFoundError('Housing agreement', input.agreementId);
+      if (agreement.billingCycleMode === 'unconfigured' || !agreement.billingCycleConfirmed) {
+        throw new ValidationError('Confirm a billing convention before creating a bill.');
+      }
+      const periods = resolveHousingBillPeriod({
+        billingMonth: input.billingMonth,
+        mode: agreement.billingCycleMode as
+          'month_end_current_period' | 'month_start_previous_utilities' | 'custom' | 'unconfigured',
+        issueDay: agreement.billingIssueDay,
+        rentPeriodOffsetMonths: agreement.rentPeriodOffsetMonths,
+        utilityPeriodOffsetMonths: agreement.meteredPeriodOffsetMonths,
+      });
+      const dueOn =
+        input.dueOn ??
+        (agreement.defaultDueAfterDays === null
+          ? null
+          : addDays(periods.invoiceOn, agreement.defaultDueAfterDays));
+      if (dueOn && !dateSchema.safeParse(dueOn).success)
+        throw new ValidationError('Due date must be a valid calendar date.');
       const record = {
         id: ctx.generateId(),
-        ...input,
-        billingMonth: input.billingMonth ?? null,
-        invoiceOn: input.invoiceOn ?? null,
-        dueOn: input.dueOn ?? null,
-        rentPeriodStart: null,
-        rentPeriodEnd: null,
-        utilityPeriodStart: null,
-        utilityPeriodEnd: null,
-        status: 'draft',
-        currency: input.currency ?? 'INR',
+        agreementId: input.agreementId,
+        periodStart: periods.rentPeriodStart,
+        periodEnd: periods.rentPeriodEnd,
+        billingMonth: periods.billingMonth,
+        invoiceOn: periods.invoiceOn,
+        dueOn,
+        rentPeriodStart: periods.rentPeriodStart,
+        rentPeriodEnd: periods.rentPeriodEnd,
+        utilityPeriodStart: periods.utilityPeriodStart,
+        utilityPeriodEnd: periods.utilityPeriodEnd,
+        status: 'draft' as const,
+        currency: agreement.currency,
         totalMinor: 0,
         paidMinor: 0,
         notes: input.notes ?? null,
@@ -233,17 +293,16 @@ export function createHousingRepo(ctx: RepoContext) {
         const rows = parsed.data.map((item) => ({
           id: item.id ?? ctx.generateId(),
           billId,
-          chargeDefinitionId: null,
           ...item,
           calculationSnapshotJson: item.calculationSnapshotJson,
           manualAmountMinor: item.manualAmountMinor,
           overrideReason: item.overrideReason,
-          servicePeriodStart: null,
-          servicePeriodEnd: null,
-          servicePeriodOffsetMonths: null,
-          previousReadingMilli: null,
-          currentReadingMilli: null,
-          quantityMilli: null,
+          servicePeriodStart: item.servicePeriodStart,
+          servicePeriodEnd: item.servicePeriodEnd,
+          servicePeriodOffsetMonths: item.servicePeriodOffsetMonths,
+          previousReadingMilli: item.previousReadingMilli,
+          currentReadingMilli: item.currentReadingMilli,
+          quantityMilli: item.quantityMilli,
           ...stamp(),
         }));
         await tx.delete(housingBillItemsTable).where(eq(housingBillItemsTable.billId, billId));
@@ -279,12 +338,19 @@ export function createHousingRepo(ctx: RepoContext) {
           );
         if (!items.length)
           throw new ValidationError('A bill must contain at least one item before it is issued');
+        if (items.some((item) => item.isManualOverride && !item.overrideReason?.trim())) {
+          throw new ValidationError('Every manual amount override needs a reason before issue.');
+        }
+        const totalMinor = items.reduce((sum, item) => sum + item.amountMinor, 0);
+        if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) {
+          throw new ValidationError('An issued bill must have a positive, valid total.');
+        }
         const now = ctx.clock.now();
         await tx
           .update(housingBillsTable)
           .set({
             status: 'issued',
-            totalMinor: items.reduce((sum, item) => sum + item.amountMinor, 0),
+            totalMinor,
             updatedAt: now,
             version: bill.version + 1,
             deviceId: ctx.deviceId,
@@ -308,6 +374,22 @@ export function createHousingRepo(ctx: RepoContext) {
         )
         .orderBy(asc(housingBillsTable.periodStart));
     },
+    async listBillItems(billId: string) {
+      return ctx.db
+        .select()
+        .from(housingBillItemsTable)
+        .where(
+          and(eq(housingBillItemsTable.billId, billId), isNull(housingBillItemsTable.deletedAt)),
+        )
+        .orderBy(asc(housingBillItemsTable.name));
+    },
+    async listPayments(billId: string) {
+      return ctx.db
+        .select()
+        .from(housingPaymentsTable)
+        .where(and(eq(housingPaymentsTable.billId, billId), isNull(housingPaymentsTable.deletedAt)))
+        .orderBy(asc(housingPaymentsTable.paidOn));
+    },
     async recordPayment(input: {
       billId: string;
       paidOn: string;
@@ -315,6 +397,7 @@ export function createHousingRepo(ctx: RepoContext) {
       paidBy?: string | null;
       paymentMethod?: string | null;
       notes?: string | null;
+      allocation?: { billItemId: string; amountMinor: number } | null;
     }) {
       if (
         !dateSchema.safeParse(input.paidOn).success ||
@@ -334,9 +417,44 @@ export function createHousingRepo(ctx: RepoContext) {
           throw new ConflictError('Payments can only be recorded against an issued bill');
         if (bill.paidMinor + input.amountMinor > bill.totalMinor)
           throw new ValidationError('Payment cannot exceed the remaining bill balance');
+        let allocationItem: typeof housingBillItemsTable.$inferSelect | null = null;
+        if (input.allocation) {
+          if (
+            !Number.isSafeInteger(input.allocation.amountMinor) ||
+            input.allocation.amountMinor <= 0 ||
+            input.allocation.amountMinor > input.amountMinor
+          ) {
+            throw new ValidationError(
+              'A payment allocation must be positive and cannot exceed the payment amount.',
+            );
+          }
+          const matchingItems = await tx
+            .select()
+            .from(housingBillItemsTable)
+            .where(
+              and(
+                eq(housingBillItemsTable.id, input.allocation.billItemId),
+                eq(housingBillItemsTable.billId, bill.id),
+                isNull(housingBillItemsTable.deletedAt),
+              ),
+            )
+            .limit(1);
+          allocationItem = matchingItems[0] ?? null;
+          if (!allocationItem) throw new ValidationError('Choose a line item from this bill.');
+          const allocations = await tx
+            .select()
+            .from(housingPaymentAllocationsTable)
+            .where(eq(housingPaymentAllocationsTable.billItemId, allocationItem.id));
+          const allocatedMinor = allocations.reduce((sum, row) => sum + row.amountMinor, 0);
+          if (allocatedMinor + input.allocation.amountMinor > allocationItem.amountMinor) {
+            throw new ValidationError('This allocation exceeds the remaining line-item balance.');
+          }
+        }
         const payment = {
           id: ctx.generateId(),
-          ...input,
+          billId: input.billId,
+          paidOn: input.paidOn,
+          amountMinor: input.amountMinor,
           paidBy: input.paidBy ?? null,
           paymentMethod: input.paymentMethod ?? null,
           transactionGroupId: null,
@@ -344,6 +462,15 @@ export function createHousingRepo(ctx: RepoContext) {
           ...stamp(),
         };
         await tx.insert(housingPaymentsTable).values(payment);
+        if (input.allocation && allocationItem) {
+          await tx.insert(housingPaymentAllocationsTable).values({
+            id: ctx.generateId(),
+            paymentId: payment.id,
+            billItemId: allocationItem.id,
+            amountMinor: input.allocation.amountMinor,
+            updatedAt: ctx.clock.now(),
+          });
+        }
         const paidMinor = bill.paidMinor + input.amountMinor;
         await tx
           .update(housingBillsTable)
@@ -355,6 +482,131 @@ export function createHousingRepo(ctx: RepoContext) {
             deviceId: ctx.deviceId,
           })
           .where(eq(housingBillsTable.id, bill.id));
+        return payment;
+      });
+    },
+    async applyPrepaidRentCredit(input: {
+      depositId: string;
+      billId: string;
+      billItemId: string;
+      amountMinor: number;
+      appliedOn: string;
+    }) {
+      if (
+        !Number.isSafeInteger(input.amountMinor) ||
+        input.amountMinor <= 0 ||
+        !dateSchema.safeParse(input.appliedOn).success
+      ) {
+        throw new ValidationError(
+          'Prepaid rent credit requires a valid date and positive integer amount.',
+        );
+      }
+      return ctx.db.transaction(async (tx) => {
+        const deposits = await tx
+          .select()
+          .from(housingDepositsTable)
+          .where(
+            and(
+              eq(housingDepositsTable.id, input.depositId),
+              isNull(housingDepositsTable.deletedAt),
+            ),
+          )
+          .limit(1);
+        const deposit = deposits[0];
+        if (!deposit) throw new NotFoundError('Housing prepaid-rent asset', input.depositId);
+        if (deposit.depositType !== 'prepaid_rent')
+          throw new ValidationError('Only a prepaid-rent asset can be applied to rent.');
+        const bills = await tx
+          .select()
+          .from(housingBillsTable)
+          .where(and(eq(housingBillsTable.id, input.billId), isNull(housingBillsTable.deletedAt)))
+          .limit(1);
+        const bill = bills[0];
+        if (!bill || bill.agreementId !== deposit.agreementId)
+          throw new ValidationError('The rent bill must belong to the prepaid-rent agreement.');
+        if (!['issued', 'part_paid', 'overdue'].includes(bill.status))
+          throw new ConflictError('Prepaid rent can only be applied to an issued bill.');
+        const items = await tx
+          .select()
+          .from(housingBillItemsTable)
+          .where(
+            and(
+              eq(housingBillItemsTable.id, input.billItemId),
+              eq(housingBillItemsTable.billId, bill.id),
+              isNull(housingBillItemsTable.deletedAt),
+            ),
+          )
+          .limit(1);
+        const item = items[0];
+        if (!item?.chargeDefinitionId) throw new ValidationError('Choose a saved rent line item.');
+        const definitions = await tx
+          .select()
+          .from(housingChargeDefinitionsTable)
+          .where(
+            and(
+              eq(housingChargeDefinitionsTable.id, item.chargeDefinitionId),
+              eq(housingChargeDefinitionsTable.agreementId, bill.agreementId),
+              isNull(housingChargeDefinitionsTable.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (definitions[0]?.code !== 'rent')
+          throw new ValidationError('Prepaid rent can only be applied to a rent charge line.');
+        const assetAvailable =
+          deposit.paidMinor - deposit.refundedMinor - deposit.retainedMinor - deposit.appliedMinor;
+        if (input.amountMinor > assetAvailable)
+          throw new ValidationError('Credit exceeds the remaining prepaid-rent asset balance.');
+        if (bill.paidMinor + input.amountMinor > bill.totalMinor)
+          throw new ValidationError('Credit exceeds the remaining bill balance.');
+        const allocations = await tx
+          .select()
+          .from(housingPaymentAllocationsTable)
+          .where(eq(housingPaymentAllocationsTable.billItemId, item.id));
+        if (
+          allocations.reduce((sum, row) => sum + row.amountMinor, 0) + input.amountMinor >
+          item.amountMinor
+        ) {
+          throw new ValidationError('Credit exceeds the remaining rent-line balance.');
+        }
+        const payment = {
+          id: ctx.generateId(),
+          billId: bill.id,
+          paidOn: input.appliedOn,
+          amountMinor: input.amountMinor,
+          paidBy: 'Prepaid rent credit',
+          paymentMethod: 'prepaid_rent',
+          transactionGroupId: null,
+          notes: 'Applied from the housing prepaid-rent asset.',
+          ...stamp(),
+        };
+        await tx.insert(housingPaymentsTable).values(payment);
+        await tx.insert(housingPaymentAllocationsTable).values({
+          id: ctx.generateId(),
+          paymentId: payment.id,
+          billItemId: item.id,
+          amountMinor: input.amountMinor,
+          updatedAt: ctx.clock.now(),
+        });
+        const updatedAt = ctx.clock.now();
+        await tx
+          .update(housingBillsTable)
+          .set({
+            paidMinor: bill.paidMinor + input.amountMinor,
+            status: bill.paidMinor + input.amountMinor === bill.totalMinor ? 'paid' : 'part_paid',
+            updatedAt,
+            version: bill.version + 1,
+            deviceId: ctx.deviceId,
+          })
+          .where(eq(housingBillsTable.id, bill.id));
+        await tx
+          .update(housingDepositsTable)
+          .set({
+            appliedMinor: deposit.appliedMinor + input.amountMinor,
+            updatedAt,
+            version: deposit.version + 1,
+            deviceId: ctx.deviceId,
+          })
+          .where(eq(housingDepositsTable.id, deposit.id));
         return payment;
       });
     },
@@ -404,7 +656,7 @@ export function createHousingRepo(ctx: RepoContext) {
     },
     async createDeposit(input: {
       agreementId: string;
-      depositType?: 'security' | 'key' | 'utility' | 'other';
+      depositType?: 'security' | 'key' | 'utility' | 'prepaid_rent' | 'other';
       dueMinor?: number;
       paidMinor?: number;
       paidOn?: string | null;
@@ -428,6 +680,7 @@ export function createHousingRepo(ctx: RepoContext) {
         paidMinor,
         refundedMinor: 0,
         retainedMinor: 0,
+        appliedMinor: 0,
         paidOn: input.paidOn ?? null,
         refundOn: null,
         transactionGroupId: null,
@@ -436,6 +689,75 @@ export function createHousingRepo(ctx: RepoContext) {
       };
       await ctx.db.insert(housingDepositsTable).values(record);
       return record;
+    },
+    async listDeposits(agreementId: string) {
+      return ctx.db
+        .select()
+        .from(housingDepositsTable)
+        .where(
+          and(
+            eq(housingDepositsTable.agreementId, agreementId),
+            isNull(housingDepositsTable.deletedAt),
+          ),
+        )
+        .orderBy(asc(housingDepositsTable.paidOn));
+    },
+    async getReport(month: string) {
+      if (!MonthKeySchema.safeParse(month).success)
+        throw new ValidationError('Housing report month is invalid.');
+      const { start, end } = getMonthRange(month);
+      const [bills, payments, assets] = await Promise.all([
+        ctx.db
+          .select()
+          .from(housingBillsTable)
+          .where(
+            and(eq(housingBillsTable.billingMonth, month), isNull(housingBillsTable.deletedAt)),
+          ),
+        ctx.db
+          .select()
+          .from(housingPaymentsTable)
+          .where(
+            and(
+              gte(housingPaymentsTable.paidOn, start),
+              lte(housingPaymentsTable.paidOn, end),
+              isNull(housingPaymentsTable.deletedAt),
+            ),
+          ),
+        ctx.db.select().from(housingDepositsTable).where(isNull(housingDepositsTable.deletedAt)),
+      ]);
+      const activeBills = bills.filter((row) => row.status !== 'draft' && row.status !== 'void');
+      const refundableDepositAssetMinor = assets
+        .filter((row) => row.depositType !== 'prepaid_rent')
+        .reduce(
+          (sum, row) =>
+            sum +
+            Math.max(0, row.paidMinor - row.refundedMinor - row.retainedMinor - row.appliedMinor),
+          0,
+        );
+      const prepaidRentAssetMinor = assets
+        .filter((row) => row.depositType === 'prepaid_rent')
+        .reduce(
+          (sum, row) =>
+            sum +
+            Math.max(0, row.paidMinor - row.refundedMinor - row.retainedMinor - row.appliedMinor),
+          0,
+        );
+      return {
+        month,
+        billedMinor: activeBills.reduce((sum, row) => sum + row.totalMinor, 0),
+        outstandingMinor: activeBills.reduce(
+          (sum, row) => sum + Math.max(0, row.totalMinor - row.paidMinor),
+          0,
+        ),
+        receivedMinor: payments
+          .filter((row) => row.paymentMethod !== 'prepaid_rent')
+          .reduce((sum, row) => sum + row.amountMinor, 0),
+        prepaidRentAppliedMinor: payments
+          .filter((row) => row.paymentMethod === 'prepaid_rent')
+          .reduce((sum, row) => sum + row.amountMinor, 0),
+        refundableDepositAssetMinor,
+        prepaidRentAssetMinor,
+      };
     },
   };
 }

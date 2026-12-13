@@ -4,6 +4,8 @@ A personal finance app for one user across desktop (Electron) and mobile (React 
 
 ## Goals and non-goals
 
+Housing Manager is an additive module within Tallyo's personal-finance product, not a broader product repositioning. Property agreements, bills, payments, refundable deposits, and prepaid-rent assets supplement the personal ledger and do not replace its core transaction, budget, and reporting workflows.
+
 **Goals**
 
 - Add a transaction in under 10 seconds on either device.
