@@ -6,6 +6,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -18,6 +19,7 @@ import {
   nativeImage,
   Notification,
   powerMonitor,
+  protocol,
   safeStorage,
   session,
   shell,
@@ -42,15 +44,31 @@ import {
 import { createDesktopBackendService, type DesktopBackendService } from './bridge-service.js';
 import { DailyBackupScheduler } from './daily-backup-scheduler.js';
 import {
+  PACKAGED_RENDERER_URL,
   assertRendererVaultUnlocked,
   assertTrustedSender,
+  buildDesktopCspHeader,
   describeStartupFailure,
+  getStaticMimeType,
   hardenElectronApp,
+  resolveAppDistFilePath,
   resolveDesktopApiUrl,
 } from './security.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 let rendererVaultLocked = false;
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+    },
+  },
+]);
 
 function createElectronKeychainProvider(keyFilePath: string): KeychainProvider {
   const requireProtectedStorage = (): void => {
@@ -99,7 +117,7 @@ function handleTrusted<TArgs extends unknown[], TResult>(
     assertTrustedSender(
       event,
       app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL,
-      join(__dirname, '../../dist/index.html'),
+      app.isPackaged || !process.env.VITE_DEV_SERVER_URL ? PACKAGED_RENDERER_URL : undefined,
     );
     assertBoundedIpcArguments(args);
     const parsedArgs = parseIpcArguments(channel, args);
@@ -116,7 +134,7 @@ function registerIpcHandlers(service: DesktopBackendService): void {
       assertTrustedSender(
         event,
         app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL,
-        join(__dirname, '../../dist/index.html'),
+        app.isPackaged || !process.env.VITE_DEV_SERVER_URL ? PACKAGED_RENDERER_URL : undefined,
       );
       assertBoundedIpcArguments(args);
       const parsedArgs = parseIpcArguments(channel, args);
@@ -425,13 +443,10 @@ function registerIpcHandlers(service: DesktopBackendService): void {
 async function createMainWindow(): Promise<BrowserWindow> {
   // Enforce strict Content Security Policy (CLAUDE.md security rule)
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    const devConnectSource = app.isPackaged ? '' : ' http://localhost:3000 http://127.0.0.1:3000';
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [
-          `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://tallyo-livid.vercel.app${devConnectSource}; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';`,
-        ],
+        'Content-Security-Policy': [buildDesktopCspHeader(app.isPackaged)],
       },
     });
   });
@@ -469,7 +484,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   if (process.env.VITE_DEV_SERVER_URL) {
     await win.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
-    await win.loadFile(join(__dirname, '../../dist/index.html'));
+    await win.loadURL(PACKAGED_RENDERER_URL);
   }
 
   return win;
@@ -531,13 +546,35 @@ async function showWindowAndQuickAdd(): Promise<void> {
 app
   .whenReady()
   .then(async () => {
+    const rendererTarget =
+      app.isPackaged || !process.env.VITE_DEV_SERVER_URL ? PACKAGED_RENDERER_URL : undefined;
     const acquired = hardenElectronApp(app, session.defaultSession, {
       openExternal: (url) => shell.openExternal(url),
+      packagedRendererTarget: rendererTarget,
     });
     if (!acquired) {
       app.quit();
       return;
     }
+
+    const distRootDir = join(__dirname, '../../dist');
+    protocol.handle('app', async (request) => {
+      const targetPath = resolveAppDistFilePath(request.url, distRootDir);
+      if (!targetPath) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      try {
+        const bytes = await readFile(targetPath);
+        const contentType = getStaticMimeType(targetPath);
+        const headers: Record<string, string> = { 'Content-Type': contentType };
+        if (contentType.startsWith('text/html')) {
+          headers['Content-Security-Policy'] = buildDesktopCspHeader(app.isPackaged);
+        }
+        return new Response(bytes, { status: 200, headers });
+      } catch {
+        return new Response('Not Found', { status: 404 });
+      }
+    });
 
     const notifySystemLock = () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
