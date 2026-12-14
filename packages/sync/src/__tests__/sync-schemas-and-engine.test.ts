@@ -465,4 +465,97 @@ describe('sync schemas, push/pull server, and two-device convergence', () => {
       expect(hijackRes.rejected).toHaveLength(1);
     }
   }, 20_000);
+
+  it('upserts, updates, and scopes categories per user with composite (user_id, id) key', async () => {
+    const pgDb = sharedPgDb;
+    await pgDb.insert(pgUsersTable).values({
+      id: 'user-2',
+      email: 'user2@example.com',
+      name: 'User Two',
+    });
+
+    const devA = '0192f0c4-0000-7000-8000-0000000000a1';
+    const devB = '0192f0c4-0000-7000-8000-0000000000b2';
+    const sharedCatId = '0192f0c4-0000-7000-8000-000000000901';
+    const subCatId = '0192f0c4-0000-7000-8000-000000000902';
+
+    const push1 = await processPushBatch({
+      db: pgDb,
+      userId: 'user-1',
+      deviceId: devA,
+      changes: [
+        {
+          table: 'categories',
+          rowId: sharedCatId,
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765100000000,
+          deviceId: devA,
+          data: { name: 'Dining Out', parentId: null, kind: 'expense', icon: null, color: null },
+        },
+        {
+          table: 'categories',
+          rowId: subCatId,
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765100000001,
+          deviceId: devA,
+          data: {
+            name: 'Street Food',
+            parentId: sharedCatId,
+            kind: 'expense',
+            icon: null,
+            color: null,
+          },
+        },
+      ],
+    });
+    expect(push1.rejected).toEqual([]);
+    expect(push1.accepted).toEqual([sharedCatId, subCatId]);
+
+    // Update the same category (triggers ON CONFLICT DO UPDATE) and let user-2 push same ID cleanly
+    const push2 = await processPushBatch({
+      db: pgDb,
+      userId: 'user-1',
+      deviceId: devA,
+      changes: [
+        {
+          table: 'categories',
+          rowId: sharedCatId,
+          op: 'upsert',
+          version: 2,
+          updatedAt: 1765100001000,
+          deviceId: devA,
+          data: {
+            name: 'Dining & Cafes',
+            parentId: null,
+            kind: 'expense',
+            icon: null,
+            color: null,
+          },
+        },
+      ],
+    });
+    expect(push2.rejected).toEqual([]);
+    expect(push2.accepted).toEqual([sharedCatId]);
+
+    const pushUser2 = await processPushBatch({
+      db: pgDb,
+      userId: 'user-2',
+      deviceId: devB,
+      changes: [
+        {
+          table: 'categories',
+          rowId: sharedCatId,
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765100002000,
+          deviceId: devB,
+          data: { name: 'Dining Out', parentId: null, kind: 'expense', icon: null, color: null },
+        },
+      ],
+    });
+    expect(pushUser2.rejected).toEqual([]);
+    expect(pushUser2.accepted).toEqual([sharedCatId]);
+  });
 });

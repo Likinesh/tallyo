@@ -227,17 +227,6 @@ export async function processPushBatch(params: {
               )
               .limit(1)
           )[0];
-          if (!existing) {
-            const collision = await tx
-              .select({ userId: pgCategoriesTable.userId })
-              .from(pgCategoriesTable)
-              .where(eq(pgCategoriesTable.id, change.rowId))
-              .limit(1);
-            if (collision[0] && collision[0].userId !== params.userId) {
-              rejectedReason = 'Row ID belongs to another user';
-              break;
-            }
-          }
           status = isIncomingNewer(existing, incomingMeta);
           if (status === 'apply') {
             if (change.op === 'delete') {
@@ -275,9 +264,8 @@ export async function processPushBatch(params: {
                 .insert(pgCategoriesTable)
                 .values(row)
                 .onConflictDoUpdate({
-                  target: pgCategoriesTable.id,
+                  target: [pgCategoriesTable.userId, pgCategoriesTable.id],
                   set: row,
-                  where: eq(pgCategoriesTable.userId, params.userId),
                 });
             }
           }
