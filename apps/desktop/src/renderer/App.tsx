@@ -2,19 +2,24 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import {
   DEFAULT_SAVED_VIEWS,
   addDays,
+  addDismissedAnomalyKey,
+  buildDuplicateAlertKey,
   buildLocalAlerts,
   buildMerchantAutocompleteIndex,
   buildNoteAutocompleteIndex,
   buildOnboardingChecklist,
   buildRepeatLastDraft,
   buildSyntheticDemoDataset,
+  buildUnusualAlertKey,
   filterAutocompleteSuggestions,
+  filterDismissedAnomalies,
   formatDate,
   formatMoney,
   guestSessionExpiresAt,
   isGuestSessionExpired,
   isDateInLockedMonth,
   parseAppLockConfigJson,
+  parseDismissedAnomaliesJson,
   parseImportBatchesJson,
   parseLockedMonthsJson,
   parseMoney,
@@ -27,6 +32,8 @@ import {
   removeImportBatch,
   removeQuickTemplate,
   removeSavedView,
+  resolveCategorySelection,
+  serializeDismissedAnomaliesJson,
   serializeImportBatchesJson,
   serializeQuickTemplatesJson,
   serializeSavedViewsJson,
@@ -71,6 +78,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { subscribeDesktopQuickAdd, subscribeDesktopSystemLock } from './bridge.js';
 import { CanvasView } from './CanvasView.js';
+import { CategoryPicker } from './CategoryPicker.js';
 import {
   CommandPaletteModal,
   KeyboardCheatSheetModal,
@@ -91,47 +99,53 @@ import {
   SplitTransactionModal,
 } from './CommandScreensPanel.js';
 
-const TABS: readonly { id: TallyoTab; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'inbox', label: 'Inbox' },
-  { id: 'canvas', label: 'Expense Canvas' },
-  { id: 'transactions', label: 'Transactions' },
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'budgets', label: 'Budgets & Recurring' },
-  { id: 'categories', label: 'Categories' },
-  { id: 'goals', label: 'Goals & Net Worth' },
-  { id: 'housing', label: 'Housing Manager' },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'cashflow', label: 'Cashflow' },
-  { id: 'vault', label: 'Document Vault' },
-  { id: 'reports', label: 'Reports & Trends' },
-  { id: 'forecast', label: 'Forecast & Safe-to-spend' },
-  { id: 'anomalies', label: 'Anomalies' },
-  { id: 'subscriptions', label: 'Subscriptions' },
-  { id: 'import-export', label: 'Import & Export' },
-  { id: 'sync-backup', label: 'Sync & Backup' },
-  { id: 'insights', label: 'Insights & Chat' },
-  { id: 'finance-chat', label: 'Finance Chat' },
+type PrimaryTabId = 'dashboard' | 'transactions' | 'budgets' | 'insights' | 'settings';
+type ActivitySubView = 'ledger' | 'inbox' | 'breakdown' | 'trash' | 'activity';
+type PlanSubView = 'budgets' | 'goals' | 'forecast' | 'calendar' | 'housing';
+type InsightsSubView = 'overview' | 'alerts';
+type SettingsSubView = 'accounts' | 'sync' | 'preferences';
+
+const PRIMARY_TABS: readonly { id: PrimaryTabId; label: string }[] = [
+  { id: 'dashboard', label: 'Home' },
+  { id: 'transactions', label: 'Activity' },
+  { id: 'budgets', label: 'Plan' },
+  { id: 'insights', label: 'Insights' },
   { id: 'settings', label: 'Settings' },
 ];
 
-const SIDEBAR_GROUPS: readonly { label: string; tabIds: readonly TallyoTab[] }[] = [
-  { label: 'Home', tabIds: ['dashboard'] },
-  { label: 'Activity', tabIds: ['transactions', 'inbox', 'canvas'] },
-  { label: 'Plan', tabIds: ['budgets', 'goals', 'forecast', 'calendar', 'cashflow'] },
-  { label: 'Property', tabIds: ['housing'] },
-  {
-    label: 'Insights',
-    tabIds: ['reports', 'anomalies', 'subscriptions', 'insights', 'finance-chat'],
-  },
-  {
-    label: 'Settings & Data',
-    tabIds: ['accounts', 'categories', 'vault', 'import-export', 'sync-backup', 'settings'],
-  },
-];
+function toPrimaryTab(tab: TallyoTab): PrimaryTabId {
+  switch (tab) {
+    case 'dashboard':
+      return 'dashboard';
+    case 'transactions':
+    case 'inbox':
+    case 'canvas':
+    case 'import-export':
+      return 'transactions';
+    case 'budgets':
+    case 'goals':
+    case 'forecast':
+    case 'cashflow':
+    case 'calendar':
+    case 'housing':
+    case 'reports':
+      return 'budgets';
+    case 'insights':
+    case 'finance-chat':
+    case 'subscriptions':
+    case 'anomalies':
+      return 'insights';
+    case 'settings':
+    case 'accounts':
+    case 'categories':
+    case 'sync-backup':
+    case 'vault':
+      return 'settings';
+  }
+}
 
 function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
-  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -139,10 +153,6 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
   const submit = async () => {
     try {
       setError(null);
-      if (mode === 'forgot') {
-        setError('Password reset is not connected to the server yet.');
-        return;
-      }
       if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
       else await props.bridge.auth.signIn(email, password);
       await props.bridge.settings.set('access_mode', 'signed-in');
@@ -170,17 +180,8 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
         </div>
         <div className="card space-y-4">
           <h2 className="text-2xl font-bold">
-            {mode === 'signin'
-              ? 'Welcome back'
-              : mode === 'forgot'
-                ? 'Reset your password'
-                : 'Create your account'}
+            {mode === 'signin' ? 'Welcome back' : 'Create your account'}
           </h2>
-          {mode === 'forgot' ? (
-            <p className="text-sm text-ink-muted">
-              Enter your email to request a password reset link.
-            </p>
-          ) : null}
           {mode === 'signup' ? (
             <input
               className="input"
@@ -196,36 +197,21 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-          {mode !== 'forgot' ? (
-            <input
-              className="input"
-              type="password"
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          ) : null}
+          <input
+            className="input"
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
           {error ? (
             <p role="alert" className="text-sm text-danger">
               {error}
             </p>
           ) : null}
           <button type="button" className="btn btn-primary w-full" onClick={() => void submit()}>
-            {mode === 'signin'
-              ? 'Sign in'
-              : mode === 'forgot'
-                ? 'Request reset link'
-                : 'Create account'}
+            {mode === 'signin' ? 'Sign in' : 'Create account'}
           </button>
-          {mode === 'signin' ? (
-            <button
-              type="button"
-              className="w-full text-sm font-semibold text-accent-text"
-              onClick={() => setMode('forgot')}
-            >
-              Forgot password?
-            </button>
-          ) : null}
           <button
             type="button"
             className="btn btn-secondary w-full"
@@ -294,14 +280,16 @@ export function DesktopApp() {
   const [filterAbsMinRupees, setFilterAbsMinRupees] = useState('');
   const [filterUncategorizedOnly, setFilterUncategorizedOnly] = useState(false);
   const [activeSavedViewId, setActiveSavedViewId] = useState<string>('all');
-  const [txSubView, setTxSubView] = useState<'ledger' | 'trash' | 'activity'>('ledger');
+  const [txSubView, setTxSubView] = useState<ActivitySubView>('ledger');
+  const [planSubView, setPlanSubView] = useState<PlanSubView>('budgets');
+  const [insightsSubView, setInsightsSubView] = useState<InsightsSubView>('overview');
+  const [settingsSubView, setSettingsSubView] = useState<SettingsSubView>('accounts');
   const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
   const [bulkCategoryId, setBulkCategoryId] = useState('');
   const [customViewName, setCustomViewName] = useState('');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
   const [splitModalOpen, setSplitModalOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
   const [pageOffset, setPageOffset] = useState(0);
   const pageSize = 50;
@@ -399,16 +387,21 @@ export function DesktopApp() {
     return () => window.clearTimeout(timeoutId);
   }, [statusBanner]);
 
-  useEffect(() => {
-    const activeGroup = SIDEBAR_GROUPS.find((group) => group.tabIds.includes(activeTab));
-    if (!activeGroup) return;
-    setCollapsedGroups((current) => {
-      if (!current.has(activeGroup.label)) return current;
-      const next = new Set(current);
-      next.delete(activeGroup.label);
-      return next;
-    });
-  }, [activeTab]);
+  const currentPrimaryTab = toPrimaryTab(activeTab);
+
+  function navigateToDestination(target: {
+    tab: PrimaryTabId;
+    activityView?: ActivitySubView;
+    planView?: PlanSubView;
+    insightsView?: InsightsSubView;
+    settingsView?: SettingsSubView;
+  }) {
+    setActiveTab(target.tab);
+    if (target.activityView) setTxSubView(target.activityView);
+    if (target.planView) setPlanSubView(target.planView);
+    if (target.insightsView) setInsightsSubView(target.insightsView);
+    if (target.settingsView) setSettingsSubView(target.settingsView);
+  }
 
   // Account creation & edit form state
   const [newAccName, setNewAccName] = useState('');
@@ -423,6 +416,9 @@ export function DesktopApp() {
   const [budgetCatId, setBudgetCatId] = useState('');
   const [budgetLimit, setBudgetLimit] = useState('');
   const [budgetRollover, setBudgetRollover] = useState(true);
+  const [editingBudgetCategoryId, setEditingBudgetCategoryId] = useState<string | null>(null);
+  const [editBudgetLimit, setEditBudgetLimit] = useState('');
+  const [editBudgetRollover, setEditBudgetRollover] = useState(true);
   const [recMerchant, setRecMerchant] = useState('');
   const [recAmount, setRecAmount] = useState('');
   const [recFreq, setRecFreq] = useState<RecurringFrequency>('monthly');
@@ -432,6 +428,11 @@ export function DesktopApp() {
   const [goalName, setGoalName] = useState('');
   const [goalTarget, setGoalTarget] = useState('');
   const [goalDueOn, setGoalDueOn] = useState('');
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [editGoalName, setEditGoalName] = useState('');
+  const [editGoalTarget, setEditGoalTarget] = useState('');
+  const [editGoalSaved, setEditGoalSaved] = useState('');
+  const [editGoalDueOn, setEditGoalDueOn] = useState('');
 
   // CSV import state
   const [csvText, setCsvText] = useState('');
@@ -455,6 +456,7 @@ export function DesktopApp() {
   const [newCategoryKind, setNewCategoryKind] = useState<'expense' | 'income'>('expense');
   const [newCategoryParentId, setNewCategoryParentId] = useState('');
   const [reassignTargetId, setReassignTargetId] = useState('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
 
   // Inline sub-category creator inside Quick Add / Edit modal
   const [inlineSubCatOpen, setInlineSubCatOpen] = useState(false);
@@ -614,6 +616,12 @@ export function DesktopApp() {
   const lockConfig = parseAppLockConfigJson(settingsQuery.data?.app_lock_config);
   const inboxItems = parseReviewInboxJson(settingsQuery.data?.review_inbox_items);
   const lockedMonths = parseLockedMonthsJson(settingsQuery.data?.locked_months);
+  const dismissedAnomalyKeys = parseDismissedAnomaliesJson(
+    settingsQuery.data?.dismissed_anomaly_keys,
+  );
+  const visibleAnomalies = dashboardQuery.data
+    ? filterDismissedAnomalies(dashboardQuery.data.anomalies, dismissedAnomalyKeys)
+    : null;
   const summaryReviewedMonths = (settingsQuery.data?.summary_reviewed_months ?? '')
     .split(',')
     .filter(Boolean);
@@ -625,10 +633,22 @@ export function DesktopApp() {
     lastBackupAt: settingsQuery.data?.last_backup_exported_at,
     pendingSyncCount: syncStatusQuery.data?.pendingCount ?? 0,
     lastSyncedAt: syncStatusQuery.data?.lastSyncAt,
-    unusualTransactions: dashboardQuery.data?.anomalies.unusualAmounts.map(
-      (item) => item.transaction,
-    ),
+    unusualTransactions: visibleAnomalies?.unusualAmounts.map((item) => item.transaction),
   });
+
+  async function dismissAnomalyAlerts(keys: readonly string[], label: string): Promise<void> {
+    try {
+      let next = [...dismissedAnomalyKeys];
+      for (const k of keys) {
+        next = addDismissedAnomalyKey(next, k);
+      }
+      await bridge.settings.set('dismissed_anomaly_keys', serializeDismissedAnomaliesJson(next));
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      setStatusBanner(label);
+    } catch (err) {
+      reportError(err);
+    }
+  }
   useEffect(() => {
     const storedIds = settingsQuery.data?.local_notification_ids;
     if (!settingsQuery.data || !bridge.notifications) return;
@@ -681,8 +701,12 @@ export function DesktopApp() {
   const defaultToAccountId =
     txToAccountId || accounts.find((a) => a.id !== defaultAccountId)?.id || '';
   const effectiveModalKind = txType === 'income' ? 'income' : 'expense';
+  const validTxCategory = categories.find(
+    (c) => c.id === txCategoryId && c.kind === effectiveModalKind,
+  );
   const defaultCategoryId =
-    txCategoryId ||
+    validTxCategory?.id ||
+    categories.find((c) => c.kind === effectiveModalKind && !c.parentId)?.id ||
     categories.find((c) => c.kind === effectiveModalKind)?.id ||
     categories[0]?.id ||
     '';
@@ -748,6 +772,7 @@ export function DesktopApp() {
     setTxType('expense');
     setTxAmount('');
     setTxMerchant('');
+    setNlPhrase('');
     setTxDate(getLocalToday());
     setTxAccountId(rememberedAccountId);
     setTxToAccountId(accounts.find((a) => a.id !== rememberedAccountId)?.id ?? '');
@@ -788,26 +813,6 @@ export function DesktopApp() {
   const modalParentCategories = categories.filter(
     (c) => c.kind === effectiveModalKind && !c.parentId,
   );
-  const modalSubcategoriesByParent = new Map<string, typeof categories>();
-  for (const cat of categories) {
-    if (cat.kind === effectiveModalKind && cat.parentId) {
-      const list = modalSubcategoriesByParent.get(cat.parentId) ?? [];
-      list.push(cat);
-      modalSubcategoriesByParent.set(cat.parentId, list);
-    }
-  }
-  const orderedModalCategories = [
-    ...modalParentCategories.flatMap((parent) => [
-      parent,
-      ...(modalSubcategoriesByParent.get(parent.id) ?? []),
-    ]),
-    ...categories.filter(
-      (c) =>
-        c.kind === effectiveModalKind &&
-        c.parentId !== null &&
-        !modalParentCategories.some((p) => p.id === c.parentId),
-    ),
-  ];
 
   async function handleSaveTransaction(e: FormEvent) {
     e.preventDefault();
@@ -1208,10 +1213,7 @@ export function DesktopApp() {
       id: 'cmd-trash',
       label: 'Open Trash & 30-Day Activity Log',
       section: 'Quick Action',
-      run: () => {
-        setActiveTab('transactions');
-        setTxSubView('trash');
-      },
+      run: () => navigateToDestination({ tab: 'transactions', activityView: 'trash' }),
     },
     {
       id: 'cmd-cheat-sheet',
@@ -1230,12 +1232,90 @@ export function DesktopApp() {
           },
         ]
       : []),
-    ...TABS.map((tab): CommandActionItem => ({
-      id: `cmd-nav-${tab.id}`,
-      label: `Go to ${tab.label}`,
+    {
+      id: 'cmd-nav-home',
+      label: 'Go to Home',
       section: 'Navigation',
-      run: () => setActiveTab(tab.id),
-    })),
+      run: () => navigateToDestination({ tab: 'dashboard' }),
+    },
+    {
+      id: 'cmd-nav-ledger',
+      label: 'Go to Activity: Ledger',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'transactions', activityView: 'ledger' }),
+    },
+    {
+      id: 'cmd-nav-inbox',
+      label: 'Go to Activity: Inbox',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'transactions', activityView: 'inbox' }),
+    },
+    {
+      id: 'cmd-nav-breakdown',
+      label: 'Go to Activity: Monthly Breakdown',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'transactions', activityView: 'breakdown' }),
+    },
+    {
+      id: 'cmd-nav-budgets',
+      label: 'Go to Plan: Budgets & Recurring',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'budgets', planView: 'budgets' }),
+    },
+    {
+      id: 'cmd-nav-goals',
+      label: 'Go to Plan: Goals & Net Worth',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'budgets', planView: 'goals' }),
+    },
+    {
+      id: 'cmd-nav-forecast',
+      label: 'Go to Plan: Forecast & Cashflow',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'budgets', planView: 'forecast' }),
+    },
+    {
+      id: 'cmd-nav-calendar',
+      label: 'Go to Plan: Financial Calendar',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'budgets', planView: 'calendar' }),
+    },
+    {
+      id: 'cmd-nav-housing',
+      label: 'Go to Plan: Housing',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'budgets', planView: 'housing' }),
+    },
+    {
+      id: 'cmd-nav-insights',
+      label: 'Go to Insights: Summary & Chat',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'insights', insightsView: 'overview' }),
+    },
+    {
+      id: 'cmd-nav-alerts',
+      label: 'Go to Insights: Subscriptions & Alerts',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'insights', insightsView: 'alerts' }),
+    },
+    {
+      id: 'cmd-nav-accounts',
+      label: 'Go to Settings: Accounts & Categories',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'settings', settingsView: 'accounts' }),
+    },
+    {
+      id: 'cmd-nav-sync',
+      label: 'Go to Settings: Sync, Devices & Backup',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'settings', settingsView: 'sync' }),
+    },
+    {
+      id: 'cmd-nav-preferences',
+      label: 'Go to Settings: Preferences',
+      section: 'Navigation',
+      run: () => navigateToDestination({ tab: 'settings', settingsView: 'preferences' }),
+    },
   ];
 
   const syncSnap = syncStatusQuery.data;
@@ -1264,8 +1344,7 @@ export function DesktopApp() {
         bridge={bridge}
         onComplete={() => {
           setAccessRequired(false);
-          void qc.invalidateQueries({ queryKey: ['settings'] });
-          void qc.invalidateQueries({ queryKey: ['auth-state'] });
+          void qc.invalidateQueries();
         }}
       />
     );
@@ -1302,45 +1381,21 @@ export function DesktopApp() {
             + Add Transaction
           </button>
 
-          <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1">
-            {SIDEBAR_GROUPS.map((group) => (
-              <div key={group.label} className="sidebar-group">
-                <button
-                  type="button"
-                  className="sidebar-group-label w-full text-left"
-                  aria-expanded={!collapsedGroups.has(group.label)}
-                  onClick={() =>
-                    setCollapsedGroups((current) => {
-                      const next = new Set(current);
-                      if (next.has(group.label)) next.delete(group.label);
-                      else next.add(group.label);
-                      return next;
-                    })
-                  }
-                >
-                  <span>{group.label}</span>
-                  <span aria-hidden="true">{collapsedGroups.has(group.label) ? '+' : '−'}</span>
-                </button>
-                {!collapsedGroups.has(group.label) &&
-                  group.tabIds.map((tabId) => {
-                    const tab = TABS.find((item) => item.id === tabId);
-                    if (!tab) return null;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        data-testid={`nav-${tab.id}`}
-                        aria-current={activeTab === tab.id ? 'page' : undefined}
-                        onClick={() => setActiveTab(tab.id)}
-                        className="nav-item w-full text-left text-sm font-medium"
-                      >
-                        {tab.id === 'inbox' && inboxItems.length > 0
-                          ? `${tab.label} (${inboxItems.length})`
-                          : tab.label}
-                      </button>
-                    );
-                  })}
-              </div>
+          <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+            {PRIMARY_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`nav-${tab.id}`}
+                aria-current={currentPrimaryTab === tab.id ? 'page' : undefined}
+                onClick={() => navigateToDestination({ tab: tab.id })}
+                className="nav-item w-full justify-between text-left text-sm font-medium"
+              >
+                <span>{tab.label}</span>
+                {tab.id === 'transactions' && inboxItems.length > 0 ? (
+                  <span className="pill pill-gold">{inboxItems.length}</span>
+                ) : null}
+              </button>
             ))}
           </nav>
 
@@ -1427,13 +1482,18 @@ export function DesktopApp() {
               </div>
             ) : null}
 
-            {activeTab === 'dashboard' && (
+            {currentPrimaryTab === 'dashboard' && (
               <section
                 className={`space-y-6 ${unlockAnimating ? 'gold-leaf-overview' : ''}`}
                 aria-label="Dashboard"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-semibold text-ink">Dashboard ({selectedMonth})</h2>
+                  <div>
+                    <h2 className="text-xl font-bold text-ink">Home · {selectedMonth}</h2>
+                    <p className="text-xs text-ink-muted">
+                      Your daily spending position, upcoming obligations, and recent trends.
+                    </p>
+                  </div>
                   {allAccounts.length === 0 || recentHistoryItems.length === 0 ? (
                     <button
                       type="button"
@@ -1496,7 +1556,40 @@ export function DesktopApp() {
                     </div>
                   </div>
                 ) : null}
+
+                {/* Hero decision grid: Safe to Spend leads, flanked by Income & Spend */}
                 <div className="grid gap-4 md:grid-cols-4">
+                  <div className="card border-accent/40 md:col-span-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="kpi-label">Safe to Spend Today</div>
+                        <div className="kpi-value mt-2 text-accent-text">
+                          {money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateToDestination({ tab: 'budgets', planView: 'forecast' })
+                        }
+                        className="pill pill-gold cursor-pointer"
+                      >
+                        See Forecast
+                      </button>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
+                      <span>
+                        Projected month-end:{' '}
+                        <strong className="num text-ink">
+                          {money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)} –{' '}
+                          {money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
+                        </strong>
+                      </span>
+                      <span className="text-ink-muted">
+                        {dashboardQuery.data?.forecast.daysRemainingInMonth ?? 0} days left
+                      </span>
+                    </div>
+                  </div>
                   <div className="card">
                     <div className="kpi-label">Month Income</div>
                     <div className="kpi-value mt-2 text-positive">
@@ -1509,27 +1602,73 @@ export function DesktopApp() {
                       −{money(dashboardQuery.data?.totals.expenseMinor ?? 0)}
                     </div>
                   </div>
-                  <div className="card">
-                    <div className="kpi-label">Safe to Spend Today</div>
-                    <div className="kpi-value mt-2 text-accent-text">
-                      {money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
-                    </div>
-                  </div>
-                  <div className="card">
-                    <div className="kpi-label">Projected Month-End</div>
-                    <div className="num mt-2 text-sm font-semibold text-ink-2">
-                      {money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)} –{' '}
-                      {money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
-                    </div>
-                  </div>
                 </div>
+
+                {/* Actionable Needs Attention strip */}
+                {inboxItems.length > 0 ||
+                localAlerts.length > 0 ||
+                (visibleAnomalies &&
+                  (visibleAnomalies.duplicates.length > 0 ||
+                    visibleAnomalies.unusualAmounts.length > 0)) ? (
+                  <div className="card space-y-2 border-warn/40" aria-label="Needs Attention">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-warn-text">Needs Attention</h3>
+                      <div className="flex flex-wrap gap-2">
+                        {inboxItems.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigateToDestination({ tab: 'transactions', activityView: 'inbox' })
+                            }
+                            className="btn btn-secondary text-xs text-accent-text"
+                          >
+                            Review {inboxItems.length} Inbox Draft(s)
+                          </button>
+                        ) : null}
+                        {visibleAnomalies &&
+                        (visibleAnomalies.duplicates.length > 0 ||
+                          visibleAnomalies.unusualAmounts.length > 0) ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigateToDestination({ tab: 'insights', insightsView: 'alerts' })
+                            }
+                            className="btn btn-secondary text-xs text-warn-text"
+                          >
+                            Review{' '}
+                            {visibleAnomalies.duplicates.length +
+                              visibleAnomalies.unusualAmounts.length}{' '}
+                            Flagged Item(s)
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    {localAlerts.slice(0, 3).map((al) => (
+                      <div key={al.id} className="text-xs text-ink-2">
+                        <strong>{al.title}:</strong> {al.detail}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
 
                 <div className="grid gap-6 md:grid-cols-2">
                   <div className="card">
-                    <h3 className="mb-3 font-semibold text-ink">Account Balances</h3>
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="font-semibold text-ink">Account Balances</h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateToDestination({ tab: 'settings', settingsView: 'accounts' })
+                        }
+                        className="text-xs font-medium text-accent-text hover:underline"
+                      >
+                        Manage
+                      </button>
+                    </div>
                     {accounts.length === 0 ? (
                       <p className="text-sm text-ink-muted">
-                        No accounts yet. Create one in Accounts.
+                        No accounts yet. Open Manage to create your first bank, UPI, or cash
+                        account.
                       </p>
                     ) : (
                       <ul className="space-y-2">
@@ -1552,118 +1691,118 @@ export function DesktopApp() {
                   </div>
 
                   <div className="card">
-                    <h3 className="mb-3 font-semibold text-ink">Top Spending Categories</h3>
-                    <ul className="space-y-2">
-                      {(dashboardQuery.data?.breakdown ?? []).slice(0, 6).map((item) => (
-                        <li
-                          key={item.categoryName}
-                          className="flex items-center justify-between border-b border-line-subtle pb-2 text-sm"
-                        >
-                          <span className="text-ink-2">{item.categoryName}</span>
-                          <span className="num font-semibold text-ink">
-                            {money(item.totalMinor)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="font-semibold text-ink">Top Spending Categories</h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateToDestination({ tab: 'transactions', activityView: 'breakdown' })
+                        }
+                        className="text-xs font-medium text-accent-text hover:underline"
+                      >
+                        Breakdown
+                      </button>
+                    </div>
+                    {(dashboardQuery.data?.breakdown ?? []).length === 0 ? (
+                      <p className="text-sm text-ink-muted">No spending recorded this month yet.</p>
+                    ) : (
+                      (() => {
+                        const topCats = (dashboardQuery.data?.breakdown ?? []).slice(0, 6);
+                        const totalCatMinor = Math.max(
+                          1,
+                          (dashboardQuery.data?.breakdown ?? []).reduce(
+                            (sum, c) => sum + c.totalMinor,
+                            0,
+                          ),
+                        );
+                        return (
+                          <ul className="space-y-3">
+                            {topCats.map((item, idx) => {
+                              const pct = Math.min(
+                                100,
+                                Math.round((item.totalMinor / totalCatMinor) * 100),
+                              );
+                              return (
+                                <li key={item.categoryName} className="space-y-1 text-sm">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-ink-2">
+                                      {item.categoryName}{' '}
+                                      <span className="text-xs text-ink-muted">({pct}%)</span>
+                                    </span>
+                                    <span className="num font-semibold text-ink">
+                                      {money(item.totalMinor)}
+                                    </span>
+                                  </div>
+                                  <progress
+                                    className="bar-progress"
+                                    data-chart-index={idx % 8}
+                                    value={pct}
+                                    max={100}
+                                    aria-label={`${item.categoryName} spending share`}
+                                  />
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        );
+                      })()
+                    )}
                   </div>
                 </div>
 
                 <div className="card">
-                  <h3 className="mb-3 font-semibold text-ink">6-Month Income vs Expense Trend</h3>
-                  <div className="grid gap-2 md:grid-cols-6">
-                    {(dashboardQuery.data?.trends ?? []).map((pt) => (
-                      <div
-                        key={pt.month}
-                        className="rounded-lg border border-line-subtle bg-raised p-2.5 text-xs"
-                      >
-                        <div className="font-semibold text-ink-muted">{pt.month}</div>
-                        <div className="num text-positive">+{money(pt.incomeMinor)}</div>
-                        <div className="num text-ink">−{money(pt.expenseMinor)}</div>
-                      </div>
-                    ))}
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="font-semibold text-ink">6-Month Income vs Expense Trend</h3>
+                    <span className="text-xs text-ink-muted">Green: Income · Amber: Expense</span>
                   </div>
+                  {(() => {
+                    const trends = dashboardQuery.data?.trends ?? [];
+                    const maxTrendMinor = Math.max(
+                      1,
+                      ...trends.map((t) => Math.max(t.incomeMinor, t.expenseMinor)),
+                    );
+                    return (
+                      <div className="grid gap-3 md:grid-cols-6">
+                        {trends.map((pt) => (
+                          <div
+                            key={pt.month}
+                            className="space-y-1.5 rounded-lg border border-line-subtle bg-raised p-2.5 text-xs"
+                          >
+                            <div className="font-semibold text-ink-muted">{pt.month}</div>
+                            <div className="space-y-1">
+                              <div className="num text-positive">+{money(pt.incomeMinor)}</div>
+                              <progress
+                                className="bar-progress bar-progress-positive"
+                                value={pt.incomeMinor}
+                                max={maxTrendMinor}
+                                aria-label={`${pt.month} income`}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <div className="num text-ink">−{money(pt.expenseMinor)}</div>
+                              <progress
+                                className="bar-progress"
+                                data-chart-index="1"
+                                value={pt.expenseMinor}
+                                max={maxTrendMinor}
+                                aria-label={`${pt.month} expense`}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
-
-                {localAlerts.length > 0 ? (
-                  <div
-                    className="card space-y-1.5 border-warn/40"
-                    aria-label="Proactive Local Alerts"
-                  >
-                    <h3 className="text-sm font-semibold text-warn-text">
-                      Local Reminders &amp; Alerts ({localAlerts.length})
-                    </h3>
-                    {localAlerts.slice(0, 4).map((al) => (
-                      <div key={al.id} className="text-xs text-ink-2">
-                        <strong>{al.title}:</strong> {al.detail}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                {dashboardQuery.data &&
-                (dashboardQuery.data.anomalies.duplicates.length > 0 ||
-                  dashboardQuery.data.anomalies.unusualAmounts.length > 0 ||
-                  dashboardQuery.data.anomalies.subscriptions.length > 0) ? (
-                  <div className="card border-warn/40 bg-raised text-sm text-warn-text">
-                    <h3 className="font-semibold">Detected Alerts & Subscriptions</h3>
-                    <p className="mt-1 text-ink-2">
-                      Duplicates: {dashboardQuery.data.anomalies.duplicates.length} | Unusual:{' '}
-                      {dashboardQuery.data.anomalies.unusualAmounts.length} | Subscriptions:{' '}
-                      {dashboardQuery.data.anomalies.subscriptions.length}
-                    </p>
-                  </div>
-                ) : null}
               </section>
             )}
 
-            {activeTab === 'inbox' && (
-              <InboxAndDropPanel
-                items={inboxItems}
-                accounts={accounts}
-                categories={categories}
-                lockedMonths={lockedMonths}
-                defaultAccountId={defaultAccountId}
-                recurringRules={recurringQuery.data ?? []}
-                onStatus={setStatusBanner}
-                onError={reportError}
-              />
-            )}
-
-            {activeTab === 'canvas' && (
-              <CanvasView
-                activeMonth={selectedMonth}
-                themeName={effectiveThemeName}
-                hideAmounts={hideAmounts}
-                onAddExpense={openAddModal}
-                onEditTransaction={openEditModal}
-                onDeleteTransaction={(id) => deleteTx.mutate(id)}
-                onSaveBudgetTarget={async (categoryId, month, limitMinor) => {
-                  try {
-                    await bridge.budgets.upsert({
-                      categoryId,
-                      month,
-                      limitMinor,
-                      rollover: false,
-                    });
-                    await Promise.all([
-                      qc.invalidateQueries({ queryKey: ['budgets'] }),
-                      qc.invalidateQueries({ queryKey: ['canvas'] }),
-                    ]);
-                    setStatusBanner('Budget target saved.');
-                  } catch (err) {
-                    reportError(err);
-                  }
-                }}
-              />
-            )}
-
-            {activeTab === 'transactions' && (
+            {currentPrimaryTab === 'transactions' && (
               <section className="space-y-4" aria-label="Transactions">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-2xl font-bold">Transactions</h2>
-                    <div className="flex rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h2 className="text-2xl font-bold">Activity</h2>
+                    <div className="flex flex-wrap rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
                       <button
                         type="button"
                         onClick={() => setTxSubView('ledger')}
@@ -1674,6 +1813,26 @@ export function DesktopApp() {
                         }`}
                       >
                         Ledger
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTxSubView('inbox')}
+                        className={`rounded-md px-2.5 py-1 font-medium ${
+                          txSubView === 'inbox' ? 'bg-accent text-base font-semibold' : 'text-ink-2'
+                        }`}
+                      >
+                        Inbox{inboxItems.length > 0 ? ` (${inboxItems.length})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTxSubView('breakdown')}
+                        className={`rounded-md px-2.5 py-1 font-medium ${
+                          txSubView === 'breakdown'
+                            ? 'bg-accent text-base font-semibold'
+                            : 'text-ink-2'
+                        }`}
+                      >
+                        Monthly Breakdown
                       </button>
                       <button
                         type="button"
@@ -1697,34 +1856,77 @@ export function DesktopApp() {
                       </button>
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSplitModalOpen(true)}
-                      className="btn btn-secondary text-sm"
-                    >
-                      Split Transaction
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const csv = await bridge.transactions.exportCsv();
-                        setCsvText(csv);
-                        setStatusBanner('Exported CSV into import/export box below.');
-                      }}
-                      className="btn btn-secondary text-sm"
-                    >
-                      Export CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openAddModal}
-                      className="btn btn-primary text-sm"
-                    >
-                      + New
-                    </button>
-                  </div>
+                  {txSubView === 'ledger' ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSplitModalOpen(true)}
+                        className="btn btn-secondary text-sm"
+                      >
+                        Split Transaction
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const csv = await bridge.transactions.exportCsv();
+                          setCsvText(csv);
+                          setStatusBanner('Exported CSV into import/export box below.');
+                        }}
+                        className="btn btn-secondary text-sm"
+                      >
+                        Export CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAddModal}
+                        className="btn btn-primary text-sm"
+                      >
+                        + New
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
+
+                {txSubView === 'inbox' ? (
+                  <InboxAndDropPanel
+                    items={inboxItems}
+                    accounts={accounts}
+                    categories={categories}
+                    lockedMonths={lockedMonths}
+                    defaultAccountId={defaultAccountId}
+                    recurringRules={recurringQuery.data ?? []}
+                    onStatus={setStatusBanner}
+                    onError={reportError}
+                  />
+                ) : null}
+
+                {txSubView === 'breakdown' ? (
+                  <CanvasView
+                    activeMonth={selectedMonth}
+                    themeName={effectiveThemeName}
+                    hideAmounts={hideAmounts}
+                    onAddExpense={openAddModal}
+                    onEditTransaction={openEditModal}
+                    onDeleteTransaction={(id) => deleteTx.mutate(id)}
+                    onSaveBudgetTarget={async (categoryId, month, limitMinor) => {
+                      try {
+                        await bridge.budgets.upsert({
+                          categoryId,
+                          month,
+                          limitMinor,
+                          rollover: false,
+                        });
+                        await Promise.all([
+                          qc.invalidateQueries({ queryKey: ['budgets'] }),
+                          qc.invalidateQueries({ queryKey: ['canvas'] }),
+                        ]);
+                        setStatusBanner('Budget target saved.');
+                      } catch (err) {
+                        reportError(err);
+                      }
+                    }}
+                  />
+                ) : null}
 
                 {txSubView === 'trash' ? (
                   <div className="card space-y-2" aria-label="Trash Recovery">
@@ -1892,7 +2094,7 @@ export function DesktopApp() {
                       </button>
                     </div>
 
-                    <div className="grid gap-2 md:grid-cols-3">
+                    <div className="grid gap-2 md:grid-cols-2">
                       <input
                         type="search"
                         placeholder="Search merchant or note..."
@@ -1919,23 +2121,21 @@ export function DesktopApp() {
                           </option>
                         ))}
                       </select>
-                      <select
-                        aria-label="Filter by category"
-                        value={searchCategoryId ?? ''}
-                        onChange={(e) => {
-                          setSearchCategoryId(e.target.value || null);
-                          setPageOffset(0);
-                        }}
-                        className="input"
-                      >
-                        <option value="">All Categories</option>
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
                     </div>
+                    <CategoryPicker
+                      compact
+                      categories={categories}
+                      value={searchCategoryId ?? ''}
+                      emptyLabel="All Categories"
+                      label="Filter by category"
+                      searchLabel="Search filter category"
+                      primaryLabel="Filter primary category"
+                      subLabel="Filter sub-category"
+                      onChange={(catId) => {
+                        setSearchCategoryId(catId || null);
+                        setPageOffset(0);
+                      }}
+                    />
 
                     <div className="grid gap-2 md:grid-cols-4">
                       <input
@@ -1988,19 +2188,17 @@ export function DesktopApp() {
                           {selectedTxIds.length} selected
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label="Bulk recategorize category"
+                          <CategoryPicker
+                            compact
+                            categories={categories}
                             value={bulkCategoryId || categories[0]?.id || ''}
-                            onChange={(e) => setBulkCategoryId(e.target.value)}
-                            className="input w-auto text-xs"
-                          >
-                            <option value="">Uncategorized</option>
-                            {categories.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.parentId ? `↳ ${c.name}` : c.name}
-                              </option>
-                            ))}
-                          </select>
+                            label="Bulk recategorize category"
+                            searchLabel="Search bulk category"
+                            primaryLabel="Bulk primary category"
+                            subLabel="Bulk sub-category"
+                            onChange={setBulkCategoryId}
+                            className="min-w-[280px]"
+                          />
                           <button
                             type="button"
                             onClick={async () => {
@@ -2425,1317 +2623,1625 @@ export function DesktopApp() {
               </section>
             )}
 
-            {activeTab === 'accounts' && (
-              <section className="space-y-4" aria-label="Accounts">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-2xl font-bold text-ink">Accounts</h2>
-                  <label className="flex items-center gap-2 text-xs text-ink-2">
-                    <input
-                      type="checkbox"
-                      aria-label="Show archived accounts"
-                      checked={showArchivedAccounts}
-                      onChange={(e) => setShowArchivedAccounts(e.target.checked)}
-                    />
-                    Show Archived Accounts
-                  </label>
-                </div>
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    try {
-                      await createAccount.mutateAsync({
-                        name: newAccName,
-                        type: newAccType,
-                        openingBalanceMinor: parseMoney(newAccOpening || '0'),
-                      });
-                      setNewAccName('');
-                      setNewAccOpening('0');
-                      setStatusBanner('Account created.');
-                    } catch (err) {
-                      reportError(err);
-                    }
-                  }}
-                  className="flex flex-wrap gap-2 card"
-                >
-                  <input
-                    type="text"
-                    required
-                    placeholder="Account name (e.g. HDFC Savings)"
-                    value={newAccName}
-                    onChange={(e) => setNewAccName(e.target.value)}
-                    className="input w-auto"
-                  />
-                  <select
-                    aria-label="Account type"
-                    value={newAccType}
-                    onChange={(e) => setNewAccType(e.target.value as AccountType)}
-                    className="input w-auto"
-                  >
-                    <option value="bank">Bank</option>
-                    <option value="cash">Cash</option>
-                    <option value="card">Card</option>
-                    <option value="wallet">Wallet</option>
-                    <option value="loan">Loan</option>
-                    <option value="investment">Investment</option>
-                  </select>
-                  <input
-                    type="text"
-                    placeholder="Opening balance (INR)"
-                    value={newAccOpening}
-                    onChange={(e) => setNewAccOpening(e.target.value)}
-                    className="input w-auto"
-                  />
-                  <button type="submit" className="btn btn-primary text-sm">
-                    Create Account
-                  </button>
-                </form>
-
-                {editingAccount ? (
-                  <form
-                    aria-label="Edit Account"
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!editAccName.trim()) return;
-                      try {
-                        await bridge.accounts.update(editingAccount.id, {
-                          name: editAccName.trim(),
-                          type: editAccType,
-                          openingBalanceMinor: parseMoney(editAccOpening || '0'),
-                        });
-                        await Promise.all([
-                          qc.invalidateQueries({ queryKey: ['accounts'] }),
-                          qc.invalidateQueries({ queryKey: ['dashboard'] }),
-                          qc.invalidateQueries({ queryKey: ['canvas'] }),
-                        ]);
-                        setEditingAccount(null);
-                        setStatusBanner('Account updated.');
-                      } catch (err) {
-                        reportError(err);
-                      }
-                    }}
-                    className="card space-y-3 border-accent"
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-ink">
-                        Edit Account: {editingAccount.name}
-                      </h3>
+            {currentPrimaryTab === 'budgets' && (
+              <section className="space-y-6" aria-label="Plan">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-2xl font-bold text-ink">Plan</h2>
+                  <div className="flex flex-wrap rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                    {(
+                      [
+                        ['budgets', 'Budgets & Recurring'],
+                        ['goals', 'Goals & Net Worth'],
+                        ['forecast', 'Forecast & Cashflow'],
+                        ['calendar', 'Calendar'],
+                        ['housing', 'Housing'],
+                      ] as const
+                    ).map(([id, label]) => (
                       <button
+                        key={id}
                         type="button"
-                        onClick={() => setEditingAccount(null)}
-                        className="text-xs text-ink-muted hover:text-ink"
+                        onClick={() => setPlanSubView(id)}
+                        className={`rounded-md px-2.5 py-1 font-medium ${
+                          planSubView === id ? 'bg-accent text-base font-semibold' : 'text-ink-2'
+                        }`}
                       >
-                        Cancel
+                        {label}
                       </button>
+                    ))}
+                  </div>
+                </div>
+
+                {planSubView === 'budgets' ? (
+                  <div className="space-y-6" aria-label="Budgets and Recurring">
+                    <div className="space-y-4">
+                      <h2 className="text-2xl font-bold">Budgets ({selectedMonth})</h2>
+                      {(() => {
+                        const selectedBudgetCatId = budgetCatId || expenseCategories[0]?.id || '';
+                        const existingBudget = (budgetsQuery.data ?? []).find(
+                          (b) => b.categoryId === selectedBudgetCatId,
+                        );
+                        return (
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              if (!selectedBudgetCatId) return;
+                              try {
+                                await bridge.budgets.upsert({
+                                  categoryId: selectedBudgetCatId,
+                                  month: selectedMonth,
+                                  limitMinor: Math.abs(parseMoney(budgetLimit)),
+                                  rollover: budgetRollover,
+                                });
+                                await Promise.all([
+                                  qc.invalidateQueries({ queryKey: ['budgets'] }),
+                                  qc.invalidateQueries({ queryKey: ['canvas'] }),
+                                  qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                ]);
+                                setBudgetLimit('');
+                                setStatusBanner(
+                                  existingBudget ? 'Budget updated.' : 'Budget saved.',
+                                );
+                              } catch (err) {
+                                reportError(err);
+                              }
+                            }}
+                            className="space-y-3 card"
+                          >
+                            <CategoryPicker
+                              compact
+                              categories={categories}
+                              value={selectedBudgetCatId}
+                              kind="expense"
+                              label="Budget category"
+                              searchLabel="Search budget category"
+                              primaryLabel="Budget primary category"
+                              subLabel="Budget sub-category"
+                              onChange={setBudgetCatId}
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                required
+                                placeholder={
+                                  existingBudget
+                                    ? `New limit (current ₹${existingBudget.limitMinor / 100})`
+                                    : 'Monthly limit (INR)'
+                                }
+                                value={budgetLimit}
+                                onChange={(e) => setBudgetLimit(e.target.value)}
+                                className="input w-auto"
+                              />
+                              <label className="flex items-center gap-1 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={budgetRollover}
+                                  onChange={(e) => setBudgetRollover(e.target.checked)}
+                                />
+                                Rollover
+                              </label>
+                              <button type="submit" className="btn btn-primary text-sm">
+                                {existingBudget ? 'Update Budget' : 'Save Budget'}
+                              </button>
+                            </div>
+                          </form>
+                        );
+                      })()}
+
+                      <div className="space-y-3">
+                        {(budgetsQuery.data ?? []).map((b) => {
+                          const catName = categoryNameById.get(b.categoryId) ?? b.categoryId;
+                          const level = budgetLevel(b.spentMinor, b.effectiveLimitMinor);
+                          const pct =
+                            b.effectiveLimitMinor > 0
+                              ? Math.min(
+                                  100,
+                                  Math.round((b.spentMinor / b.effectiveLimitMinor) * 100),
+                                )
+                              : 0;
+                          const isEditingThis = editingBudgetCategoryId === b.categoryId;
+                          return (
+                            <div
+                              key={b.budgetId}
+                              className={`card ${level === 'over' ? 'border-danger' : ''}`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-ink">
+                                <span>{catName}</span>
+                                <div className="flex items-center gap-3">
+                                  <span className="num">
+                                    {money(b.spentMinor)} / {money(b.effectiveLimitMinor)}
+                                    {b.isOverBudget ? ' (OVER BUDGET)' : ''}
+                                  </span>
+                                  {!isEditingThis ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingBudgetCategoryId(b.categoryId);
+                                        setEditBudgetLimit(String(b.limitMinor / 100));
+                                        setEditBudgetRollover(true);
+                                      }}
+                                      className="text-xs font-medium text-accent-text hover:underline"
+                                    >
+                                      Edit
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await bridge.budgets.softDelete(b.budgetId);
+                                        if (editingBudgetCategoryId === b.categoryId) {
+                                          setEditingBudgetCategoryId(null);
+                                        }
+                                        await Promise.all([
+                                          qc.invalidateQueries({ queryKey: ['budgets'] }),
+                                          qc.invalidateQueries({ queryKey: ['canvas'] }),
+                                          qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                        ]);
+                                        setStatusBanner(`Deleted budget for "${catName}".`);
+                                      } catch (err) {
+                                        reportError(err);
+                                      }
+                                    }}
+                                    className="text-xs font-medium text-danger hover:underline"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              </div>
+                              <progress
+                                className="bar-progress mt-2"
+                                data-level={level}
+                                value={pct}
+                                max={100}
+                                aria-label={`${catName} budget usage`}
+                              />
+                              {isEditingThis ? (
+                                <form
+                                  onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    try {
+                                      await bridge.budgets.upsert({
+                                        categoryId: b.categoryId,
+                                        month: selectedMonth,
+                                        limitMinor: Math.abs(parseMoney(editBudgetLimit)),
+                                        rollover: editBudgetRollover,
+                                      });
+                                      await Promise.all([
+                                        qc.invalidateQueries({ queryKey: ['budgets'] }),
+                                        qc.invalidateQueries({ queryKey: ['canvas'] }),
+                                        qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                      ]);
+                                      setEditingBudgetCategoryId(null);
+                                      setStatusBanner(`Updated budget for "${catName}".`);
+                                    } catch (err) {
+                                      reportError(err);
+                                    }
+                                  }}
+                                  className="mt-3 flex flex-wrap items-center gap-2 border-t border-line-subtle pt-3"
+                                >
+                                  <input
+                                    type="text"
+                                    required
+                                    aria-label={`Edit ${catName} budget limit`}
+                                    placeholder="New monthly limit (INR)"
+                                    value={editBudgetLimit}
+                                    onChange={(e) => setEditBudgetLimit(e.target.value)}
+                                    className="input w-auto text-sm"
+                                  />
+                                  <label className="flex items-center gap-1 text-xs text-ink-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={editBudgetRollover}
+                                      onChange={(e) => setEditBudgetRollover(e.target.checked)}
+                                    />
+                                    Rollover
+                                  </label>
+                                  <button type="submit" className="btn btn-primary text-xs">
+                                    Save Changes
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingBudgetCategoryId(null)}
+                                    className="btn btn-secondary text-xs"
+                                  >
+                                    Cancel
+                                  </button>
+                                </form>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xl font-bold">Recurring Rules</h3>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const generated = await bridge.recurring.generateDue(getLocalToday());
+                            await qc.invalidateQueries();
+                            setStatusBanner(
+                              `Generated ${generated.length} due recurring transaction(s).`,
+                            );
+                          }}
+                          className="btn btn-secondary text-xs text-accent-text"
+                        >
+                          Generate Due Today
+                        </button>
+                      </div>
+
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!defaultAccountId) {
+                            setStatusBanner('Create an account first.');
+                            return;
+                          }
+                          try {
+                            await bridge.recurring.create({
+                              template: {
+                                accountId: defaultAccountId,
+                                categoryId: expenseCategories[0]?.id ?? null,
+                                amountMinor: -Math.abs(parseMoney(recAmount)),
+                                currency: 'INR',
+                                merchant: recMerchant.trim() || null,
+                              },
+                              frequency: recFreq,
+                              intervalN: 1,
+                              nextDueOn: recNextDueOn,
+                            });
+                            await qc.invalidateQueries({ queryKey: ['recurring'] });
+                            setRecMerchant('');
+                            setRecAmount('');
+                            setStatusBanner('Recurring rule saved.');
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        className="flex flex-wrap gap-2 card"
+                      >
+                        <input
+                          type="text"
+                          required
+                          placeholder="Merchant / label (e.g. Rent)"
+                          value={recMerchant}
+                          onChange={(e) => setRecMerchant(e.target.value)}
+                          className="input w-auto"
+                        />
+                        <input
+                          type="text"
+                          required
+                          placeholder="Amount (INR)"
+                          value={recAmount}
+                          onChange={(e) => setRecAmount(e.target.value)}
+                          className="input w-auto"
+                        />
+                        <select
+                          aria-label="Recurring frequency"
+                          value={recFreq}
+                          onChange={(e) => setRecFreq(e.target.value as RecurringFrequency)}
+                          className="input w-auto"
+                        >
+                          <option value="daily">Daily</option>
+                          <option value="weekly">Weekly</option>
+                          <option value="monthly">Monthly</option>
+                          <option value="yearly">Yearly</option>
+                        </select>
+                        <input
+                          type="date"
+                          aria-label="Next due date"
+                          value={recNextDueOn}
+                          onChange={(e) => setRecNextDueOn(e.target.value)}
+                          className="input w-auto"
+                        />
+                        <button type="submit" className="btn btn-primary text-sm">
+                          Add Rule
+                        </button>
+                      </form>
+
+                      {(recurringQuery.data ?? []).map((rule) => (
+                        <div
+                          key={rule.id}
+                          className="flex items-center justify-between rounded-lg border border-line-subtle bg-surface px-4 py-2 text-sm text-ink"
+                        >
+                          <span>
+                            {rule.template.merchant ?? 'Recurring'} ({rule.frequency}) — Next:{' '}
+                            {rule.nextDueOn}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="font-semibold">
+                              {formatMoney(rule.template.amountMinor)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await bridge.recurring.softDelete(rule.id);
+                                await qc.invalidateQueries({ queryKey: ['recurring'] });
+                              }}
+                              className="text-xs text-danger hover:underline"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {planSubView === 'goals' ? (
+                  <div className="space-y-4" aria-label="Goals">
+                    <h2 className="text-2xl font-bold">Goals & Net Worth</h2>
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        try {
+                          await bridge.goals.create({
+                            name: goalName,
+                            targetMinor: Math.abs(parseMoney(goalTarget)),
+                            dueOn: goalDueOn || null,
+                          });
+                          await qc.invalidateQueries({ queryKey: ['goals'] });
+                          setGoalName('');
+                          setGoalTarget('');
+                          setGoalDueOn('');
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                      className="flex gap-2 card"
+                    >
                       <input
                         type="text"
                         required
-                        aria-label="Edit account name"
-                        placeholder="Updated account name"
-                        value={editAccName}
-                        onChange={(e) => setEditAccName(e.target.value)}
+                        placeholder="Goal name"
+                        value={goalName}
+                        onChange={(e) => setGoalName(e.target.value)}
                         className="input w-auto"
                       />
-                      <select
-                        aria-label="Edit account type"
-                        value={editAccType}
-                        onChange={(e) => setEditAccType(e.target.value as AccountType)}
-                        className="input w-auto"
-                      >
-                        <option value="bank">Bank</option>
-                        <option value="cash">Cash</option>
-                        <option value="card">Card</option>
-                        <option value="wallet">Wallet</option>
-                        <option value="loan">Loan</option>
-                        <option value="investment">Investment</option>
-                      </select>
                       <input
                         type="text"
-                        aria-label="Edit opening balance"
-                        placeholder="Updated opening balance (INR)"
-                        value={editAccOpening}
-                        onChange={(e) => setEditAccOpening(e.target.value)}
+                        required
+                        placeholder="Target amount (INR)"
+                        value={goalTarget}
+                        onChange={(e) => setGoalTarget(e.target.value)}
+                        className="input w-auto"
+                      />
+                      <input
+                        type="date"
+                        aria-label="Goal target date"
+                        value={goalDueOn}
+                        onChange={(e) => setGoalDueOn(e.target.value)}
                         className="input w-auto"
                       />
                       <button type="submit" className="btn btn-primary text-sm">
-                        Save Account
+                        Add Goal
                       </button>
+                    </form>
+                    <div className="space-y-3">
+                      {(goalsQuery.data ?? []).map((g) => {
+                        const isEditingGoal = editingGoalId === g.goalId;
+                        return (
+                          <div key={g.goalId} className="card space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="font-bold">{g.name}</div>
+                                <div className="text-sm text-ink-muted">
+                                  {formatMoney(g.savedMinor)} / {formatMoney(g.targetMinor)} (
+                                  {g.percentComplete}
+                                  %)
+                                  {g.dueOn ? ` · Due ${formatDate(g.dueOn)}` : ''}
+                                </div>
+                                {g.requiredDailyMinor !== null ? (
+                                  <div className="text-xs text-ink-muted">
+                                    Save {formatMoney(g.requiredDailyMinor)} per day to meet the
+                                    target date.
+                                  </div>
+                                ) : null}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await bridge.goals.contribute(g.goalId, 100000);
+                                      await qc.invalidateQueries({ queryKey: ['goals'] });
+                                    } catch (err) {
+                                      reportError(err);
+                                    }
+                                  }}
+                                  className="btn btn-secondary text-xs text-accent-text"
+                                >
+                                  + ₹1,000
+                                </button>
+                                {!isEditingGoal ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingGoalId(g.goalId);
+                                      setEditGoalName(g.name);
+                                      setEditGoalTarget(String(g.targetMinor / 100));
+                                      setEditGoalSaved(String(g.savedMinor / 100));
+                                      setEditGoalDueOn(g.dueOn ?? '');
+                                    }}
+                                    className="text-xs font-medium text-accent-text hover:underline"
+                                  >
+                                    Edit
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await bridge.goals.softDelete(g.goalId);
+                                      if (editingGoalId === g.goalId) setEditingGoalId(null);
+                                      await Promise.all([
+                                        qc.invalidateQueries({ queryKey: ['goals'] }),
+                                        qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                      ]);
+                                      setStatusBanner(`Deleted goal "${g.name}".`);
+                                    } catch (err) {
+                                      reportError(err);
+                                    }
+                                  }}
+                                  className="text-xs font-medium text-danger hover:underline"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                            {isEditingGoal ? (
+                              <form
+                                onSubmit={async (e) => {
+                                  e.preventDefault();
+                                  try {
+                                    await bridge.goals.update(g.goalId, {
+                                      name: editGoalName.trim(),
+                                      targetMinor: Math.abs(parseMoney(editGoalTarget)),
+                                      savedMinor: Math.max(0, parseMoney(editGoalSaved || '0')),
+                                      dueOn: editGoalDueOn || null,
+                                    });
+                                    await Promise.all([
+                                      qc.invalidateQueries({ queryKey: ['goals'] }),
+                                      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                    ]);
+                                    setEditingGoalId(null);
+                                    setStatusBanner(`Updated goal "${editGoalName.trim()}".`);
+                                  } catch (err) {
+                                    reportError(err);
+                                  }
+                                }}
+                                className="flex flex-wrap items-center gap-2 border-t border-line-subtle pt-3"
+                              >
+                                <input
+                                  type="text"
+                                  required
+                                  aria-label={`Edit ${g.name} name`}
+                                  placeholder="Goal name"
+                                  value={editGoalName}
+                                  onChange={(e) => setEditGoalName(e.target.value)}
+                                  className="input w-auto text-sm"
+                                />
+                                <input
+                                  type="text"
+                                  required
+                                  aria-label={`Edit ${g.name} target`}
+                                  placeholder="Target amount (INR)"
+                                  value={editGoalTarget}
+                                  onChange={(e) => setEditGoalTarget(e.target.value)}
+                                  className="input w-auto text-sm"
+                                />
+                                <input
+                                  type="text"
+                                  aria-label={`Edit ${g.name} saved`}
+                                  placeholder="Saved amount (INR)"
+                                  value={editGoalSaved}
+                                  onChange={(e) => setEditGoalSaved(e.target.value)}
+                                  className="input w-auto text-sm"
+                                />
+                                <input
+                                  type="date"
+                                  aria-label={`Edit ${g.name} target date`}
+                                  value={editGoalDueOn}
+                                  onChange={(e) => setEditGoalDueOn(e.target.value)}
+                                  className="input w-auto text-sm"
+                                />
+                                <button type="submit" className="btn btn-primary text-xs">
+                                  Save Goal
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingGoalId(null)}
+                                  className="btn btn-secondary text-xs"
+                                >
+                                  Cancel
+                                </button>
+                              </form>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
-                  </form>
+
+                    <div className="card">
+                      <h3 className="mb-3 font-semibold">Net Worth Timeline (6 Months)</h3>
+                      <div className="grid gap-2 md:grid-cols-6">
+                        {(dashboardQuery.data?.netWorthTimeline ?? []).map((pt) => (
+                          <div
+                            key={pt.month}
+                            className="rounded-lg border border-line-subtle bg-raised p-2 text-xs"
+                          >
+                            <div className="font-semibold text-ink-muted">{pt.month}</div>
+                            <div className="font-bold text-accent-text">
+                              {formatMoney(pt.netWorthMinor)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 ) : null}
 
-                <div className="grid gap-3 md:grid-cols-3">
-                  {allAccounts.map((acc) => (
-                    <div key={acc.id} className="card space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="kpi-label">{acc.type}</span>
-                        {acc.archived ? <span className="pill">Archived</span> : null}
+                {planSubView === 'forecast' ? (
+                  <div className="space-y-6" aria-label="Forecast and Cashflow">
+                    <div className="grid gap-4 md:grid-cols-3">
+                      <div className="card">
+                        <div className="kpi-label">Safe to spend today</div>
+                        <div className="kpi-value mt-2 text-accent-text">
+                          {money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
+                        </div>
+                        <p className="mt-2 text-xs text-ink-muted">
+                          Daily variable-spend allowance
+                        </p>
                       </div>
-                      <div className="text-lg font-bold text-ink">{acc.name}</div>
-                      <div className="kpi-value text-2xl text-accent-text">
-                        {money(acc.balanceMinor, acc.currency)}
+                      <div className="card">
+                        <div className="kpi-label">Projected month-end</div>
+                        <div className="kpi-value mt-2">
+                          {money(dashboardQuery.data?.forecast.projectedEndBalanceMinor ?? 0)}
+                        </div>
+                        <p className="mt-2 text-xs text-ink-muted">
+                          {dashboardQuery.data?.forecast.daysRemainingInMonth ?? 0} days remaining
+                        </p>
                       </div>
-                      <div className="flex flex-wrap gap-3 border-t border-line-subtle pt-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingAccount(acc);
-                            setEditAccName(acc.name);
-                            setEditAccType(acc.type);
-                            setEditAccOpening(String(acc.openingBalanceMinor / 100));
-                          }}
-                          className="font-medium text-accent-text hover:underline"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await bridge.accounts.update(acc.id, { archived: !acc.archived });
-                              await Promise.all([
-                                qc.invalidateQueries({ queryKey: ['accounts'] }),
-                                qc.invalidateQueries({ queryKey: ['dashboard'] }),
-                              ]);
-                              setStatusBanner(
-                                acc.archived ? 'Account restored.' : 'Account archived.',
-                              );
-                            } catch (err) {
-                              reportError(err);
-                            }
-                          }}
-                          className="font-medium text-ink-2 hover:underline"
-                        >
-                          {acc.archived ? 'Unarchive' : 'Archive'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await bridge.accounts.softDelete(acc.id);
-                              if (editingAccount?.id === acc.id) setEditingAccount(null);
-                              await Promise.all([
-                                qc.invalidateQueries({ queryKey: ['accounts'] }),
-                                qc.invalidateQueries({ queryKey: ['dashboard'] }),
-                              ]);
-                              setStatusBanner('Account deleted.');
-                            } catch (err) {
-                              reportError(err);
-                            }
-                          }}
-                          className="font-medium text-danger hover:underline"
-                        >
-                          Delete
-                        </button>
+                      <div className="card">
+                        <div className="kpi-label">Upcoming recurring</div>
+                        <div className="kpi-value mt-2">
+                          {money(dashboardQuery.data?.forecast.upcomingRecurringNetMinor ?? 0)}
+                        </div>
+                        <p className="mt-2 text-xs text-ink-muted">Scheduled net impact</p>
                       </div>
                     </div>
-                  ))}
-                </div>
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <div className="card">
+                        <h3 className="mb-3 font-semibold">Confidence range</h3>
+                        <div className="flex flex-wrap items-end gap-3">
+                          <div className="kpi-value">
+                            {money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)}
+                          </div>
+                          <span className="pb-1 text-ink-muted">to</span>
+                          <div className="kpi-value text-accent-text">
+                            {money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
+                          </div>
+                        </div>
+                        <p className="mt-3 text-sm text-ink-muted">
+                          A range accounts for normal spending variation.
+                        </p>
+                      </div>
+                      <div className="card">
+                        <h3 className="mb-3 font-semibold">Forecast inputs</h3>
+                        <div className="space-y-2 text-sm">
+                          <div className="flex justify-between">
+                            <span>Current balance</span>
+                            <span className="num font-semibold">
+                              {money(dashboardQuery.data?.forecast.currentBalanceMinor ?? 0)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Average daily variable spend</span>
+                            <span className="num font-semibold">
+                              {money(
+                                dashboardQuery.data?.forecast.averageDailyVariableSpendMinor ?? 0,
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <CashflowAnalysisPanel bridge={bridge} selectedMonth={selectedMonth} />
+                  </div>
+                ) : null}
+
+                {planSubView === 'calendar' ? (
+                  <FinancialCalendarPanel bridge={bridge} selectedMonth={selectedMonth} />
+                ) : null}
+
+                {planSubView === 'housing' ? (
+                  <div className="space-y-4">
+                    <div className="rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs text-ink-muted">
+                      Housing agreements, meter readings, bills, and deposits are stored locally in
+                      this device&apos;s encrypted vault and do not sync across devices.
+                    </div>
+                    <HousingManagerPanel bridge={bridge} />
+                  </div>
+                ) : null}
               </section>
             )}
 
-            {activeTab === 'budgets' && (
-              <section className="space-y-6" aria-label="Budgets and Recurring">
-                <div className="space-y-4">
-                  <h2 className="text-2xl font-bold">Budgets ({selectedMonth})</h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const catId = budgetCatId || expenseCategories[0]?.id;
-                      if (!catId) return;
-                      try {
-                        await bridge.budgets.upsert({
-                          categoryId: catId,
-                          month: selectedMonth,
-                          limitMinor: Math.abs(parseMoney(budgetLimit)),
-                          rollover: budgetRollover,
-                        });
-                        await qc.invalidateQueries({ queryKey: ['budgets'] });
-                        setBudgetLimit('');
-                        setStatusBanner('Budget saved.');
-                      } catch (err) {
-                        reportError(err);
-                      }
-                    }}
-                    className="flex flex-wrap items-center gap-2 card"
-                  >
-                    <select
-                      aria-label="Budget category"
-                      value={budgetCatId || expenseCategories[0]?.id || ''}
-                      onChange={(e) => setBudgetCatId(e.target.value)}
-                      className="input w-auto"
+            {currentPrimaryTab === 'insights' && (
+              <section className="space-y-6" aria-label="Insights and Chat">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-2xl font-bold text-ink">Insights</h2>
+                  <div className="flex rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setInsightsSubView('overview')}
+                      className={`rounded-md px-2.5 py-1 font-medium ${
+                        insightsSubView === 'overview'
+                          ? 'bg-accent text-base font-semibold'
+                          : 'text-ink-2'
+                      }`}
                     >
-                      {expenseCategories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Monthly limit (INR)"
-                      value={budgetLimit}
-                      onChange={(e) => setBudgetLimit(e.target.value)}
-                      className="input w-auto"
-                    />
-                    <label className="flex items-center gap-1 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={budgetRollover}
-                        onChange={(e) => setBudgetRollover(e.target.checked)}
-                      />
-                      Rollover
-                    </label>
-                    <button type="submit" className="btn btn-primary text-sm">
-                      Save Budget
+                      Summary &amp; Chat
                     </button>
-                  </form>
-
-                  <div className="space-y-3">
-                    {(budgetsQuery.data ?? []).map((b) => {
-                      const level = budgetLevel(b.spentMinor, b.effectiveLimitMinor);
-                      const pct =
-                        b.effectiveLimitMinor > 0
-                          ? Math.min(100, Math.round((b.spentMinor / b.effectiveLimitMinor) * 100))
-                          : 0;
-                      return (
-                        <div
-                          key={b.budgetId}
-                          className={`card ${level === 'over' ? 'border-danger' : ''}`}
-                        >
-                          <div className="flex justify-between font-semibold text-ink">
-                            <span>{categoryNameById.get(b.categoryId) ?? b.categoryId}</span>
-                            <span className="num">
-                              {money(b.spentMinor)} / {money(b.effectiveLimitMinor)}
-                              {b.isOverBudget ? ' (OVER BUDGET)' : ''}
-                            </span>
-                          </div>
-                          <progress
-                            className="bar-progress mt-2"
-                            data-level={level}
-                            value={pct}
-                            max={100}
-                            aria-label={`${categoryNameById.get(b.categoryId) ?? b.categoryId} budget usage`}
-                          />
-                        </div>
-                      );
-                    })}
+                    <button
+                      type="button"
+                      onClick={() => setInsightsSubView('alerts')}
+                      className={`rounded-md px-2.5 py-1 font-medium ${
+                        insightsSubView === 'alerts'
+                          ? 'bg-accent text-base font-semibold'
+                          : 'text-ink-2'
+                      }`}
+                    >
+                      Subscriptions &amp; Alerts
+                    </button>
                   </div>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xl font-bold">Recurring Rules</h3>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const generated = await bridge.recurring.generateDue(getLocalToday());
-                        await qc.invalidateQueries();
-                        setStatusBanner(
-                          `Generated ${generated.length} due recurring transaction(s).`,
-                        );
-                      }}
-                      className="btn btn-secondary text-xs text-accent-text"
-                    >
-                      Generate Due Today
-                    </button>
+                {insightsSubView === 'overview' ? (
+                  <div className="space-y-6">
+                    <div className="card">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xl font-bold">Monthly Summary ({selectedMonth})</h3>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await bridge.ai.generateMonthlySummary(selectedMonth);
+                            setSummaryText(res.text);
+                            if (!summaryReviewedMonths.includes(selectedMonth)) {
+                              await bridge.settings.set(
+                                'summary_reviewed_months',
+                                [...summaryReviewedMonths, selectedMonth].join(','),
+                              );
+                              await qc.invalidateQueries({ queryKey: ['settings'] });
+                            }
+                          }}
+                          className="btn btn-primary text-sm"
+                        >
+                          Generate Summary
+                        </button>
+                      </div>
+                      {summaryText ? (
+                        <pre className="mt-3 whitespace-pre-wrap font-sans text-sm leading-relaxed">
+                          {summaryText}
+                        </pre>
+                      ) : null}
+                    </div>
+
+                    <div className="card">
+                      <h3 className="mb-2 text-xl font-bold">Chat with Your Finances</h3>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!chatQuestion.trim()) return;
+                          const res = await bridge.ai.askChat(chatQuestion);
+                          setChatAnswer(res.answer);
+                        }}
+                        className="flex gap-2"
+                      >
+                        <input
+                          type="text"
+                          placeholder="Ask e.g. What are my account balances or top merchants?"
+                          value={chatQuestion}
+                          onChange={(e) => setChatQuestion(e.target.value)}
+                          className="flex-1 input"
+                        />
+                        <button type="submit" className="btn btn-primary text-sm">
+                          Ask
+                        </button>
+                      </form>
+                      {chatAnswer ? <p className="mt-3 text-sm">{chatAnswer}</p> : null}
+                    </div>
+
+                    <UnderstandActPanel
+                      month={selectedMonth}
+                      today={getLocalToday()}
+                      transactions={recentHistoryItems}
+                      categories={categories}
+                      accounts={allAccounts}
+                      recurringRules={recurringQuery.data ?? []}
+                      lockedMonths={lockedMonths}
+                      summaryReviewedMonths={summaryReviewedMonths}
+                      onStatus={setStatusBanner}
+                      onError={reportError}
+                    />
                   </div>
+                ) : (
+                  <div className="space-y-6" aria-label="Subscriptions and Anomalies">
+                    <div className="grid gap-4 md:grid-cols-3">
+                      <div className="card">
+                        <div className="kpi-label">Possible Duplicates</div>
+                        <div className="kpi-value mt-2">
+                          {visibleAnomalies?.duplicates.length ?? 0}
+                        </div>
+                      </div>
+                      <div className="card">
+                        <div className="kpi-label">Unusual Amounts</div>
+                        <div className="kpi-value mt-2">
+                          {visibleAnomalies?.unusualAmounts.length ?? 0}
+                        </div>
+                      </div>
+                      <div className="card">
+                        <div className="kpi-label">Detected Subscriptions</div>
+                        <div className="kpi-value mt-2">
+                          {visibleAnomalies?.subscriptions.length ?? 0}
+                        </div>
+                      </div>
+                    </div>
 
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!defaultAccountId) {
-                        setStatusBanner('Create an account first.');
-                        return;
-                      }
-                      try {
-                        await bridge.recurring.create({
-                          template: {
-                            accountId: defaultAccountId,
-                            categoryId: expenseCategories[0]?.id ?? null,
-                            amountMinor: -Math.abs(parseMoney(recAmount)),
-                            currency: 'INR',
-                            merchant: recMerchant.trim() || null,
-                          },
-                          frequency: recFreq,
-                          intervalN: 1,
-                          nextDueOn: recNextDueOn,
-                        });
-                        await qc.invalidateQueries({ queryKey: ['recurring'] });
-                        setRecMerchant('');
-                        setRecAmount('');
-                        setStatusBanner('Recurring rule saved.');
-                      } catch (err) {
-                        reportError(err);
-                      }
-                    }}
-                    className="flex flex-wrap gap-2 card"
-                  >
-                    <input
-                      type="text"
-                      required
-                      placeholder="Merchant / label (e.g. Rent)"
-                      value={recMerchant}
-                      onChange={(e) => setRecMerchant(e.target.value)}
-                      className="input w-auto"
-                    />
-                    <input
-                      type="text"
-                      required
-                      placeholder="Amount (INR)"
-                      value={recAmount}
-                      onChange={(e) => setRecAmount(e.target.value)}
-                      className="input w-auto"
-                    />
-                    <select
-                      aria-label="Recurring frequency"
-                      value={recFreq}
-                      onChange={(e) => setRecFreq(e.target.value as RecurringFrequency)}
-                      className="input w-auto"
-                    >
-                      <option value="daily">Daily</option>
-                      <option value="weekly">Weekly</option>
-                      <option value="monthly">Monthly</option>
-                      <option value="yearly">Yearly</option>
-                    </select>
-                    <input
-                      type="date"
-                      aria-label="Next due date"
-                      value={recNextDueOn}
-                      onChange={(e) => setRecNextDueOn(e.target.value)}
-                      className="input w-auto"
-                    />
-                    <button type="submit" className="btn btn-primary text-sm">
-                      Add Rule
-                    </button>
-                  </form>
+                    {(visibleAnomalies?.duplicates ?? []).length > 0 ? (
+                      <div className="card space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="font-semibold text-ink">Possible Duplicate Charges</h3>
+                          {(visibleAnomalies?.duplicates ?? []).length > 1 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void dismissAnomalyAlerts(
+                                  (visibleAnomalies?.duplicates ?? []).map((d) =>
+                                    buildDuplicateAlertKey(d.first.id, d.second.id),
+                                  ),
+                                  'Marked all duplicate alerts as valid.',
+                                )
+                              }
+                              className="text-xs font-medium text-ink-2 hover:text-ink hover:underline"
+                            >
+                              Dismiss All
+                            </button>
+                          ) : null}
+                        </div>
+                        {(visibleAnomalies?.duplicates ?? []).map((dup) => (
+                          <div
+                            key={`${dup.first.id}-${dup.second.id}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs"
+                          >
+                            <span>
+                              <strong className="text-ink">
+                                {dup.first.merchant || dup.first.note || 'Transaction'}
+                              </strong>{' '}
+                              · {formatDate(dup.first.occurredOn)} &amp;{' '}
+                              {formatDate(dup.second.occurredOn)} ·{' '}
+                              <span className="num font-semibold">
+                                {money(dup.first.amountMinor, dup.first.currency)}
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSearchQuery(dup.first.merchant ?? '');
+                                  navigateToDestination({
+                                    tab: 'transactions',
+                                    activityView: 'ledger',
+                                  });
+                                }}
+                                className="font-semibold text-accent-text hover:underline"
+                              >
+                                Inspect in Ledger
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void dismissAnomalyAlerts(
+                                    [buildDuplicateAlertKey(dup.first.id, dup.second.id)],
+                                    'Marked duplicate alert as valid.',
+                                  )
+                                }
+                                className="font-medium text-ink-2 hover:text-ink hover:underline"
+                              >
+                                Dismiss (Correct)
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
 
-                  {(recurringQuery.data ?? []).map((rule) => (
-                    <div
-                      key={rule.id}
-                      className="flex items-center justify-between rounded-lg border border-line-subtle bg-surface px-4 py-2 text-sm text-ink"
-                    >
-                      <span>
-                        {rule.template.merchant ?? 'Recurring'} ({rule.frequency}) — Next:{' '}
-                        {rule.nextDueOn}
-                      </span>
-                      <div className="flex items-center gap-3">
-                        <span className="font-semibold">
-                          {formatMoney(rule.template.amountMinor)}
+                    {(visibleAnomalies?.unusualAmounts ?? []).length > 0 ? (
+                      <div className="card space-y-2">
+                        <h3 className="font-semibold text-ink">Unusual Spend Alerts</h3>
+                        {(visibleAnomalies?.unusualAmounts ?? []).map((item) => (
+                          <div
+                            key={item.transaction.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs"
+                          >
+                            <span>
+                              <strong className="text-ink">
+                                {item.transaction.merchant ||
+                                  item.transaction.note ||
+                                  'Transaction'}
+                              </strong>{' '}
+                              · {formatDate(item.transaction.occurredOn)} ·{' '}
+                              <span className="num font-semibold text-warn-text">
+                                {money(item.transaction.amountMinor, item.transaction.currency)}
+                              </span>{' '}
+                              <span className="text-ink-muted">
+                                (typical {money(item.medianMinor)})
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSearchQuery(item.transaction.merchant ?? '');
+                                  navigateToDestination({
+                                    tab: 'transactions',
+                                    activityView: 'ledger',
+                                  });
+                                }}
+                                className="font-semibold text-accent-text hover:underline"
+                              >
+                                Inspect in Ledger
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void dismissAnomalyAlerts(
+                                    [buildUnusualAlertKey(item.transaction.id)],
+                                    'Dismissed unusual spend alert.',
+                                  )
+                                }
+                                className="font-medium text-ink-2 hover:text-ink hover:underline"
+                              >
+                                Dismiss (Correct)
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {dismissedAnomalyKeys.length > 0 ? (
+                      <div className="flex items-center justify-between rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs text-ink-muted">
+                        <span>
+                          {dismissedAnomalyKeys.length} dismissed alert(s) hidden as confirmed
+                          valid.
                         </span>
                         <button
                           type="button"
                           onClick={async () => {
-                            await bridge.recurring.softDelete(rule.id);
-                            await qc.invalidateQueries({ queryKey: ['recurring'] });
+                            await bridge.settings.set('dismissed_anomaly_keys', '[]');
+                            await qc.invalidateQueries({ queryKey: ['settings'] });
+                            setStatusBanner('Restored dismissed alerts.');
                           }}
-                          className="text-xs text-danger hover:underline"
+                          className="font-medium text-accent-text hover:underline"
                         >
-                          Delete
+                          Restore Dismissed
                         </button>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ) : null}
+
+                    <SubscriptionManagerPanel
+                      detections={visibleAnomalies?.subscriptions ?? []}
+                      plans={parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans)}
+                      onSave={async (plan) => {
+                        try {
+                          const plans = parseSubscriptionPlansJson(
+                            settingsQuery.data?.subscription_plans,
+                          );
+                          await bridge.settings.set(
+                            'subscription_plans',
+                            JSON.stringify(upsertSubscriptionPlan(plans, plan)),
+                          );
+                          await qc.invalidateQueries({ queryKey: ['settings'] });
+                          setStatusBanner(`Saved subscription details for ${plan.merchant}.`);
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                    />
+                  </div>
+                )}
               </section>
             )}
 
-            {activeTab === 'categories' && (
-              <section className="space-y-4" aria-label="Categories">
-                <h2 className="text-2xl font-bold text-ink">Categories & Sub-categories</h2>
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    try {
-                      await bridge.categories.create({
-                        name: newCategoryName,
-                        kind: newCategoryKind,
-                        parentId: newCategoryParentId || null,
-                      });
-                      await Promise.all([
-                        qc.invalidateQueries({ queryKey: ['categories'] }),
-                        qc.invalidateQueries({ queryKey: ['canvas'] }),
-                      ]);
-                      setNewCategoryName('');
-                      setNewCategoryParentId('');
-                      setStatusBanner(
-                        newCategoryParentId ? 'Sub-category created.' : 'Category created.',
-                      );
-                    } catch (err) {
-                      reportError(err);
-                    }
-                  }}
-                  className="flex flex-wrap items-center gap-2 card"
-                >
-                  <input
-                    type="text"
-                    required
-                    placeholder={
-                      newCategoryParentId ? 'New sub-category name' : 'New category name'
-                    }
-                    value={newCategoryName}
-                    onChange={(e) => setNewCategoryName(e.target.value)}
-                    className="input w-auto"
-                  />
-                  <select
-                    aria-label="Category kind"
-                    value={newCategoryKind}
-                    onChange={(e) => {
-                      setNewCategoryKind(e.target.value as 'expense' | 'income');
-                      setNewCategoryParentId('');
-                    }}
-                    className="input w-auto"
-                  >
-                    <option value="expense">Expense</option>
-                    <option value="income">Income</option>
-                  </select>
-                  <select
-                    aria-label="Parent Category"
-                    value={newCategoryParentId}
-                    onChange={(e) => setNewCategoryParentId(e.target.value)}
-                    className="input w-auto"
-                  >
-                    <option value="">Main Category (Top-level)</option>
-                    {categories
-                      .filter((c) => c.kind === newCategoryKind && !c.parentId)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Under: {c.name}
-                        </option>
-                      ))}
-                  </select>
-                  <button type="submit" className="btn btn-primary text-sm">
-                    {newCategoryParentId ? 'Add Sub-category' : 'Add Category'}
-                  </button>
-                </form>
-
-                <div className="mb-2">
-                  <label className="text-xs text-ink-muted">
-                    Reassign transactions to (when deleting a category):
-                    <select
-                      value={reassignTargetId}
-                      onChange={(e) => setReassignTargetId(e.target.value)}
-                      className="ml-2 input w-auto"
-                    >
-                      <option value="">None</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.parentId ? `${categoryNameById.get(c.parentId) ?? ''} → ` : ''}
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+            {currentPrimaryTab === 'settings' && (
+              <section className="space-y-6" aria-label="Settings">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-2xl font-bold text-ink">Settings</h2>
+                  <div className="flex flex-wrap rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                    {(
+                      [
+                        ['accounts', 'Accounts & Categories'],
+                        ['sync', 'Sync, Devices & Backup'],
+                        ['preferences', 'Preferences'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setSettingsSubView(id)}
+                        className={`rounded-md px-2.5 py-1 font-medium ${
+                          settingsSubView === id
+                            ? 'bg-accent text-base font-semibold'
+                            : 'text-ink-2'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                  {categories
-                    .filter((c) => !c.parentId)
-                    .map((mainCat) => {
-                      const subs = categories.filter((s) => s.parentId === mainCat.id);
-                      return (
-                        <div key={mainCat.id} className="card space-y-2 p-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-ink">
-                              {mainCat.name}{' '}
-                              <span className="text-xs font-normal text-ink-muted">
-                                ({mainCat.kind})
-                              </span>
-                            </span>
-                            <div className="flex items-center gap-2 text-xs">
+
+                {settingsSubView === 'accounts' ? (
+                  <div className="space-y-6">
+                    <div className="space-y-4" aria-label="Accounts">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xl font-bold text-ink">Accounts</h3>
+                        <label className="flex items-center gap-2 text-xs text-ink-2">
+                          <input
+                            type="checkbox"
+                            aria-label="Show archived accounts"
+                            checked={showArchivedAccounts}
+                            onChange={(e) => setShowArchivedAccounts(e.target.checked)}
+                          />
+                          Show Archived Accounts
+                        </label>
+                      </div>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          try {
+                            await createAccount.mutateAsync({
+                              name: newAccName,
+                              type: newAccType,
+                              openingBalanceMinor: parseMoney(newAccOpening || '0'),
+                            });
+                            setNewAccName('');
+                            setNewAccOpening('0');
+                            setStatusBanner('Account created.');
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        className="flex flex-wrap gap-2 card"
+                      >
+                        <input
+                          type="text"
+                          required
+                          placeholder="Account name (e.g. HDFC Savings)"
+                          value={newAccName}
+                          onChange={(e) => setNewAccName(e.target.value)}
+                          className="input w-auto"
+                        />
+                        <select
+                          aria-label="Account type"
+                          value={newAccType}
+                          onChange={(e) => setNewAccType(e.target.value as AccountType)}
+                          className="input w-auto"
+                        >
+                          <option value="bank">Bank</option>
+                          <option value="cash">Cash</option>
+                          <option value="card">Card</option>
+                          <option value="wallet">Wallet</option>
+                          <option value="loan">Loan</option>
+                          <option value="investment">Investment</option>
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Opening balance (INR)"
+                          value={newAccOpening}
+                          onChange={(e) => setNewAccOpening(e.target.value)}
+                          className="input w-auto"
+                        />
+                        <button type="submit" className="btn btn-primary text-sm">
+                          Create Account
+                        </button>
+                      </form>
+
+                      {editingAccount ? (
+                        <form
+                          aria-label="Edit Account"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (!editAccName.trim()) return;
+                            try {
+                              await bridge.accounts.update(editingAccount.id, {
+                                name: editAccName.trim(),
+                                type: editAccType,
+                                openingBalanceMinor: parseMoney(editAccOpening || '0'),
+                              });
+                              await Promise.all([
+                                qc.invalidateQueries({ queryKey: ['accounts'] }),
+                                qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                qc.invalidateQueries({ queryKey: ['canvas'] }),
+                              ]);
+                              setEditingAccount(null);
+                              setStatusBanner('Account updated.');
+                            } catch (err) {
+                              reportError(err);
+                            }
+                          }}
+                          className="card space-y-3 border-accent"
+                        >
+                          <div className="flex items-center justify-between">
+                            <h4 className="font-semibold text-ink">
+                              Edit Account: {editingAccount.name}
+                            </h4>
+                            <button
+                              type="button"
+                              onClick={() => setEditingAccount(null)}
+                              className="text-xs text-ink-muted hover:text-ink"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              type="text"
+                              required
+                              aria-label="Edit account name"
+                              placeholder="Updated account name"
+                              value={editAccName}
+                              onChange={(e) => setEditAccName(e.target.value)}
+                              className="input w-auto"
+                            />
+                            <select
+                              aria-label="Edit account type"
+                              value={editAccType}
+                              onChange={(e) => setEditAccType(e.target.value as AccountType)}
+                              className="input w-auto"
+                            >
+                              <option value="bank">Bank</option>
+                              <option value="cash">Cash</option>
+                              <option value="card">Card</option>
+                              <option value="wallet">Wallet</option>
+                              <option value="loan">Loan</option>
+                              <option value="investment">Investment</option>
+                            </select>
+                            <input
+                              type="text"
+                              aria-label="Edit opening balance"
+                              placeholder="Updated opening balance (INR)"
+                              value={editAccOpening}
+                              onChange={(e) => setEditAccOpening(e.target.value)}
+                              className="input w-auto"
+                            />
+                            <button type="submit" className="btn btn-primary text-sm">
+                              Save Account
+                            </button>
+                          </div>
+                        </form>
+                      ) : null}
+
+                      <div className="grid gap-3 md:grid-cols-3">
+                        {allAccounts.map((acc) => (
+                          <div key={acc.id} className="card space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="kpi-label">{acc.type}</span>
+                              {acc.archived ? <span className="pill">Archived</span> : null}
+                            </div>
+                            <div className="text-lg font-bold text-ink">{acc.name}</div>
+                            <div className="kpi-value text-2xl text-accent-text">
+                              {money(acc.balanceMinor, acc.currency)}
+                            </div>
+                            <div className="flex flex-wrap gap-3 border-t border-line-subtle pt-2 text-xs">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setNewCategoryKind(mainCat.kind);
-                                  setNewCategoryParentId(mainCat.id);
+                                  setEditingAccount(acc);
+                                  setEditAccName(acc.name);
+                                  setEditAccType(acc.type);
+                                  setEditAccOpening(String(acc.openingBalanceMinor / 100));
                                 }}
                                 className="font-medium text-accent-text hover:underline"
                               >
-                                + Sub-category
+                                Edit
                               </button>
                               <button
                                 type="button"
                                 onClick={async () => {
                                   try {
-                                    await bridge.categories.softDelete(
-                                      mainCat.id,
-                                      reassignTargetId || undefined,
+                                    await bridge.accounts.update(acc.id, {
+                                      archived: !acc.archived,
+                                    });
+                                    await Promise.all([
+                                      qc.invalidateQueries({ queryKey: ['accounts'] }),
+                                      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                    ]);
+                                    setStatusBanner(
+                                      acc.archived ? 'Account restored.' : 'Account archived.',
                                     );
-                                    await qc.invalidateQueries({ queryKey: ['categories'] });
                                   } catch (err) {
                                     reportError(err);
                                   }
                                 }}
-                                className="text-danger hover:underline"
+                                className="font-medium text-ink-2 hover:underline"
+                              >
+                                {acc.archived ? 'Unarchive' : 'Archive'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await bridge.accounts.softDelete(acc.id);
+                                    if (editingAccount?.id === acc.id) setEditingAccount(null);
+                                    await Promise.all([
+                                      qc.invalidateQueries({ queryKey: ['accounts'] }),
+                                      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                    ]);
+                                    setStatusBanner('Account deleted.');
+                                  } catch (err) {
+                                    reportError(err);
+                                  }
+                                }}
+                                className="font-medium text-danger hover:underline"
                               >
                                 Delete
                               </button>
                             </div>
                           </div>
+                        ))}
+                      </div>
+                    </div>
 
-                          {subs.length > 0 ? (
-                            <ul className="space-y-1 border-t border-line-subtle pt-2">
-                              {subs.map((sub) => (
-                                <li
-                                  key={sub.id}
-                                  className="flex items-center justify-between rounded bg-raised px-2.5 py-1.5 text-xs text-ink-2"
-                                >
-                                  <span>↳ {sub.name}</span>
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      try {
-                                        await bridge.categories.softDelete(
-                                          sub.id,
-                                          reassignTargetId || undefined,
-                                        );
-                                        await qc.invalidateQueries({ queryKey: ['categories'] });
-                                      } catch (err) {
-                                        reportError(err);
-                                      }
-                                    }}
-                                    className="text-danger hover:underline"
-                                  >
-                                    Delete
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                </div>
+                    <div className="space-y-4" aria-label="Categories">
+                      <h3 className="text-xl font-bold text-ink">
+                        Categories &amp; Sub-categories
+                      </h3>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          try {
+                            await bridge.categories.create({
+                              name: newCategoryName,
+                              kind: newCategoryKind,
+                              parentId: newCategoryParentId || null,
+                            });
+                            await Promise.all([
+                              qc.invalidateQueries({ queryKey: ['categories'] }),
+                              qc.invalidateQueries({ queryKey: ['canvas'] }),
+                            ]);
+                            setNewCategoryName('');
+                            setNewCategoryParentId('');
+                            setStatusBanner(
+                              newCategoryParentId ? 'Sub-category created.' : 'Category created.',
+                            );
+                          } catch (err) {
+                            reportError(err);
+                          }
+                        }}
+                        className="flex flex-wrap items-center gap-2 card"
+                      >
+                        <input
+                          type="text"
+                          required
+                          placeholder={
+                            newCategoryParentId ? 'New sub-category name' : 'New category name'
+                          }
+                          value={newCategoryName}
+                          onChange={(e) => setNewCategoryName(e.target.value)}
+                          className="input w-auto"
+                        />
+                        <select
+                          aria-label="Category kind"
+                          value={newCategoryKind}
+                          onChange={(e) => {
+                            setNewCategoryKind(e.target.value as 'expense' | 'income');
+                            setNewCategoryParentId('');
+                          }}
+                          className="input w-auto"
+                        >
+                          <option value="expense">Expense</option>
+                          <option value="income">Income</option>
+                        </select>
+                        <select
+                          aria-label="Parent Category"
+                          value={newCategoryParentId}
+                          onChange={(e) => setNewCategoryParentId(e.target.value)}
+                          className="input w-auto"
+                        >
+                          <option value="">Main Category (Top-level)</option>
+                          {categories
+                            .filter((c) => c.kind === newCategoryKind && !c.parentId)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                Under: {c.name}
+                              </option>
+                            ))}
+                        </select>
+                        <button type="submit" className="btn btn-primary text-sm">
+                          {newCategoryParentId ? 'Add Sub-category' : 'Add Category'}
+                        </button>
+                      </form>
 
-                <MerchantRulesPanel
-                  categories={categories}
-                  onStatus={setStatusBanner}
-                  onError={reportError}
-                />
-                <LegacyMigrationPanel
-                  bridge={bridge}
-                  onStatus={setStatusBanner}
-                  onError={reportError}
-                />
-              </section>
-            )}
-
-            {activeTab === 'goals' && (
-              <section className="space-y-4" aria-label="Goals">
-                <h2 className="text-2xl font-bold">Goals & Net Worth</h2>
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    try {
-                      await bridge.goals.create({
-                        name: goalName,
-                        targetMinor: Math.abs(parseMoney(goalTarget)),
-                        dueOn: goalDueOn || null,
-                      });
-                      await qc.invalidateQueries({ queryKey: ['goals'] });
-                      setGoalName('');
-                      setGoalTarget('');
-                      setGoalDueOn('');
-                    } catch (err) {
-                      reportError(err);
-                    }
-                  }}
-                  className="flex gap-2 card"
-                >
-                  <input
-                    type="text"
-                    required
-                    placeholder="Goal name"
-                    value={goalName}
-                    onChange={(e) => setGoalName(e.target.value)}
-                    className="input w-auto"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Target amount (INR)"
-                    value={goalTarget}
-                    onChange={(e) => setGoalTarget(e.target.value)}
-                    className="input w-auto"
-                  />
-                  <input
-                    type="date"
-                    aria-label="Goal target date"
-                    value={goalDueOn}
-                    onChange={(e) => setGoalDueOn(e.target.value)}
-                    className="input w-auto"
-                  />
-                  <button type="submit" className="btn btn-primary text-sm">
-                    Add Goal
-                  </button>
-                </form>
-                <div className="space-y-3">
-                  {(goalsQuery.data ?? []).map((g) => (
-                    <div key={g.goalId} className="flex items-center justify-between card">
-                      <div>
-                        <div className="font-bold">{g.name}</div>
-                        <div className="text-sm text-ink-muted">
-                          {formatMoney(g.savedMinor)} / {formatMoney(g.targetMinor)} (
-                          {g.percentComplete}
-                          %)
-                        </div>
-                        {g.requiredDailyMinor !== null ? (
-                          <div className="text-xs text-ink-muted">
-                            Save {formatMoney(g.requiredDailyMinor)} per day to meet the target
-                            date.
-                          </div>
+                      <div className="mb-2 space-y-2">
+                        <label className="text-xs text-ink-muted">
+                          Reassign transactions to (when deleting a custom category):
+                          <select
+                            value={reassignTargetId}
+                            onChange={(e) => setReassignTargetId(e.target.value)}
+                            className="ml-2 input w-auto"
+                          >
+                            <option value="">Auto / Parent (for sub-categories)</option>
+                            {categories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.parentId ? `${categoryNameById.get(c.parentId) ?? ''} → ` : ''}
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {categoryError ? (
+                          <p role="alert" className="text-xs font-medium text-danger">
+                            {categoryError}
+                          </p>
                         ) : null}
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await bridge.goals.contribute(g.goalId, 100000);
-                          await qc.invalidateQueries({ queryKey: ['goals'] });
-                        }}
-                        className="btn btn-secondary text-xs text-accent-text"
-                      >
-                        + ₹1,000
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                        {categories
+                          .filter((c) => !c.parentId)
+                          .map((mainCat) => {
+                            const subs = categories.filter((s) => s.parentId === mainCat.id);
+                            return (
+                              <div key={mainCat.id} className="card space-y-2 p-4">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-ink">
+                                    {mainCat.name}{' '}
+                                    <span className="text-xs font-normal text-ink-muted">
+                                      ({mainCat.kind})
+                                    </span>
+                                  </span>
+                                  <div className="flex items-center gap-2 text-xs">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setNewCategoryKind(mainCat.kind);
+                                        setNewCategoryParentId(mainCat.id);
+                                      }}
+                                      className="font-medium text-accent-text hover:underline"
+                                    >
+                                      + Sub-category
+                                    </button>
+                                    {mainCat.isSystem ? (
+                                      <span className="pill">Built-in</span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          try {
+                                            setCategoryError(null);
+                                            await bridge.categories.softDelete(
+                                              mainCat.id,
+                                              reassignTargetId || undefined,
+                                            );
+                                            await Promise.all([
+                                              qc.invalidateQueries({ queryKey: ['categories'] }),
+                                              qc.invalidateQueries({ queryKey: ['transactions'] }),
+                                              qc.invalidateQueries({ queryKey: ['dashboard'] }),
+                                              qc.invalidateQueries({ queryKey: ['canvas'] }),
+                                              qc.invalidateQueries({ queryKey: ['budgets'] }),
+                                            ]);
+                                            setStatusBanner(`Deleted category "${mainCat.name}".`);
+                                          } catch (err) {
+                                            const msg =
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Unable to delete category.';
+                                            setCategoryError(msg);
+                                            reportError(err);
+                                          }
+                                        }}
+                                        className="text-danger hover:underline"
+                                      >
+                                        Delete
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
 
-                <div className="card">
-                  <h3 className="mb-3 font-semibold">Net Worth Timeline (6 Months)</h3>
-                  <div className="grid gap-2 md:grid-cols-6">
-                    {(dashboardQuery.data?.netWorthTimeline ?? []).map((pt) => (
-                      <div
-                        key={pt.month}
-                        className="rounded-lg border border-line-subtle bg-raised p-2 text-xs"
-                      >
-                        <div className="font-semibold text-ink-muted">{pt.month}</div>
-                        <div className="font-bold text-accent-text">
-                          {formatMoney(pt.netWorthMinor)}
-                        </div>
+                                {subs.length > 0 ? (
+                                  <ul className="space-y-1 border-t border-line-subtle pt-2">
+                                    {subs.map((sub) => (
+                                      <li
+                                        key={sub.id}
+                                        className="flex items-center justify-between rounded bg-raised px-2.5 py-1.5 text-xs text-ink-2"
+                                      >
+                                        <span>↳ {sub.name}</span>
+                                        {sub.isSystem ? (
+                                          <span className="text-[11px] text-ink-muted">
+                                            Built-in
+                                          </span>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              try {
+                                                setCategoryError(null);
+                                                const fallbackTarget =
+                                                  reassignTargetId || sub.parentId || undefined;
+                                                await bridge.categories.softDelete(
+                                                  sub.id,
+                                                  fallbackTarget,
+                                                );
+                                                await Promise.all([
+                                                  qc.invalidateQueries({
+                                                    queryKey: ['categories'],
+                                                  }),
+                                                  qc.invalidateQueries({
+                                                    queryKey: ['transactions'],
+                                                  }),
+                                                  qc.invalidateQueries({
+                                                    queryKey: ['dashboard'],
+                                                  }),
+                                                  qc.invalidateQueries({ queryKey: ['canvas'] }),
+                                                  qc.invalidateQueries({ queryKey: ['budgets'] }),
+                                                ]);
+                                                setStatusBanner(
+                                                  `Deleted sub-category "${sub.name}".`,
+                                                );
+                                              } catch (err) {
+                                                const msg =
+                                                  err instanceof Error
+                                                    ? err.message
+                                                    : 'Unable to delete sub-category.';
+                                                setCategoryError(msg);
+                                                reportError(err);
+                                              }
+                                            }}
+                                            className="text-danger hover:underline"
+                                          >
+                                            Delete
+                                          </button>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                ) : null}
+                              </div>
+                            );
+                          })}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
 
-            {activeTab === 'reports' && (
-              <section className="space-y-4" aria-label="Reports">
-                <h2 className="text-2xl font-bold">Reports &amp; Trends</h2>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <div className="card">
-                    <div className="kpi-label">Income this month</div>
-                    <div className="kpi-value mt-2 text-positive">
-                      {money(dashboardQuery.data?.totals.incomeMinor ?? 0)}
+                      <MerchantRulesPanel
+                        categories={categories}
+                        onStatus={setStatusBanner}
+                        onError={reportError}
+                      />
+                      <LegacyMigrationPanel
+                        bridge={bridge}
+                        onStatus={setStatusBanner}
+                        onError={reportError}
+                      />
                     </div>
                   </div>
-                  <div className="card">
-                    <div className="kpi-label">Spent this month</div>
-                    <div className="kpi-value mt-2">
-                      {money(dashboardQuery.data?.totals.expenseMinor ?? 0)}
-                    </div>
-                  </div>
-                  <div className="card">
-                    <div className="kpi-label">Top category</div>
-                    <div className="mt-2 font-semibold">
-                      {dashboardQuery.data?.breakdown[0]?.categoryName ?? 'No data'}
-                    </div>
-                  </div>
-                </div>
-                {dashboardQuery.data?.housing ? (
-                  <section className="card space-y-4" aria-label="Housing asset and billing report">
-                    <header>
-                      <h3 className="text-lg font-semibold">Housing · billing and assets</h3>
-                      <p className="mt-1 text-sm text-ink-muted">
-                        Shown separately from transaction spending to avoid counting a bill and its
-                        payment twice.
-                      </p>
-                    </header>
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      <div>
-                        <p className="kpi-label">Bills issued for month</p>
-                        <p className="num mt-2 text-xl font-semibold">
-                          {money(dashboardQuery.data.housing.billedMinor)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="kpi-label">Outstanding on those bills</p>
-                        <p className="num mt-2 text-xl font-semibold">
-                          {money(dashboardQuery.data.housing.outstandingMinor)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="kpi-label">Payments received this month</p>
-                        <p className="num mt-2 text-xl font-semibold">
-                          {money(dashboardQuery.data.housing.receivedMinor)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="kpi-label">Prepaid rent applied</p>
-                        <p className="num mt-2 text-xl font-semibold">
-                          {money(dashboardQuery.data.housing.prepaidRentAppliedMinor)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="kpi-label">Refundable deposit assets</p>
-                        <p className="num mt-2 text-xl font-semibold">
-                          {money(dashboardQuery.data.housing.refundableDepositAssetMinor)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="kpi-label">Prepaid-rent asset balance</p>
-                        <p className="num mt-2 text-xl font-semibold">
-                          {money(dashboardQuery.data.housing.prepaidRentAssetMinor)}
-                        </p>
-                      </div>
-                    </div>
-                    <p className="text-xs text-ink-muted">
-                      Transaction reports count split child postings, exclude internal transfers and
-                      investment-account activity, and do not add housing bill totals or
-                      deposit/prepaid-rent assets to consumption expense.
-                    </p>
-                  </section>
                 ) : null}
-                <div className="card">
-                  <h3 className="mb-3 font-semibold">Monthly trend</h3>
-                  <div className="grid gap-2 md:grid-cols-6">
-                    {(dashboardQuery.data?.trends ?? []).map((pt) => (
-                      <div
-                        key={pt.month}
-                        className="rounded-lg border border-line-subtle bg-raised p-3 text-xs"
+
+                {settingsSubView === 'preferences' ? (
+                  <div className="space-y-3 card">
+                    <div className="flex items-center justify-between">
+                      <span>Appearance Theme</span>
+                      <select
+                        aria-label="Theme"
+                        value={theme}
+                        onChange={(e) => setTheme(e.target.value as 'light' | 'dark' | 'system')}
+                        className="input w-auto"
                       >
-                        <div className="font-semibold text-ink-muted">{pt.month}</div>
-                        <div className="num text-positive">+{money(pt.incomeMinor)}</div>
-                        <div className="num">−{money(pt.expenseMinor)}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {activeTab === 'housing' && <HousingManagerPanel bridge={bridge} />}
-
-            {activeTab === 'calendar' && (
-              <FinancialCalendarPanel bridge={bridge} selectedMonth={selectedMonth} />
-            )}
-
-            {activeTab === 'cashflow' && (
-              <CashflowAnalysisPanel bridge={bridge} selectedMonth={selectedMonth} />
-            )}
-
-            {activeTab === 'vault' && <DocumentVaultPanel bridge={bridge} />}
-
-            {activeTab === 'forecast' && (
-              <section className="space-y-4" aria-label="Forecast and Safe-to-spend">
-                <header>
-                  <h2 className="text-2xl font-bold">Forecast &amp; Safe-to-spend</h2>
-                  <p className="mt-1 text-sm text-ink-muted">
-                    Plan ahead using your current balance and upcoming commitments.
-                  </p>
-                </header>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <div className="card">
-                    <div className="kpi-label">Safe to spend today</div>
-                    <div className="kpi-value mt-2 text-accent-text">
-                      {money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
+                        <option value="light">Latte (Light)</option>
+                        <option value="dark">Mocha (Dark)</option>
+                        <option value="system">System</option>
+                      </select>
                     </div>
-                    <p className="mt-2 text-xs text-ink-muted">Daily variable-spend allowance</p>
-                  </div>
-                  <div className="card">
-                    <div className="kpi-label">Projected month-end</div>
-                    <div className="kpi-value mt-2">
-                      {money(dashboardQuery.data?.forecast.projectedEndBalanceMinor ?? 0)}
-                    </div>
-                    <p className="mt-2 text-xs text-ink-muted">
-                      {dashboardQuery.data?.forecast.daysRemainingInMonth ?? 0} days remaining
-                    </p>
-                  </div>
-                  <div className="card">
-                    <div className="kpi-label">Upcoming recurring</div>
-                    <div className="kpi-value mt-2">
-                      {money(dashboardQuery.data?.forecast.upcomingRecurringNetMinor ?? 0)}
-                    </div>
-                    <p className="mt-2 text-xs text-ink-muted">Scheduled net impact</p>
-                  </div>
-                </div>
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div className="card">
-                    <h3 className="mb-3 font-semibold">Confidence range</h3>
-                    <div className="flex flex-wrap items-end gap-3">
-                      <div className="kpi-value">
-                        {money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)}
-                      </div>
-                      <span className="pb-1 text-ink-muted">to</span>
-                      <div className="kpi-value text-accent-text">
-                        {money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
-                      </div>
-                    </div>
-                    <p className="mt-3 text-sm text-ink-muted">
-                      A range accounts for normal spending variation.
-                    </p>
-                  </div>
-                  <div className="card">
-                    <h3 className="mb-3 font-semibold">Forecast inputs</h3>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span>Current balance</span>
-                        <span className="num font-semibold">
-                          {money(dashboardQuery.data?.forecast.currentBalanceMinor ?? 0)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Average daily variable spend</span>
-                        <span className="num font-semibold">
-                          {money(dashboardQuery.data?.forecast.averageDailyVariableSpendMinor ?? 0)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {activeTab === 'anomalies' && (
-              <section className="space-y-4" aria-label="Anomalies">
-                <h2 className="text-2xl font-bold">Anomalies & Duplicate Detection</h2>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <div className="card">
-                    <div className="kpi-label">Duplicates</div>
-                    <div className="kpi-value mt-2">
-                      {dashboardQuery.data?.anomalies.duplicates.length ?? 0}
-                    </div>
-                  </div>
-                  <div className="card">
-                    <div className="kpi-label">Unusual amounts</div>
-                    <div className="kpi-value mt-2">
-                      {dashboardQuery.data?.anomalies.unusualAmounts.length ?? 0}
-                    </div>
-                  </div>
-                  <div className="card">
-                    <div className="kpi-label">Recurring charges</div>
-                    <div className="kpi-value mt-2">
-                      {dashboardQuery.data?.anomalies.subscriptions.length ?? 0}
-                    </div>
-                  </div>
-                </div>
-                <div className="card">
-                  <p className="text-sm text-ink-2">
-                    Review flagged transactions before changing your budget or recurring rules.
-                  </p>
-                </div>
-              </section>
-            )}
-
-            {activeTab === 'subscriptions' && (
-              <section className="space-y-4" aria-label="Subscriptions">
-                <h2 className="text-2xl font-bold">Subscriptions</h2>
-                <SubscriptionManagerPanel
-                  detections={dashboardQuery.data?.anomalies.subscriptions ?? []}
-                  plans={parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans)}
-                  onSave={async (plan) => {
-                    const plans = parseSubscriptionPlansJson(
-                      settingsQuery.data?.subscription_plans,
-                    );
-                    await bridge.settings.set(
-                      'subscription_plans',
-                      JSON.stringify(upsertSubscriptionPlan(plans, plan)),
-                    );
-                    await qc.invalidateQueries({ queryKey: ['settings'] });
-                  }}
-                />
-              </section>
-            )}
-
-            {activeTab === 'import-export' && (
-              <section className="space-y-4" aria-label="Import and Export">
-                <header>
-                  <h2 className="text-2xl font-bold">Transactions</h2>
-                  <p className="mt-1 text-sm text-ink-muted">
-                    Bring statements in and take data out
-                  </p>
-                </header>
-                <div className="card min-h-[640px] space-y-6 rounded-[22px] p-8">
-                  <div>
-                    <h3 className="text-xl font-bold">csv</h3>
-                    <p className="mt-2 text-sm text-ink-muted">
-                      Bring statements in and take data out
-                    </p>
-                  </div>
-                  <div className="space-y-4">
-                    {[
-                      ['Upload statement', 'Review and continue', 'transactions'],
-                      ['Map columns', 'View details', 'transactions'],
-                      ['Review duplicates', 'View details', 'transactions'],
-                    ].map(([title, detail, destination], index) => (
-                      <button
-                        key={title}
-                        type="button"
-                        onClick={() => setActiveTab(destination as TallyoTab)}
-                        className={`design-flow-row ${index === 0 ? 'design-flow-row-active' : ''}`}
+                    <div className="flex items-center justify-between">
+                      <span>Text Size (Accessibility)</span>
+                      <select
+                        aria-label="Text Size"
+                        value={String(fontScale)}
+                        onChange={(e) => setFontScale(Number(e.target.value) as 1 | 1.15 | 1.3)}
+                        className="input w-auto"
                       >
-                        <span>
-                          <span className="block text-base font-semibold text-ink">{title}</span>
-                          <span className="mt-1 block text-xs text-ink-muted">{detail}</span>
-                        </span>
-                        <span className="text-2xl font-bold text-accent-text">›</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex flex-1 items-end justify-end">
-                    <button
-                      type="button"
-                      className="btn btn-primary min-w-56"
-                      onClick={() => setActiveTab('transactions')}
-                    >
-                      Continue
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {activeTab === 'sync-backup' && (
-              <section className="space-y-4" aria-label="Sync and Backup">
-                <h2 className="text-2xl font-bold">Sync, Devices & Backup</h2>
-                <div className="card space-y-3">
-                  <p className="text-sm text-ink-2">
-                    Manage encrypted backups, connected devices, offline changes, and cloud sync.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => setActiveTab('settings')}
-                    >
-                      Open sync & backup settings
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {activeTab === 'finance-chat' && (
-              <section className="space-y-4" aria-label="Finance Chat">
-                <h2 className="text-2xl font-bold">Chat with Your Finances</h2>
-                <div className="card">
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!chatQuestion.trim()) return;
-                      const res = await bridge.ai.askChat(chatQuestion);
-                      setChatAnswer(res.answer);
-                    }}
-                    className="flex gap-2"
-                  >
-                    <input
-                      className="input flex-1"
-                      value={chatQuestion}
-                      onChange={(e) => setChatQuestion(e.target.value)}
-                      placeholder="Ask about your own transactions"
-                    />
-                    <button type="submit" className="btn btn-primary">
-                      Ask
-                    </button>
-                  </form>
-                  {chatAnswer ? <p className="mt-3 text-sm">{chatAnswer}</p> : null}
-                </div>
-              </section>
-            )}
-
-            {activeTab === 'insights' && (
-              <section className="space-y-6" aria-label="Insights and Chat">
-                <SubscriptionManagerPanel
-                  detections={dashboardQuery.data?.anomalies.subscriptions ?? []}
-                  plans={parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans)}
-                  onSave={async (plan) => {
-                    try {
-                      const plans = parseSubscriptionPlansJson(
-                        settingsQuery.data?.subscription_plans,
-                      );
-                      await bridge.settings.set(
-                        'subscription_plans',
-                        JSON.stringify(upsertSubscriptionPlan(plans, plan)),
-                      );
-                      await qc.invalidateQueries({ queryKey: ['settings'] });
-                      setStatusBanner(`Saved subscription details for ${plan.merchant}.`);
-                    } catch (err) {
-                      reportError(err);
-                    }
-                  }}
-                />
-                <div className="card">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-bold">Monthly Summary ({selectedMonth})</h2>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await bridge.ai.generateMonthlySummary(selectedMonth);
-                        setSummaryText(res.text);
-                        if (!summaryReviewedMonths.includes(selectedMonth)) {
+                        <option value="1">Default (100%)</option>
+                        <option value="1.15">Large (115%)</option>
+                        <option value="1.3">Extra Large (130%)</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Cloud AI Suggestions (Opt-in)</span>
+                      <input
+                        type="checkbox"
+                        aria-label="Enable Cloud AI"
+                        checked={settingsQuery.data?.ai_cloud_enabled === 'true'}
+                        onChange={async (e) => {
                           await bridge.settings.set(
-                            'summary_reviewed_months',
-                            [...summaryReviewedMonths, selectedMonth].join(','),
+                            'ai_cloud_enabled',
+                            e.target.checked ? 'true' : 'false',
                           );
                           await qc.invalidateQueries({ queryKey: ['settings'] });
-                        }
-                      }}
-                      className="btn btn-primary text-sm"
-                    >
-                      Generate Summary
-                    </button>
+                        }}
+                      />
+                    </div>
                   </div>
-                  {summaryText ? (
-                    <pre className="mt-3 whitespace-pre-wrap font-sans text-sm leading-relaxed">
-                      {summaryText}
-                    </pre>
-                  ) : null}
-                </div>
+                ) : null}
 
-                <div className="card">
-                  <h2 className="mb-2 text-xl font-bold">Chat with Your Finances</h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!chatQuestion.trim()) return;
-                      const res = await bridge.ai.askChat(chatQuestion);
-                      setChatAnswer(res.answer);
-                    }}
-                    className="flex gap-2"
-                  >
-                    <input
-                      type="text"
-                      placeholder="Ask e.g. What are my account balances or top merchants?"
-                      value={chatQuestion}
-                      onChange={(e) => setChatQuestion(e.target.value)}
-                      className="flex-1 input"
-                    />
-                    <button type="submit" className="btn btn-primary text-sm">
-                      Ask
-                    </button>
-                  </form>
-                  {chatAnswer ? <p className="mt-3 text-sm">{chatAnswer}</p> : null}
-                </div>
+                {settingsSubView === 'sync' ? (
+                  <div className="space-y-4">
+                    <div className="space-y-3 card">
+                      <h3 className="font-semibold">Cloud Sync Account</h3>
+                      {authStateQuery.data?.signedIn ? (
+                        <div className="flex items-center justify-between text-sm">
+                          <span>Signed in as {authStateQuery.data.email ?? 'User'}</span>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const res = await bridge.sync.syncNow();
+                                  await qc.invalidateQueries();
+                                  setStatusBanner(
+                                    `Synced: pushed ${res.pushed}, pulled ${res.pulled}.`,
+                                  );
+                                } catch (err) {
+                                  reportError(err);
+                                }
+                              }}
+                              className="btn btn-primary text-xs"
+                            >
+                              Sync Now
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await bridge.auth.signOut();
+                                await qc.invalidateQueries();
+                                setAccessRequired(true);
+                                setStatusBanner('Signed out.');
+                              }}
+                              className="btn btn-secondary text-xs"
+                            >
+                              Sign Out
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            type="email"
+                            placeholder="Email"
+                            value={authEmail}
+                            onChange={(e) => setAuthEmail(e.target.value)}
+                            className="input w-auto"
+                          />
+                          <input
+                            type="password"
+                            placeholder="Password (min 8 chars)"
+                            value={authPassword}
+                            onChange={(e) => setAuthPassword(e.target.value)}
+                            className="input w-auto"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await bridge.auth.signIn(authEmail, authPassword);
+                                await bridge.settings.set('access_mode', 'signed-in');
+                                await qc.invalidateQueries();
+                                setStatusBanner('Signed in.');
+                              } catch (err) {
+                                reportError(err);
+                              }
+                            }}
+                            className="btn btn-primary text-sm"
+                          >
+                            Sign In
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await bridge.auth.signUp(authEmail, authPassword);
+                                await bridge.settings.set('access_mode', 'signed-in');
+                                await qc.invalidateQueries();
+                                setStatusBanner('Account created & signed in.');
+                              } catch (err) {
+                                reportError(err);
+                              }
+                            }}
+                            className="btn btn-secondary text-sm text-accent-text"
+                          >
+                            Sign Up
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
-                <UnderstandActPanel
-                  month={selectedMonth}
-                  today={getLocalToday()}
-                  transactions={recentHistoryItems}
-                  categories={categories}
-                  accounts={allAccounts}
-                  recurringRules={recurringQuery.data ?? []}
-                  lockedMonths={lockedMonths}
-                  summaryReviewedMonths={summaryReviewedMonths}
-                  onStatus={setStatusBanner}
-                  onError={reportError}
-                />
-              </section>
-            )}
-
-            {activeTab === 'settings' && (
-              <section className="space-y-4" aria-label="Settings">
-                <h2 className="text-2xl font-bold">Settings, Sync & Backup</h2>
-                <div className="space-y-3 card">
-                  <div className="flex items-center justify-between">
-                    <span>Appearance Theme</span>
-                    <select
-                      aria-label="Theme"
-                      value={theme}
-                      onChange={(e) => setTheme(e.target.value as 'light' | 'dark' | 'system')}
-                      className="input w-auto"
-                    >
-                      <option value="light">Latte (Light)</option>
-                      <option value="dark">Mocha (Dark)</option>
-                      <option value="system">System</option>
-                    </select>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Text Size (Accessibility)</span>
-                    <select
-                      aria-label="Text Size"
-                      value={String(fontScale)}
-                      onChange={(e) => setFontScale(Number(e.target.value) as 1 | 1.15 | 1.3)}
-                      className="input w-auto"
-                    >
-                      <option value="1">Default (100%)</option>
-                      <option value="1.15">Large (115%)</option>
-                      <option value="1.3">Extra Large (130%)</option>
-                    </select>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Cloud AI Suggestions (Opt-in)</span>
-                    <input
-                      type="checkbox"
-                      aria-label="Enable Cloud AI"
-                      checked={settingsQuery.data?.ai_cloud_enabled === 'true'}
-                      onChange={async (e) => {
-                        await bridge.settings.set(
-                          'ai_cloud_enabled',
-                          e.target.checked ? 'true' : 'false',
-                        );
-                        await qc.invalidateQueries({ queryKey: ['settings'] });
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3 card">
-                  <h3 className="font-semibold">Cloud Sync Account</h3>
-                  {authStateQuery.data?.signedIn ? (
-                    <div className="flex items-center justify-between text-sm">
-                      <span>Signed in as {authStateQuery.data.email ?? 'User'}</span>
-                      <div className="flex gap-2">
+                    <div className="space-y-3 card">
+                      <h3 className="font-semibold">Encrypted Backup &amp; Restore</h3>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="password"
+                          aria-label="Backup passphrase"
+                          placeholder="Passphrase (min 6 chars)"
+                          value={backupPassphrase}
+                          onChange={(e) => setBackupPassphrase(e.target.value)}
+                          className="input w-auto"
+                        />
                         <button
                           type="button"
                           onClick={async () => {
                             try {
-                              const res = await bridge.sync.syncNow();
+                              const b64 = await bridge.backup.exportBase64(backupPassphrase);
+                              setBackupPayload(b64);
+                              await bridge.settings.set(
+                                'last_backup_exported_at',
+                                String(Date.now()),
+                              );
+                              await qc.invalidateQueries({ queryKey: ['settings'] });
+                              setStatusBanner('Encrypted backup exported below.');
+                            } catch (err) {
+                              reportError(err);
+                            }
+                          }}
+                          className="btn btn-primary text-sm"
+                        >
+                          Export Encrypted Backup
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const summary = await bridge.backup.restoreBase64(
+                                backupPayload,
+                                backupPassphrase,
+                              );
                               await qc.invalidateQueries();
                               setStatusBanner(
-                                `Synced: pushed ${res.pushed}, pulled ${res.pulled}.`,
+                                `Restored ${summary.accounts} accounts and ${summary.transactions} transactions.`,
                               );
                             } catch (err) {
                               reportError(err);
                             }
                           }}
-                          className="btn btn-primary text-xs"
+                          className="btn btn-secondary text-sm text-accent-text"
                         >
-                          Sync Now
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await bridge.auth.signOut();
-                            await qc.invalidateQueries({ queryKey: ['auth-state'] });
-                            setStatusBanner('Signed out.');
-                          }}
-                          className="btn btn-secondary text-xs"
-                        >
-                          Sign Out
+                          Restore Backup
                         </button>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        type="email"
-                        placeholder="Email"
-                        value={authEmail}
-                        onChange={(e) => setAuthEmail(e.target.value)}
-                        className="input w-auto"
+                      <textarea
+                        rows={3}
+                        aria-label="Encrypted backup payload"
+                        placeholder="Encrypted backup payload (base64)..."
+                        value={backupPayload}
+                        onChange={(e) => setBackupPayload(e.target.value)}
+                        className="w-full rounded-lg border border-line bg-raised p-2 font-mono text-xs text-ink"
                       />
-                      <input
-                        type="password"
-                        placeholder="Password (min 8 chars)"
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        className="input w-auto"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await bridge.auth.signIn(authEmail, authPassword);
-                            await qc.invalidateQueries({ queryKey: ['auth-state'] });
-                            setStatusBanner('Signed in.');
-                          } catch (err) {
-                            reportError(err);
-                          }
-                        }}
-                        className="btn btn-primary text-sm"
-                      >
-                        Sign In
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await bridge.auth.signUp(authEmail, authPassword);
-                            await qc.invalidateQueries({ queryKey: ['auth-state'] });
-                            setStatusBanner('Account created & signed in.');
-                          } catch (err) {
-                            reportError(err);
-                          }
-                        }}
-                        className="btn btn-secondary text-sm text-accent-text"
-                      >
-                        Sign Up
-                      </button>
                     </div>
-                  )}
-                </div>
 
-                <div className="space-y-3 card">
-                  <h3 className="font-semibold">Encrypted Backup & Restore</h3>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      type="password"
-                      aria-label="Backup passphrase"
-                      placeholder="Passphrase (min 6 chars)"
-                      value={backupPassphrase}
-                      onChange={(e) => setBackupPassphrase(e.target.value)}
-                      className="input w-auto"
+                    <TrustSettingsPanel
+                      settings={settingsQuery.data ?? {}}
+                      signedIn={Boolean(authStateQuery.data?.signedIn)}
+                      currentDeviceId={authStateQuery.data?.deviceId ?? ''}
+                      backupPayload={backupPayload}
+                      backupPassphrase={backupPassphrase}
+                      onLockNow={() => setAppLockState(true)}
+                      onRefreshSignIn={() => setAccessRequired(true)}
+                      onStatus={setStatusBanner}
+                      onError={reportError}
                     />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const b64 = await bridge.backup.exportBase64(backupPassphrase);
-                          setBackupPayload(b64);
-                          await bridge.settings.set('last_backup_exported_at', String(Date.now()));
-                          await qc.invalidateQueries({ queryKey: ['settings'] });
-                          setStatusBanner('Encrypted backup exported below.');
-                        } catch (err) {
-                          reportError(err);
-                        }
-                      }}
-                      className="btn btn-primary text-sm"
-                    >
-                      Export Encrypted Backup
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const summary = await bridge.backup.restoreBase64(
-                            backupPayload,
-                            backupPassphrase,
-                          );
-                          await qc.invalidateQueries();
-                          setStatusBanner(
-                            `Restored ${summary.accounts} accounts and ${summary.transactions} transactions.`,
-                          );
-                        } catch (err) {
-                          reportError(err);
-                        }
-                      }}
-                      className="btn btn-secondary text-sm text-accent-text"
-                    >
-                      Restore Backup
-                    </button>
-                  </div>
-                  <textarea
-                    rows={3}
-                    aria-label="Encrypted backup payload"
-                    placeholder="Encrypted backup payload (base64)..."
-                    value={backupPayload}
-                    onChange={(e) => setBackupPayload(e.target.value)}
-                    className="w-full w-full rounded-lg border border-line bg-raised p-2 font-mono text-xs text-ink"
-                  />
-                </div>
 
-                <TrustSettingsPanel
-                  settings={settingsQuery.data ?? {}}
-                  signedIn={Boolean(authStateQuery.data?.signedIn)}
-                  currentDeviceId={authStateQuery.data?.deviceId ?? ''}
-                  backupPayload={backupPayload}
-                  backupPassphrase={backupPassphrase}
-                  onLockNow={() => setAppLockState(true)}
-                  onRefreshSignIn={() => setAccessRequired(true)}
-                  onStatus={setStatusBanner}
-                  onError={reportError}
-                />
+                    <DocumentVaultPanel bridge={bridge} />
+                  </div>
+                ) : null}
               </section>
             )}
           </div>
@@ -3748,11 +4254,11 @@ export function DesktopApp() {
           role="dialog"
           aria-modal="true"
           aria-label={editingTx ? 'Edit Transaction' : 'Add Transaction'}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"
         >
           <form
             onSubmit={handleSaveTransaction}
-            className="w-full max-w-lg space-y-3 rounded-2xl border border-line bg-surface p-6 text-ink shadow-pop"
+            className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-ink shadow-pop"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-ink">
@@ -3925,12 +4431,12 @@ export function DesktopApp() {
               </div>
             ) : null}
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className={txType === 'transfer' ? 'grid grid-cols-2 gap-2' : ''}>
               <select
                 aria-label={txType === 'transfer' ? 'From Account' : 'Account'}
                 value={defaultAccountId}
                 onChange={(e) => setTxAccountId(e.target.value)}
-                className="input"
+                className="input w-full"
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -3951,25 +4457,29 @@ export function DesktopApp() {
                     </option>
                   ))}
                 </select>
-              ) : (
-                <select
-                  aria-label="Category"
-                  value={defaultCategoryId}
-                  onChange={(e) => {
-                    setTxCategoryId(e.target.value);
-                    setCategoryTouched(true);
-                    setSuggestedCategoryHint(null);
-                  }}
-                  className="input"
-                >
-                  {orderedModalCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.parentId ? `↳ ${c.name}` : c.name}
-                    </option>
-                  ))}
-                </select>
-              )}
+              ) : null}
             </div>
+
+            {txType !== 'transfer' ? (
+              <CategoryPicker
+                categories={categories}
+                value={defaultCategoryId}
+                kind={effectiveModalKind}
+                label="Category"
+                searchLabel="Search category"
+                primaryLabel="Primary category"
+                subLabel="Sub-category"
+                onChange={(catId) => {
+                  setTxCategoryId(catId);
+                  setCategoryTouched(true);
+                  setSuggestedCategoryHint(null);
+                  const resolved = resolveCategorySelection(categories, catId, effectiveModalKind);
+                  if (resolved.primaryId) {
+                    setInlineSubCatParentId(resolved.primaryId);
+                  }
+                }}
+              />
+            ) : null}
 
             {suggestedCategoryHint && txType !== 'transfer' ? (
               <div className="text-xs font-medium text-accent-text">{suggestedCategoryHint}</div>
@@ -3983,8 +4493,9 @@ export function DesktopApp() {
                     setInlineSubCatOpen((prev) => !prev);
                     if (!inlineSubCatParentId) {
                       const currentParent =
-                        categories.find((c) => c.id === defaultCategoryId && !c.parentId)?.id ??
-                        modalParentCategories[0]?.id ??
+                        resolveCategorySelection(categories, defaultCategoryId, effectiveModalKind)
+                          .primaryId ||
+                        modalParentCategories[0]?.id ||
                         '';
                       setInlineSubCatParentId(currentParent);
                     }

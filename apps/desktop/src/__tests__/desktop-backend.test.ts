@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryKeychainProvider } from '@tallyo/db/node';
-import { createDesktopBackendService } from '../main/bridge-service.js';
+import { createDesktopBackendService, resolveUserVaultTarget } from '../main/bridge-service.js';
 import {
   PACKAGED_RENDERER_URL,
   assertRendererVaultUnlocked,
@@ -267,8 +268,103 @@ describe('DesktopBackendService', () => {
       expect(pairing?.qrText).toContain('tallyo://pair');
       expect(await service.auth.verifyPairingCode?.(pairing?.qrText ?? '', '749201')).toBe(true);
       expect(await service.auth.verifyPairingCode?.(pairing?.qrText ?? '', '000000')).toBe(false);
+
+      // Budget delete + Goal update & delete via DesktopBackendService
+      const budget = await service.budgets.upsert({
+        categoryId: firstCat ?? '0192f0c4-0000-7000-8000-000000000101',
+        month: '2026-12',
+        limitMinor: 500000,
+      });
+      expect(await service.budgets.listProgressByMonth('2026-12')).toHaveLength(1);
+      await service.budgets.softDelete(budget.id);
+      expect(await service.budgets.listProgressByMonth('2026-12')).toHaveLength(0);
+
+      const goal = await service.goals.create({ name: 'Laptop', targetMinor: 8000000 });
+      await service.goals.update(goal.id, { name: 'Laptop Pro', targetMinor: 9000000 });
+      const goalsAfterUpdate = await service.goals.listWithProgress();
+      expect(goalsAfterUpdate[0]?.name).toBe('Laptop Pro');
+      await service.goals.softDelete(goal.id);
+      expect(await service.goals.listWithProgress()).toHaveLength(0);
     } finally {
       await service.close();
     }
   });
+
+  it('isolates encrypted local vaults per signed-in user across sign-in and sign-out', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-desktop-multiuser-'));
+    tempDirs.push(dir);
+    const baseVaultPath = join(dir, 'tallyo.vault');
+    const keychain = createMemoryKeychainProvider();
+
+    expect(resolveUserVaultTarget(baseVaultPath, null).vaultPath).toBe(baseVaultPath);
+    const targetA = resolveUserVaultTarget(baseVaultPath, 'Alice@Example.com');
+    const targetB = resolveUserVaultTarget(baseVaultPath, 'bob@example.com');
+    expect(targetA.vaultPath).not.toBe(targetB.vaultPath);
+    expect(targetA.keyAlias).not.toBe(targetB.keyAlias);
+
+    const mockAuthServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const body = raw ? (JSON.parse(raw) as { email?: string }) : {};
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/auth/sign-in' || req.url === '/api/auth/sign-up') {
+          const email = body.email ?? 'alice@example.com';
+          res.end(JSON.stringify({ token: `tok-${email}`, user: { email } }));
+          return;
+        }
+        if (req.url === '/api/devices' || req.url === '/api/auth/sign-out') {
+          res.end(JSON.stringify({ ok: true }));
+          return;
+        }
+        res.statusCode = 404;
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolveListen) =>
+      mockAuthServer.listen(0, '127.0.0.1', resolveListen),
+    );
+    const address = mockAuthServer.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+
+    const service = await createDesktopBackendService({
+      vaultPath: baseVaultPath,
+      keychain,
+      serverBaseUrl: `http://127.0.0.1:${port}`,
+    });
+
+    try {
+      await service.accounts.create({ name: 'Guest Cash', type: 'cash' });
+      expect((await service.accounts.listWithBalances()).map((a) => a.name)).toEqual([
+        'Guest Cash',
+      ]);
+
+      await service.auth.signIn('alice@example.com', 'password1234');
+      expect(await service.accounts.listWithBalances()).toHaveLength(0);
+      await service.accounts.create({ name: 'Alice Bank', type: 'bank' });
+      expect((await service.accounts.listWithBalances()).map((a) => a.name)).toEqual([
+        'Alice Bank',
+      ]);
+
+      await service.auth.signOut();
+      expect((await service.accounts.listWithBalances()).map((a) => a.name)).toEqual([
+        'Guest Cash',
+      ]);
+
+      await service.auth.signIn('bob@example.com', 'password1234');
+      expect(await service.accounts.listWithBalances()).toHaveLength(0);
+      await service.accounts.create({ name: 'Bob Bank', type: 'bank' });
+      expect((await service.accounts.listWithBalances()).map((a) => a.name)).toEqual(['Bob Bank']);
+
+      await service.auth.signOut();
+      await service.auth.signIn('ALICE@example.com', 'password1234');
+      expect((await service.accounts.listWithBalances()).map((a) => a.name)).toEqual([
+        'Alice Bank',
+      ]);
+    } finally {
+      await service.close();
+      await new Promise<void>((resolveClose) => mockAuthServer.close(() => resolveClose()));
+    }
+  }, 30_000);
 });

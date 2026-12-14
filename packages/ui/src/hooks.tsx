@@ -277,6 +277,7 @@ export interface TallyoClientBridge {
       limitMinor: number;
       rollover?: boolean;
     }): Promise<Budget>;
+    softDelete(id: string): Promise<Budget>;
   };
   recurring: {
     list(): Promise<RecurringRule[]>;
@@ -292,7 +293,17 @@ export interface TallyoClientBridge {
       savedMinor?: number;
       dueOn?: string | null;
     }): Promise<Goal>;
+    update(
+      id: string,
+      patch: {
+        name?: string;
+        targetMinor?: number;
+        savedMinor?: number;
+        dueOn?: string | null;
+      },
+    ): Promise<Goal>;
     contribute(id: string, deltaMinor: number): Promise<Goal>;
+    softDelete(id: string): Promise<Goal>;
   };
   housing?: {
     listAgreements(): Promise<HousingAgreement[]>;

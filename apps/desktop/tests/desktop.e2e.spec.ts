@@ -30,7 +30,8 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByTestId('sync-status-badge')).toHaveText('Offline Ready');
 
     // 1. Create account
-    await page.getByTestId('nav-accounts').click();
+    await page.getByTestId('nav-settings').click();
+    await page.getByRole('button', { name: 'Accounts & Categories', exact: true }).click();
     await page.getByPlaceholder('Account name (e.g. HDFC Savings)').fill('E2E Bank');
     await page.getByPlaceholder('Opening balance (INR)').fill('10000');
     await page.getByRole('button', { name: 'Create Account' }).click();
@@ -47,7 +48,7 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
       .getByPlaceholder('NL entry e.g. "spent 450 on Swiggy yesterday"')
       .fill('spent 450 on Swiggy today');
     await page.getByRole('button', { name: 'Parse' }).click();
-    await expect(page.getByLabel('Merchant')).toHaveValue('Swiggy');
+    await expect(page.getByLabel('Merchant', { exact: true })).toHaveValue('Swiggy');
     await page.getByTestId('save-tx-btn').click();
 
     // 3. View in Transactions, Edit amount, then Delete
@@ -64,7 +65,8 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByText('Swiggy')).toHaveCount(0);
 
     // 4. Create second account and record a linked transfer
-    await page.getByTestId('nav-accounts').click();
+    await page.getByTestId('nav-settings').click();
+    await page.getByRole('button', { name: 'Accounts & Categories', exact: true }).click();
     await page.getByPlaceholder('Account name (e.g. HDFC Savings)').fill('E2E Wallet');
     await page.getByPlaceholder('Opening balance (INR)').fill('500');
     await page.getByRole('button', { name: 'Create Account' }).click();
@@ -76,7 +78,7 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.getByLabel('Note', { exact: true }).fill('Wallet topup');
     await page.getByTestId('save-tx-btn').click();
 
-    await page.getByTestId('nav-accounts').click();
+    await page.getByTestId('nav-settings').click();
     await expect(page.getByText('₹8,500.00')).toBeVisible();
     await expect(page.getByText('₹2,000.00')).toBeVisible();
 
@@ -86,8 +88,7 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.getByRole('button', { name: 'Save Account' }).click();
     await expect(page.getByText('E2E Bank Primary')).toBeVisible();
 
-    // 4c. Create a sub-category under a main category via Categories tab & modal
-    await page.getByTestId('nav-categories').click();
+    // 4c. Create a sub-category under a main category via Settings -> Accounts & Categories & modal
     await page.getByPlaceholder('New category name').fill('Dining Out');
     await page.getByRole('button', { name: 'Add Category' }).click();
     await expect(page.locator('span').filter({ hasText: 'Dining Out (expense)' })).toBeVisible();
@@ -98,6 +99,19 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByText('↳ Street Food', { exact: true })).toBeVisible();
 
     await page.getByTestId('quick-add-btn').click();
+    // Verify Primary -> Sub-category flow and inline category search
+    await page
+      .getByLabel('Primary category', { exact: true })
+      .selectOption({ label: 'Dining Out' });
+    await page.getByLabel('Sub-category', { exact: true }).selectOption({ label: 'Street Food' });
+    await expect(page.getByLabel('Category', { exact: true })).toContainText(
+      'Dining Out → Street Food',
+    );
+    await page.getByLabel('Search category', { exact: true }).fill('Fuel');
+    await page.getByRole('button', { name: /Transportation → Fuel/ }).click();
+    await expect(page.getByLabel('Category', { exact: true })).toContainText(
+      'Transportation → Fuel',
+    );
     await page.getByRole('button', { name: '+ New Sub-category under Main Category' }).click();
     await page
       .getByLabel('Main category for new sub-category')
@@ -107,8 +121,14 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByLabel('Category', { exact: true })).toContainText('Midnight Snacks');
     await page.getByRole('button', { name: 'Close' }).click();
 
-    // 5. Encrypted backup export & restore in Settings
+    // Verify deleting a custom sub-category works cleanly in Settings -> Accounts & Categories
+    const midnightRow = page.locator('li', { hasText: '↳ Midnight Snacks' });
+    await midnightRow.getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByText('↳ Midnight Snacks', { exact: true })).toHaveCount(0);
+
+    // 5. Encrypted backup export & restore in Settings -> Sync, Devices & Backup
     await page.getByTestId('nav-settings').click();
+    await page.getByRole('button', { name: 'Sync, Devices & Backup', exact: true }).click();
     await page.getByLabel('Backup passphrase').fill('e2e-strong-pass');
     await page.getByRole('button', { name: 'Export Encrypted Backup' }).click();
     await expect(page.getByLabel('Encrypted backup payload')).not.toHaveValue('');
@@ -119,6 +139,7 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByText('Wallet topup')).toHaveCount(0);
 
     await page.getByTestId('nav-settings').click();
+    await page.getByRole('button', { name: 'Sync, Devices & Backup', exact: true }).click();
     await page.getByRole('button', { name: 'Restore Backup' }).click();
     await page.getByTestId('nav-transactions').click();
     await expect(page.getByText('Wallet topup')).toHaveCount(2);
@@ -160,7 +181,8 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.getByRole('button', { name: 'Close' }).click();
 
     // 9. Merchant Rules Manager (E-06)
-    await page.getByTestId('nav-categories').click();
+    await page.getByTestId('nav-settings').click();
+    await page.getByRole('button', { name: 'Accounts & Categories', exact: true }).click();
     await page.getByLabel('Rule merchant pattern').fill('chai point');
     await page.getByRole('button', { name: 'Add Rule' }).click();
     await page.getByLabel('Test merchant input').fill('CHAI POINT BENGALURU');
@@ -202,7 +224,8 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await expect(page.getByText(/Getting Started Checklist/)).toBeVisible();
 
     // 12. Review Inbox + On-device SMS Alert Parser (F-01, F-02)
-    await page.getByTestId('nav-inbox').click();
+    await page.getByTestId('nav-transactions').click();
+    await page.getByRole('button', { name: /^Inbox/ }).click();
     await page
       .getByLabel('Bank or UPI alert message')
       .fill('Rs. 180 debited from A/c XX4321 on 2026-12-08 to VPA metro@paytm (UPI Ref 999888).');
@@ -218,8 +241,47 @@ test('desktop offline flow: create account, add, edit, and delete transaction (T
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByText(/Tool: filterTransactions/i)).toBeVisible();
 
-    // 14. Backup Test Restore (F-18) & App Lock + Gold-Leaf Unlock within 1s (F-19, NEXT_PHASE §2)
+    // 13b. Dismiss a false-positive duplicate charge alert as valid
+    await page.getByTestId('quick-add-btn').click();
+    await page.getByLabel('Amount', { exact: true }).fill('10');
+    await page.getByLabel('Merchant', { exact: true }).fill('Office Journey');
+    await page.getByTestId('save-tx-btn').click();
+    await page.getByTestId('quick-add-btn').click();
+    await page.getByLabel('Amount', { exact: true }).fill('10');
+    await page.getByLabel('Merchant', { exact: true }).fill('Office Journey');
+    await page.getByTestId('save-tx-btn').click();
+
+    await page.getByRole('button', { name: 'Subscriptions & Alerts', exact: true }).click();
+    await expect(page.getByText('Possible Duplicate Charges')).toBeVisible();
+    await page.getByRole('button', { name: 'Dismiss (Correct)' }).first().click();
+    await expect(page.getByText('Possible Duplicate Charges')).toHaveCount(0);
+
+    // 14. Budget edit & delete, Goal edit & delete, Backup Test Restore (F-18) & App Lock (F-19)
+    await page.getByTestId('nav-budgets').click();
+    await page.getByPlaceholder('Monthly limit (INR)').fill('5000');
+    await page.getByRole('button', { name: 'Save Budget' }).click();
+    await expect(page.getByText('/ ₹5,000.00')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit' }).first().click();
+    await page.getByLabel(/Edit .* budget limit/).fill('7500');
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText('/ ₹7,500.00')).toBeVisible();
+    await page.getByRole('button', { name: 'Delete' }).first().click();
+    await expect(page.getByText('/ ₹7,500.00')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Goals & Net Worth', exact: true }).click();
+    await page.getByPlaceholder('Goal name').fill('Emergency Fund');
+    await page.getByPlaceholder('Target amount (INR)').fill('50000');
+    await page.getByRole('button', { name: 'Add Goal' }).click();
+    await expect(page.getByText('Emergency Fund')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit' }).first().click();
+    await page.getByLabel('Edit Emergency Fund name').fill('Rainy Day Fund');
+    await page.getByRole('button', { name: 'Save Goal' }).click();
+    await expect(page.getByText('Rainy Day Fund', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Delete' }).first().click();
+    await expect(page.getByText('Rainy Day Fund', { exact: true })).toHaveCount(0);
+
     await page.getByTestId('nav-settings').click();
+    await page.getByRole('button', { name: 'Sync, Devices & Backup', exact: true }).click();
     await page.getByLabel('Backup passphrase').fill('e2e-strong-pass');
     await page.getByRole('button', { name: 'Test Restore (Verify Only)' }).click();
     await expect(page.getByRole('status')).toContainText(/Test restore verified/i);

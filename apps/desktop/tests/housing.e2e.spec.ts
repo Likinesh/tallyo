@@ -23,7 +23,8 @@ test('Housing Manager keeps suggested billing unconfirmed and honors due-date se
     );
     await page.getByRole('button', { name: /Continue as guest/ }).click();
     await expect(page.getByTestId('nav-dashboard')).toBeEnabled();
-    await page.getByTestId('nav-housing').click();
+    await page.getByTestId('nav-budgets').click();
+    await page.getByRole('button', { name: 'Housing', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'No housing agreements yet' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Add suggested Gurugram and Noida profiles' }).click();
@@ -45,12 +46,13 @@ test('Housing Manager keeps suggested billing unconfirmed and honors due-date se
     await expect(page.getByText('Due date', { exact: true })).toBeVisible();
     await expect(page.getByText('Not set', { exact: true })).toHaveCount(0);
 
-    // Verify new v4 command screens navigate cleanly without errors
-    await page.getByTestId('nav-calendar').click();
+    // Verify Plan sub-views & Settings Vault navigate cleanly without errors
+    await page.getByRole('button', { name: 'Calendar', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Financial Calendar/ })).toBeVisible();
-    await page.getByTestId('nav-cashflow').click();
+    await page.getByRole('button', { name: 'Forecast & Cashflow', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Cashflow Analysis/ })).toBeVisible();
-    await page.getByTestId('nav-vault').click();
+    await page.getByTestId('nav-settings').click();
+    await page.getByRole('button', { name: 'Sync, Devices & Backup', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Document & Receipt Vault/ })).toBeVisible();
   } finally {
     await viteServer.close();

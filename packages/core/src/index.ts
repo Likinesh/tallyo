@@ -2,6 +2,7 @@ export * from './anomalies.js';
 export * from './autocomplete.js';
 export * from './budgets.js';
 export * from './canvas.js';
+export * from './category-picker.js';
 export * from './clock.js';
 export * from './command-screens.js';
 export * from './csv.js';

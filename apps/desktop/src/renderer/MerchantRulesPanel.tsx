@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Category, MerchantRule } from '@tallyo/core';
 import { useMerchantRules, useTallyoBridge } from '@tallyo/ui';
 import { useQueryClient } from '@tanstack/react-query';
+import { CategoryPicker } from './CategoryPicker.js';
 
 interface MerchantRulesPanelProps {
   categories: readonly Category[];
@@ -95,30 +96,30 @@ export function MerchantRulesPanel({ categories, onStatus, onError }: MerchantRu
         <span className="pill">{rules.length} rules</span>
       </div>
 
-      <form onSubmit={handleAddRule} className="flex flex-wrap gap-2">
-        <input
-          type="text"
-          aria-label="Rule merchant pattern"
-          placeholder="Merchant pattern (e.g. uber, zomato)"
-          value={newPattern}
-          onChange={(e) => setNewPattern(e.target.value)}
-          className="input flex-1"
-        />
-        <select
-          aria-label="Rule target category"
+      <form onSubmit={handleAddRule} className="space-y-2">
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            aria-label="Rule merchant pattern"
+            placeholder="Merchant pattern (e.g. uber, zomato)"
+            value={newPattern}
+            onChange={(e) => setNewPattern(e.target.value)}
+            className="input flex-1"
+          />
+          <button type="submit" className="btn btn-primary text-sm">
+            Add Rule
+          </button>
+        </div>
+        <CategoryPicker
+          compact
+          categories={categories}
           value={effectiveNewCategoryId}
-          onChange={(e) => setNewCategoryId(e.target.value)}
-          className="input w-auto"
-        >
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.parentId ? `↳ ${c.name}` : c.name} ({c.kind})
-            </option>
-          ))}
-        </select>
-        <button type="submit" className="btn btn-primary text-sm">
-          Add Rule
-        </button>
+          label="Rule target category"
+          searchLabel="Search rule category"
+          primaryLabel="Rule primary category"
+          subLabel="Rule sub-category"
+          onChange={setNewCategoryId}
+        />
       </form>
 
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-subtle bg-raised p-2.5">
@@ -152,40 +153,40 @@ export function MerchantRulesPanel({ categories, onStatus, onError }: MerchantRu
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-sm"
             >
               {editingRuleId === rule.id ? (
-                <div className="flex flex-1 flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    aria-label="Edit rule pattern"
-                    value={editPattern}
-                    onChange={(e) => setEditPattern(e.target.value)}
-                    className="input w-auto text-xs"
-                  />
-                  <select
-                    aria-label="Edit rule category"
+                <div className="flex flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label="Edit rule pattern"
+                      value={editPattern}
+                      onChange={(e) => setEditPattern(e.target.value)}
+                      className="input flex-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSaveEdit(rule)}
+                      className="btn btn-primary text-xs"
+                    >
+                      Save Rule
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingRuleId(null)}
+                      className="btn btn-secondary text-xs"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <CategoryPicker
+                    compact
+                    categories={categories}
                     value={editCategoryId}
-                    onChange={(e) => setEditCategoryId(e.target.value)}
-                    className="input w-auto text-xs"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.parentId ? `↳ ${c.name}` : c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveEdit(rule)}
-                    className="btn btn-primary text-xs"
-                  >
-                    Save Rule
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingRuleId(null)}
-                    className="btn btn-secondary text-xs"
-                  >
-                    Cancel
-                  </button>
+                    label="Edit rule category"
+                    searchLabel="Search edit rule category"
+                    primaryLabel="Edit rule primary category"
+                    subLabel="Edit rule sub-category"
+                    onChange={setEditCategoryId}
+                  />
                 </div>
               ) : (
                 <>

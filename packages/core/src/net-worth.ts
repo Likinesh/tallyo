@@ -8,6 +8,7 @@ export interface GoalProgress {
   name: string;
   targetMinor: number;
   savedMinor: number;
+  dueOn: string | null;
   remainingMinor: number;
   percentComplete: number;
   requiredMonthlyMinor: number | null;
@@ -49,6 +50,7 @@ export function calculateGoalProgress(goal: Goal, today: string): GoalProgress {
     name: goal.name,
     targetMinor: goal.targetMinor,
     savedMinor: goal.savedMinor,
+    dueOn: goal.dueOn,
     remainingMinor,
     percentComplete,
     requiredMonthlyMinor,

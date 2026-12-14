@@ -1,4 +1,6 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
   CSV_PRESETS,
@@ -130,11 +132,46 @@ export interface DesktopBackendService extends TallyoClientBridge {
   unlock(): Promise<void>;
 }
 
+const AUTH_TOKEN_KEY = 'tallyo.auth.token';
+const AUTH_EMAIL_KEY = 'tallyo.auth.email';
+
+export interface UserVaultTarget {
+  vaultPath: string;
+  keyAlias: string;
+}
+
+/** Resolve an isolated encrypted vault file path and keychain alias per signed-in user email. */
+export function resolveUserVaultTarget(
+  baseVaultPath: string,
+  email: string | null | undefined,
+): UserVaultTarget {
+  const normalized = email?.trim().toLowerCase();
+  if (!normalized) {
+    return { vaultPath: baseVaultPath, keyAlias: 'tallyo.local_db.master_key' };
+  }
+  const emailHash = createHash('sha256').update(normalized).digest('hex').slice(0, 16);
+  return {
+    vaultPath: join(dirname(baseVaultPath), 'vaults', `user-${emailHash}.vault`),
+    keyAlias: `tallyo.local_db.master_key.${emailHash}`,
+  };
+}
+
+/** Resolve an isolated encrypted vault file path per signed-in user email, or the base vault for guest mode. */
+export function resolveUserVaultPath(
+  baseVaultPath: string,
+  email: string | null | undefined,
+): string {
+  return resolveUserVaultTarget(baseVaultPath, email).vaultPath;
+}
+
 type DesktopBackendServiceOptions = {
   vaultPath: string;
+  baseVaultPath?: string;
+  keyAlias?: string;
   keychain: KeychainProvider;
   serverBaseUrl?: string;
   getAuthToken?: () => Promise<string | null>;
+  onSwitchVault?: (target: UserVaultTarget) => Promise<void>;
 };
 type DesktopBackendServiceDelegate = Omit<DesktopBackendService, 'lock' | 'unlock'>;
 
@@ -142,9 +179,11 @@ type DesktopBackendServiceDelegate = Omit<DesktopBackendService, 'lock' | 'unloc
 async function createDesktopBackendServiceInstance(
   options: DesktopBackendServiceOptions,
 ): Promise<DesktopBackendServiceDelegate> {
+  mkdirSync(dirname(options.vaultPath), { recursive: true });
   const vault: EncryptedSqliteVault = await openEncryptedSqliteVault(
     options.vaultPath,
     options.keychain,
+    options.keyAlias ? { keyAlias: options.keyAlias } : undefined,
   );
 
   // IST offset (+330) default or host local offset
@@ -178,8 +217,7 @@ async function createDesktopBackendServiceInstance(
 
   const classifier = new OnDeviceClassifier();
   const baseUrl = (options.serverBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, '');
-  const AUTH_TOKEN_KEY = 'tallyo.auth.token';
-  const AUTH_EMAIL_KEY = 'tallyo.auth.email';
+  const baseVaultPath = options.baseVaultPath ?? options.vaultPath;
 
   const getToken = options.getAuthToken ?? (() => options.keychain.getKey(AUTH_TOKEN_KEY));
 
@@ -408,6 +446,7 @@ async function createDesktopBackendServiceInstance(
     budgets: {
       listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),
       upsert: (input) => persistWrite(() => repos.budgets.upsert(input)),
+      softDelete: (id) => persistWrite(() => repos.budgets.softDelete(id)),
     },
     recurring: {
       list: () => repos.recurring.list(),
@@ -423,8 +462,10 @@ async function createDesktopBackendServiceInstance(
         return goals.map((g) => calculateGoalProgress(g, today));
       },
       create: (input) => persistWrite(() => repos.goals.create(input)),
+      update: (id, patch) => persistWrite(() => repos.goals.update(id, patch)),
       contribute: (id, deltaMinor) =>
         persistWrite(() => repos.goals.addContribution(id, deltaMinor)),
+      softDelete: (id) => persistWrite(() => repos.goals.softDelete(id)),
     },
     housing: {
       listAgreements: () => repos.housing.listAgreements(),
@@ -739,6 +780,9 @@ async function createDesktopBackendServiceInstance(
         }
         await options.keychain.deleteKey(AUTH_TOKEN_KEY);
         await options.keychain.deleteKey(AUTH_EMAIL_KEY);
+        if (options.onSwitchVault) {
+          await options.onSwitchVault(resolveUserVaultTarget(baseVaultPath, null));
+        }
       },
       signUp: async (email, password, name) => {
         const res = await fetch(`${baseUrl}/api/auth/sign-up`, {
@@ -752,6 +796,9 @@ async function createDesktopBackendServiceInstance(
         const data = await parseNetworkJson(res, AuthResponseSchema, 'Sign-up');
         await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);
         await options.keychain.setKey(AUTH_EMAIL_KEY, data.user.email);
+        if (options.onSwitchVault) {
+          await options.onSwitchVault(resolveUserVaultTarget(baseVaultPath, data.user.email));
+        }
         await fetch(`${baseUrl}/api/devices`, {
           method: 'POST',
           headers: {
@@ -774,6 +821,9 @@ async function createDesktopBackendServiceInstance(
         const data = await parseNetworkJson(res, AuthResponseSchema, 'Sign-in');
         await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);
         await options.keychain.setKey(AUTH_EMAIL_KEY, data.user.email);
+        if (options.onSwitchVault) {
+          await options.onSwitchVault(resolveUserVaultTarget(baseVaultPath, data.user.email));
+        }
         await fetch(`${baseUrl}/api/devices`, {
           method: 'POST',
           headers: {
@@ -794,6 +844,9 @@ async function createDesktopBackendServiceInstance(
         }
         await options.keychain.deleteKey(AUTH_TOKEN_KEY);
         await options.keychain.deleteKey(AUTH_EMAIL_KEY);
+        if (options.onSwitchVault) {
+          await options.onSwitchVault(resolveUserVaultTarget(baseVaultPath, null));
+        }
       },
       createPairingCode: async (oneTimeCode) => {
         const res = await createPairingPayload({
@@ -871,12 +924,16 @@ async function createDesktopBackendServiceInstance(
   };
 }
 
-/** Create a reloadable service facade that evicts the active vault delegate while the app is locked. */
+/** Create a reloadable service facade that evicts the active vault delegate while the app is locked and isolates vaults per signed-in user. */
 export async function createDesktopBackendService(
-  options: DesktopBackendServiceOptions,
+  options: Omit<DesktopBackendServiceOptions, 'onSwitchVault'>,
 ): Promise<DesktopBackendService> {
-  let delegate: DesktopBackendServiceDelegate | null =
-    await createDesktopBackendServiceInstance(options);
+  const [initialToken, initialEmail] = await Promise.all([
+    options.getAuthToken ? options.getAuthToken() : options.keychain.getKey(AUTH_TOKEN_KEY),
+    options.keychain.getKey(AUTH_EMAIL_KEY),
+  ]);
+  let activeTarget = resolveUserVaultTarget(options.vaultPath, initialToken ? initialEmail : null);
+  let delegate: DesktopBackendServiceDelegate | null = null;
   let mode: 'open' | 'locked' | 'closed' = 'open';
   let transition: Promise<void> = Promise.resolve();
 
@@ -885,6 +942,28 @@ export async function createDesktopBackendService(
     transition = next.catch(() => undefined);
     return next;
   };
+
+  const switchVault = (nextTarget: UserVaultTarget): Promise<void> =>
+    enqueueTransition(async () => {
+      if (mode === 'closed') return;
+      if (nextTarget.vaultPath === activeTarget.vaultPath && delegate) return;
+      const current = delegate;
+      delegate = null;
+      if (current) await current.close();
+      activeTarget = nextTarget;
+      delegate = await createDesktopBackendServiceInstance(instanceOptions(activeTarget));
+      mode = 'open';
+    });
+
+  const instanceOptions = (target: UserVaultTarget): DesktopBackendServiceOptions => ({
+    ...options,
+    vaultPath: target.vaultPath,
+    baseVaultPath: options.vaultPath,
+    keyAlias: target.keyAlias,
+    onSwitchVault: switchVault,
+  });
+
+  delegate = await createDesktopBackendServiceInstance(instanceOptions(activeTarget));
 
   // Use an empty stable target so the proxy itself does not retain the closed delegate.
   const proxyTarget = Object.create(null) as DesktopBackendServiceDelegate;
@@ -904,7 +983,7 @@ export async function createDesktopBackendService(
         return () =>
           enqueueTransition(async () => {
             if (!delegate) {
-              delegate = await createDesktopBackendServiceInstance(options);
+              delegate = await createDesktopBackendServiceInstance(instanceOptions(activeTarget));
               mode = 'open';
             }
           });

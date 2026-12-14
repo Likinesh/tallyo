@@ -139,7 +139,7 @@ const ACCOUNT_TYPES: readonly AccountType[] = [
 ];
 
 function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
-  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -147,10 +147,6 @@ function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =>
   const submit = async () => {
     try {
       setError(null);
-      if (mode === 'forgot') {
-        setError('Password reset is not connected to the server yet.');
-        return;
-      }
       if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
       else await props.bridge.auth.signIn(email, password);
       await props.bridge.settings.set('access_mode', 'signed-in');
@@ -212,40 +208,29 @@ function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =>
             color: '#f4eadb',
           }}
         />
-        {mode !== 'forgot' ? (
-          <TextInput
-            placeholder="Password"
-            placeholderTextColor="#9c8872"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            style={{
-              borderWidth: 1,
-              borderColor: '#4a362a',
-              borderRadius: 8,
-              padding: 12,
-              color: '#f4eadb',
-            }}
-          />
-        ) : null}
+        <TextInput
+          placeholder="Password"
+          placeholderTextColor="#9c8872"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          style={{
+            borderWidth: 1,
+            borderColor: '#4a362a',
+            borderRadius: 8,
+            padding: 12,
+            color: '#f4eadb',
+          }}
+        />
         {error ? <Text style={{ color: '#d0584b' }}>{error}</Text> : null}
         <Pressable
           onPress={() => void submit()}
           style={{ backgroundColor: '#d4af6a', padding: 14, borderRadius: 10 }}
         >
           <Text style={{ color: '#1a120e', fontWeight: '800', textAlign: 'center' }}>
-            {mode === 'signin'
-              ? 'Sign in'
-              : mode === 'forgot'
-                ? 'Request reset link'
-                : 'Create account'}
+            {mode === 'signin' ? 'Sign in' : 'Create account'}
           </Text>
         </Pressable>
-        {mode === 'signin' ? (
-          <Pressable onPress={() => setMode('forgot')}>
-            <Text style={{ color: '#e4c98a', textAlign: 'center' }}>Forgot password?</Text>
-          </Pressable>
-        ) : null}
         <Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
           <Text style={{ color: '#e4c98a', textAlign: 'center' }}>
             {mode === 'signin' ? 'Create an account' : 'Back to sign in'}

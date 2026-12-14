@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { UnauthorizedError, ValidationError } from '@tallyo/core';
 import { AuthSignUpSchema } from '@tallyo/sync';
-import { createAuth } from '../../../../lib/auth.js';
+import { createAuth, isEmailAllowedForSignup } from '../../../../lib/auth.js';
 import { errorResponse } from '../../../../lib/http.js';
 
 /** POST /api/auth/sign-up — register a user via Better Auth and return bearer token + user. */
@@ -11,6 +11,18 @@ export async function POST(request: Request): Promise<NextResponse> {
     const parsed = AuthSignUpSchema.safeParse(body);
     if (!parsed.success) {
       throw new ValidationError(parsed.error.message);
+    }
+
+    if (!isEmailAllowedForSignup(parsed.data.email)) {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'SIGNUP_RESTRICTED',
+            message: 'Sign-up is invite-only for authorized emails.',
+          },
+        },
+        { status: 403 },
+      );
     }
 
     const auth = createAuth();

@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { APIError } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { bearer } from 'better-auth/plugins/bearer';
 import { UnauthorizedError, UuidSchema } from '@tallyo/core';
@@ -10,6 +11,20 @@ import {
   type TallyoPgDb,
 } from '@tallyo/db';
 import { getServerDb } from './db.js';
+
+/** Check whether an email is permitted to sign up when ALLOWED_SIGNUP_EMAILS is configured. */
+export function isEmailAllowedForSignup(
+  email: string,
+  rawAllowlist = process.env.ALLOWED_SIGNUP_EMAILS,
+): boolean {
+  if (!rawAllowlist || !rawAllowlist.trim()) return true;
+  const allowed = rawAllowlist
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowed.length === 0) return true;
+  return allowed.includes(email.trim().toLowerCase());
+}
 
 /** Create a Better Auth instance bound to a Drizzle Postgres DB handle. */
 export function createAuth(db: TallyoPgDb = getServerDb()) {
@@ -37,6 +52,19 @@ export function createAuth(db: TallyoPgDb = getServerDb()) {
     emailAndPassword: {
       enabled: true,
       autoSignIn: true,
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (!isEmailAllowedForSignup(user.email)) {
+              throw new APIError('FORBIDDEN', {
+                message: 'Sign-up is invite-only for authorized emails.',
+              });
+            }
+          },
+        },
+      },
     },
     plugins: [bearer()],
   });

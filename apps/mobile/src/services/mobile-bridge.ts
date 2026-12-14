@@ -334,6 +334,7 @@ export async function createMobileBridge(options: {
     budgets: {
       listProgressByMonth: (month) => repos.budgets.listProgressByMonth(month),
       upsert: (input) => repos.budgets.upsert(input),
+      softDelete: (id) => repos.budgets.softDelete(id),
     },
     recurring: {
       list: () => repos.recurring.list(),
@@ -348,7 +349,9 @@ export async function createMobileBridge(options: {
         return goals.map((g) => calculateGoalProgress(g, today));
       },
       create: (input) => repos.goals.create(input),
+      update: (id, patch) => repos.goals.update(id, patch),
       contribute: (id, deltaMinor) => repos.goals.addContribution(id, deltaMinor),
+      softDelete: (id) => repos.goals.softDelete(id),
     },
     housing: {
       listAgreements: () => repos.housing.listAgreements(),

@@ -177,3 +177,60 @@ export function detectAnomaliesAndSubscriptions(
 
   return { duplicates, unusualAmounts, subscriptions };
 }
+
+/** Deterministic key for a duplicate transaction pair alert regardless of argument order. */
+export function buildDuplicateAlertKey(firstId: string, secondId: string): string {
+  return firstId <= secondId ? `dup:${firstId}:${secondId}` : `dup:${secondId}:${firstId}`;
+}
+
+/** Deterministic key for an unusual spend amount alert. */
+export function buildUnusualAlertKey(transactionId: string): string {
+  return `unusual:${transactionId}`;
+}
+
+/** Parse persisted dismissed anomaly keys JSON from settings. */
+export function parseDismissedAnomaliesJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item === 'string' && item.trim().length > 0 && item.length <= 200) {
+        seen.add(item);
+      }
+    }
+    return [...seen];
+  } catch {
+    return [];
+  }
+}
+
+/** Serialize dismissed anomaly keys for settings persistence. */
+export function serializeDismissedAnomaliesJson(keys: readonly string[]): string {
+  return JSON.stringify([...new Set(keys)].slice(0, 500));
+}
+
+/** Idempotently add an anomaly alert key to the dismissed list. */
+export function addDismissedAnomalyKey(keys: readonly string[], key: string): string[] {
+  if (!key || keys.includes(key)) return [...keys];
+  return [...keys, key];
+}
+
+/** Filter out duplicate and unusual-amount alerts that the user marked as valid/dismissed. */
+export function filterDismissedAnomalies(
+  report: AnomalyReport,
+  dismissedKeys: readonly string[],
+): AnomalyReport {
+  if (dismissedKeys.length === 0) return report;
+  const dismissed = new Set(dismissedKeys);
+  return {
+    duplicates: report.duplicates.filter(
+      (dup) => !dismissed.has(buildDuplicateAlertKey(dup.first.id, dup.second.id)),
+    ),
+    unusualAmounts: report.unusualAmounts.filter(
+      (item) => !dismissed.has(buildUnusualAlertKey(item.transaction.id)),
+    ),
+    subscriptions: report.subscriptions,
+  };
+}

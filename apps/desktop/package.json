@@ -42,6 +42,7 @@
     ],
     "win": {
       "target": [
+        "nsis",
         "dir"
       ],
       "signExecutable": false

@@ -103,6 +103,7 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
     budgets: {
       listProgressByMonth: (month) => call('budgets.listProgressByMonth', month),
       upsert: (input) => call('budgets.upsert', input),
+      softDelete: (id) => call('budgets.softDelete', id),
     },
     recurring: {
       list: () => call('recurring.list'),
@@ -113,7 +114,9 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
     goals: {
       listWithProgress: () => call('goals.listWithProgress'),
       create: (input) => call('goals.create', input),
+      update: (id, patch) => call('goals.update', id, patch),
       contribute: (id, deltaMinor) => call('goals.contribute', id, deltaMinor),
+      softDelete: (id) => call('goals.softDelete', id),
     },
     housing: {
       listAgreements: () => call('housing.listAgreements'),

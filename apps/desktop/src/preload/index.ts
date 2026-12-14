@@ -15,7 +15,9 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.CATEGORIES_LIST),
     create: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.CATEGORIES_CREATE, input),
     softDelete: (id: string, reassignId?: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.CATEGORIES_DELETE, id, reassignId),
+      reassignId !== undefined
+        ? ipcRenderer.invoke(IPC_CHANNELS.CATEGORIES_DELETE, id, reassignId)
+        : ipcRenderer.invoke(IPC_CHANNELS.CATEGORIES_DELETE, id),
   },
   transactions: {
     search: (filter: unknown) => ipcRenderer.invoke(IPC_CHANNELS.TX_SEARCH, filter),
@@ -67,6 +69,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     listProgressByMonth: (month: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.BUDGETS_PROGRESS, month),
     upsert: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.BUDGETS_UPSERT, input),
+    softDelete: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.BUDGETS_DELETE, id),
   },
   recurring: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.RECURRING_LIST),
@@ -78,8 +81,11 @@ contextBridge.exposeInMainWorld('tallyoApi', {
   goals: {
     listWithProgress: () => ipcRenderer.invoke(IPC_CHANNELS.GOALS_LIST),
     create: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.GOALS_CREATE, input),
+    update: (id: string, patch: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GOALS_UPDATE, id, patch),
     contribute: (id: string, deltaMinor: number) =>
       ipcRenderer.invoke(IPC_CHANNELS.GOALS_CONTRIBUTE, id, deltaMinor),
+    softDelete: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.GOALS_DELETE, id),
   },
   housing: {
     listAgreements: () => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENTS_LIST),

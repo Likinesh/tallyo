@@ -251,6 +251,7 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     service.budgets.listProgressByMonth(month),
   );
   ipcMain.handle(IPC_CHANNELS.BUDGETS_UPSERT, (_e, input) => service.budgets.upsert(input));
+  ipcMain.handle(IPC_CHANNELS.BUDGETS_DELETE, (_e, id: string) => service.budgets.softDelete(id));
 
   ipcMain.handle(IPC_CHANNELS.RECURRING_LIST, () => service.recurring.list());
   ipcMain.handle(IPC_CHANNELS.RECURRING_CREATE, (_e, input) => service.recurring.create(input));
@@ -263,9 +264,13 @@ function registerIpcHandlers(service: DesktopBackendService): void {
 
   ipcMain.handle(IPC_CHANNELS.GOALS_LIST, () => service.goals.listWithProgress());
   ipcMain.handle(IPC_CHANNELS.GOALS_CREATE, (_e, input) => service.goals.create(input));
+  ipcMain.handle(IPC_CHANNELS.GOALS_UPDATE, (_e, id: string, patch) =>
+    service.goals.update(id, patch),
+  );
   ipcMain.handle(IPC_CHANNELS.GOALS_CONTRIBUTE, (_e, id: string, deltaMinor: number) =>
     service.goals.contribute(id, deltaMinor),
   );
+  ipcMain.handle(IPC_CHANNELS.GOALS_DELETE, (_e, id: string) => service.goals.softDelete(id));
 
   ipcMain.handle(IPC_CHANNELS.REPORTS_DASHBOARD, (_e, month: string) =>
     service.reports.getDashboard(month),

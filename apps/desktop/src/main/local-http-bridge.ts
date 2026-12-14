@@ -160,6 +160,8 @@ export async function startLocalBridgeServer(options: {
         return service.budgets.listProgressByMonth(args[0] as string);
       case 'budgets.upsert':
         return service.budgets.upsert(args[0] as Parameters<typeof service.budgets.upsert>[0]);
+      case 'budgets.softDelete':
+        return service.budgets.softDelete(args[0] as string);
       case 'recurring.list':
         return service.recurring.list();
       case 'recurring.create':
@@ -172,8 +174,15 @@ export async function startLocalBridgeServer(options: {
         return service.goals.listWithProgress();
       case 'goals.create':
         return service.goals.create(args[0] as Parameters<typeof service.goals.create>[0]);
+      case 'goals.update':
+        return service.goals.update(
+          args[0] as string,
+          args[1] as Parameters<typeof service.goals.update>[1],
+        );
       case 'goals.contribute':
         return service.goals.contribute(args[0] as string, args[1] as number);
+      case 'goals.softDelete':
+        return service.goals.softDelete(args[0] as string);
       case 'reports.getDashboard':
         return service.reports.getDashboard(args[0] as string);
       case 'reports.getCanvas':

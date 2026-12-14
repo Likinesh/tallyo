@@ -14,6 +14,7 @@ import { resetRateLimitsForTests } from '../lib/rate-limit.js';
 import { DELETE as deleteAccount } from '../app/api/account/route.js';
 import { POST as categorizePost } from '../app/api/ai/categorize/route.js';
 import { POST as summarizePost } from '../app/api/ai/summarize/route.js';
+import { POST as authAllPost } from '../app/api/auth/[...all]/route.js';
 import { POST as signInPost } from '../app/api/auth/sign-in/route.js';
 import { POST as signOutPost } from '../app/api/auth/sign-out/route.js';
 import { POST as signUpPost } from '../app/api/auth/sign-up/route.js';
@@ -397,5 +398,41 @@ describe('Tallyo server API routes with Better Auth + PGlite', () => {
       }),
     );
     expect(postDelete.status).toBe(401);
+  }, 20_000);
+
+  it('enforces ALLOWED_SIGNUP_EMAILS allowlist across both /api/auth/sign-up and Better Auth catch-all', async () => {
+    const prevAllowlist = process.env.ALLOWED_SIGNUP_EMAILS;
+    process.env.ALLOWED_SIGNUP_EMAILS = 'friend1@example.com, Friend2@Example.com';
+    try {
+      const blockedRes = await signUpPost(
+        jsonReq('http://localhost/api/auth/sign-up', 'POST', {
+          email: 'stranger@example.com',
+          password: 'password1234',
+          name: 'Stranger',
+        }),
+      );
+      expect(blockedRes.status).toBe(403);
+
+      const blockedCatchAll = await authAllPost(
+        jsonReq('http://localhost/api/auth/sign-up/email', 'POST', {
+          email: 'stranger2@example.com',
+          password: 'password1234',
+          name: 'Stranger 2',
+        }),
+      );
+      expect(blockedCatchAll.status).toBe(403);
+
+      const allowedRes = await signUpPost(
+        jsonReq('http://localhost/api/auth/sign-up', 'POST', {
+          email: 'FRIEND2@example.com',
+          password: 'password1234',
+          name: 'Friend 2',
+        }),
+      );
+      expect(allowedRes.status).toBe(201);
+    } finally {
+      if (prevAllowlist === undefined) delete process.env.ALLOWED_SIGNUP_EMAILS;
+      else process.env.ALLOWED_SIGNUP_EMAILS = prevAllowlist;
+    }
   }, 20_000);
 });

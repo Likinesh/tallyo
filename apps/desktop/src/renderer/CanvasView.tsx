@@ -8,7 +8,7 @@ import {
 } from '@tallyo/core';
 import { budgetLevel, getChartColors, useExpenseCanvas, type ThemeName } from '@tallyo/ui';
 
-type CanvasSubTab = 'summary' | 'ledger' | 'budgets' | 'housing';
+type CanvasSubTab = 'summary' | 'ledger' | 'budgets';
 
 interface CanvasViewProps {
   activeMonth: string;
@@ -21,10 +21,9 @@ interface CanvasViewProps {
 }
 
 const SUB_TABS: readonly { id: CanvasSubTab; label: string }[] = [
-  { id: 'summary', label: 'Summary Canvas & Comparison' },
+  { id: 'summary', label: 'Summary' },
   { id: 'ledger', label: 'Expense Ledger' },
   { id: 'budgets', label: 'Budget vs Actuals' },
-  { id: 'housing', label: 'Housing & Leases' },
 ];
 
 const SHORT_MONTHS = [
@@ -145,7 +144,11 @@ export function CanvasView({
             setScopeMonth('ALL');
             setLedgerPage(0);
           }}
-          className="pill pill-gold cursor-pointer px-3.5 py-1.5 h-[30px]"
+          className={
+            scopeMonth === 'ALL'
+              ? 'pill pill-gold cursor-pointer px-3.5 py-1.5 h-[30px]'
+              : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover h-[30px]'
+          }
         >
           All Months
         </button>
@@ -626,61 +629,6 @@ export function CanvasView({
                 </div>
               );
             })}
-          </div>
-        </div>
-      )}
-
-      {/* Sub-Tab 4: Housing & Leases */}
-      {subTab === 'housing' && (
-        <div className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="card">
-              <div className="kpi-label">Total Subtracted Housing (1RK GGN & Noida PG)</div>
-              <div className="kpi-value mt-2 text-accent-text">
-                {money(canvas.totalHousingMinor)}
-              </div>
-            </div>
-            <div className="card">
-              <div className="kpi-label">Net Routine Living Spend Remaining</div>
-              <div className="kpi-value mt-2 text-positive">
-                {money(kpis.routineLivingSpentMinor)}
-              </div>
-            </div>
-          </div>
-
-          <div className="card overflow-x-auto p-0">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line-subtle bg-raised text-xs uppercase tracking-wider text-ink-muted">
-                <tr>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Property / Lease</th>
-                  <th className="px-4 py-3">Description</th>
-                  <th className="px-4 py-3 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {canvas.housingPayments.map((hp) => (
-                  <tr
-                    key={hp.transaction.id}
-                    className="border-b border-line-subtle transition hover:bg-hover"
-                  >
-                    <td className="px-4 py-2.5 text-ink-2">{formatDate(hp.occurredOn)}</td>
-                    <td className="px-4 py-2.5 font-medium text-ink">{hp.residenceName}</td>
-                    <td className="px-4 py-2.5 text-ink-2">{hp.description}</td>
-                    <td className="num px-4 py-2.5 text-right font-semibold text-accent-text">
-                      −{money(hp.amountSpentMinor)}
-                    </td>
-                  </tr>
-                ))}
-                {canvas.housingPayments.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-6 text-center text-ink-muted">
-                      No housing or lease entries in this scope.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
           </div>
         </div>
       )}

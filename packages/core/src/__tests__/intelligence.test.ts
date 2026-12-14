@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDismissedAnomalyKey,
+  buildDuplicateAlertKey,
+  buildUnusualAlertKey,
   calculateGoalProgress,
   calculateMonthForecast,
   calculateNetWorthTimeline,
   detectAnomaliesAndSubscriptions,
+  filterDismissedAnomalies,
+  parseDismissedAnomaliesJson,
   parseSubscriptionPlansJson,
+  serializeDismissedAnomaliesJson,
   upsertSubscriptionPlan,
   type Account,
   type Goal,
@@ -147,6 +153,21 @@ describe('Phase 4 intelligence (FR-15, FR-16, FR-18)', () => {
     );
     expect(netflixSub).toBeDefined();
     expect(netflixSub?.nextExpectedOn).toBe('2027-01-05');
+
+    // Dismissing duplicate and unusual alerts keeps subscriptions intact and persists cleanly
+    expect(buildDuplicateAlertKey('d2', 'd1')).toBe('dup:d1:d2');
+    const dupKey = buildDuplicateAlertKey('d1', 'd2');
+    const unusualKey = buildUnusualAlertKey('anom');
+    let dismissed = addDismissedAnomalyKey([], dupKey);
+    dismissed = addDismissedAnomalyKey(dismissed, unusualKey);
+    dismissed = addDismissedAnomalyKey(dismissed, dupKey); // idempotent
+    const roundTripped = parseDismissedAnomaliesJson(serializeDismissedAnomaliesJson(dismissed));
+    expect(roundTripped).toEqual([dupKey, unusualKey]);
+
+    const filtered = filterDismissedAnomalies(report, roundTripped);
+    expect(filtered.duplicates).toHaveLength(0);
+    expect(filtered.unusualAmounts.some((u) => u.transaction.id === 'anom')).toBe(false);
+    expect(filtered.subscriptions).toHaveLength(report.subscriptions.length);
   });
 
   it('computes goal progress and net worth timeline across months', () => {
