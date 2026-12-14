@@ -1,10 +1,18 @@
 import type { App, IpcMainInvokeEvent, Session } from 'electron';
-import { resolve } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ALLOWED_EXTERNAL_ORIGINS = new Set(['https://tallyo-livid.vercel.app']);
 const PRODUCTION_API_URL = 'https://tallyo-livid.vercel.app';
 const LOCK_STATE_CHANNEL = 'tallyo:app:lockState';
+export const PACKAGED_RENDERER_ORIGIN = 'app://tallyo';
+export const PACKAGED_RENDERER_URL = 'app://tallyo/index.html';
+
+/** Build strict Desktop Content-Security-Policy header value. */
+export function buildDesktopCspHeader(packaged: boolean): string {
+  const devConnectSource = packaged ? '' : ' http://localhost:3000 http://127.0.0.1:3000';
+  return `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://tallyo-livid.vercel.app${devConnectSource}; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';`;
+}
 
 export type StartupFailureKind = 'protected-storage' | 'vault-recovery' | 'unknown';
 
@@ -80,6 +88,16 @@ export function isTrustedRendererUrl(
   if (!url) return false;
   try {
     const parsed = new URL(url);
+    if (packagedRendererPath && packagedRendererPath.startsWith('app://')) {
+      return (
+        parsed.protocol === 'app:' &&
+        parsed.hostname === 'tallyo' &&
+        parsed.port === '' &&
+        !parsed.username &&
+        !parsed.password &&
+        parsed.pathname === '/index.html'
+      );
+    }
     if (packagedRendererPath && parsed.protocol === 'file:') {
       const actualPath = resolve(fileURLToPath(parsed));
       const expectedPath = resolve(packagedRendererPath);
@@ -91,6 +109,65 @@ export function isTrustedRendererUrl(
     return parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname);
   } catch {
     return false;
+  }
+}
+
+/** Resolve an app://tallyo/ asset URL strictly inside the bundled dist directory, blocking traversal. */
+export function resolveAppDistFilePath(requestUrl: string, distRootDir: string): string | null {
+  try {
+    if (requestUrl.includes('..') || requestUrl.includes('\\')) return null;
+    const parsed = new URL(requestUrl);
+    if (parsed.protocol !== 'app:' || parsed.hostname !== 'tallyo') return null;
+    const decoded = decodeURIComponent(parsed.pathname);
+    if (decoded.includes('\0') || decoded.includes('\\')) return null;
+    const segments = decoded.split('/');
+    if (segments.some((seg) => seg === '..')) return null;
+    const relativePath =
+      decoded === '/' || decoded === '' ? 'index.html' : decoded.replace(/^\/+/, '');
+    const normalizedRoot = resolve(distRootDir);
+    const candidate = resolve(normalizedRoot, relativePath);
+    const rootWithSep = normalizedRoot.endsWith(sep) ? normalizedRoot : `${normalizedRoot}${sep}`;
+    const candidateLower = process.platform === 'win32' ? candidate.toLowerCase() : candidate;
+    const rootLower = process.platform === 'win32' ? rootWithSep.toLowerCase() : rootWithSep;
+    const exactRootIndex = resolve(normalizedRoot, 'index.html');
+    const matchesExact =
+      process.platform === 'win32'
+        ? candidateLower === exactRootIndex.toLowerCase()
+        : candidate === exactRootIndex;
+    if (!matchesExact && !candidateLower.startsWith(rootLower)) return null;
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+/** Return the Content-Type MIME header for bundled desktop renderer assets. */
+export function getStaticMimeType(filePath: string): string {
+  switch (extname(filePath).toLowerCase()) {
+    case '.html':
+      return 'text/html; charset=utf-8';
+    case '.js':
+    case '.mjs':
+      return 'text/javascript; charset=utf-8';
+    case '.css':
+      return 'text/css; charset=utf-8';
+    case '.woff2':
+      return 'font/woff2';
+    case '.woff':
+      return 'font/woff';
+    case '.ttf':
+      return 'font/ttf';
+    case '.svg':
+      return 'image/svg+xml';
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.json':
+      return 'application/json; charset=utf-8';
+    default:
+      return 'application/octet-stream';
   }
 }
 
@@ -124,7 +201,10 @@ export function isAllowedExternalUrl(rawUrl: string): boolean {
 export function hardenElectronApp(
   electronApp: App,
   defaultSession: Session,
-  options?: { openExternal?: (url: string) => Promise<void> | void },
+  options?: {
+    openExternal?: (url: string) => Promise<void> | void;
+    packagedRendererTarget?: string;
+  },
 ): boolean {
   if (!electronApp.requestSingleInstanceLock()) {
     return false;
@@ -135,7 +215,13 @@ export function hardenElectronApp(
 
   electronApp.on('web-contents-created', (_event, contents) => {
     contents.on('will-navigate', (event, targetUrl) => {
-      if (!isTrustedRendererUrl(targetUrl, process.env.VITE_DEV_SERVER_URL)) {
+      if (
+        !isTrustedRendererUrl(
+          targetUrl,
+          process.env.VITE_DEV_SERVER_URL,
+          options?.packagedRendererTarget,
+        )
+      ) {
         event.preventDefault();
       }
     });

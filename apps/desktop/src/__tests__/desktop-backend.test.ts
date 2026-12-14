@@ -1,14 +1,17 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryKeychainProvider } from '@tallyo/db/node';
 import { createDesktopBackendService } from '../main/bridge-service.js';
 import {
+  PACKAGED_RENDERER_URL,
   assertRendererVaultUnlocked,
   describeStartupFailure,
+  getStaticMimeType,
   isAllowedExternalUrl,
   isTrustedRendererUrl,
+  resolveAppDistFilePath,
   resolveDesktopApiUrl,
 } from '../main/security.js';
 import { IPC_CHANNELS, assertBoundedIpcArguments, parseIpcArguments } from '../shared/ipc.js';
@@ -143,6 +146,21 @@ describe('DesktopBackendService', () => {
       false,
     );
     expect(isTrustedRendererUrl('https://evil.example.com/')).toBe(false);
+    expect(isTrustedRendererUrl('app://tallyo/index.html', undefined, PACKAGED_RENDERER_URL)).toBe(
+      true,
+    );
+    expect(
+      isTrustedRendererUrl('app://evil.test/index.html', undefined, PACKAGED_RENDERER_URL),
+    ).toBe(false);
+    expect(
+      isTrustedRendererUrl('app://tallyo/assets/other.html', undefined, PACKAGED_RENDERER_URL),
+    ).toBe(false);
+    expect(resolveAppDistFilePath('app://tallyo/index.html', 'C:/Tallyo/dist')).toBe(
+      resolve('C:/Tallyo/dist', 'index.html'),
+    );
+    expect(resolveAppDistFilePath('app://tallyo/../secret.txt', 'C:/Tallyo/dist')).toBeNull();
+    expect(resolveAppDistFilePath('app://evil.test/index.html', 'C:/Tallyo/dist')).toBeNull();
+    expect(getStaticMimeType('app://tallyo/assets/app.js')).toBe('text/javascript; charset=utf-8');
     expect(resolveDesktopApiUrl('https://tallyo-livid.vercel.app/api', true)).toBe(
       'https://tallyo-livid.vercel.app',
     );
