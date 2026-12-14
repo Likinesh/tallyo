@@ -33,6 +33,9 @@ export async function runPgMigrationCli(): Promise<void> {
   const { PG_MIGRATION_0003_SQL } = (await import(
     new URL('./migrations/0003_housing_prepaid_rent.ts', import.meta.url).href
   )) as { PG_MIGRATION_0003_SQL: string };
+  const { PG_MIGRATION_0004_SQL } = (await import(
+    new URL('./migrations/0004_consolidate_categories.ts', import.meta.url).href
+  )) as { PG_MIGRATION_0004_SQL: string };
   const { default: pg } = await import('pg');
   const client = new pg.Client({ connectionString: url });
   await client.connect();
@@ -86,6 +89,21 @@ export async function runPgMigrationCli(): Promise<void> {
         );
         await client.query('COMMIT');
         console.log('Applied Tallyo Postgres migration 0003_housing_prepaid_rent');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      }
+    }
+
+    if (!applied.has(4)) {
+      await client.query('BEGIN');
+      try {
+        await client.query(PG_MIGRATION_0004_SQL);
+        await client.query(
+          `INSERT INTO tallyo_schema_migrations(version,name) VALUES (4,'0004_consolidate_categories')`,
+        );
+        await client.query('COMMIT');
+        console.log('Applied Tallyo Postgres migration 0004_consolidate_categories');
       } catch (err) {
         await client.query('ROLLBACK');
         throw err;

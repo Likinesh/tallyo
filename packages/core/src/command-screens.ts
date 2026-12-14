@@ -51,6 +51,9 @@ export interface FinancialCalendarEvent {
   amountMinor: number;
   status: 'scheduled' | 'paid' | 'due';
   detail: string;
+  sourceType?: 'housing_bill' | 'recurring_rule';
+  sourceId?: string;
+  agreementId?: string;
 }
 
 /** Authenticated one-time pairing metadata (never contains raw passphrase or recovery key). */
@@ -165,6 +168,7 @@ export function buildFinancialCalendar(params: {
   month: string;
   bills: readonly {
     id: string;
+    agreementId?: string;
     propertyName: string;
     billingMonth: string | null;
     invoiceOn: string | null;
@@ -204,6 +208,9 @@ export function buildFinancialCalendar(params: {
         amountMinor: bill.totalMinor,
         status: bill.status === 'paid' ? 'paid' : 'scheduled',
         detail: periodSummary || `Billing month ${bill.billingMonth ?? params.month}`,
+        sourceType: 'housing_bill',
+        sourceId: bill.id,
+        ...(bill.agreementId ? { agreementId: bill.agreementId } : {}),
       });
     }
     if (bill.dueOn && isDateBetween(bill.dueOn, start, end)) {
@@ -215,6 +222,9 @@ export function buildFinancialCalendar(params: {
         amountMinor: Math.max(0, bill.totalMinor - bill.paidMinor),
         status: bill.status === 'paid' ? 'paid' : 'due',
         detail: `Status: ${bill.status}${periodSummary ? ` · ${periodSummary}` : ''}`,
+        sourceType: 'housing_bill',
+        sourceId: bill.id,
+        ...(bill.agreementId ? { agreementId: bill.agreementId } : {}),
       });
     }
     if (bill.paidOn && isDateBetween(bill.paidOn, start, end)) {
@@ -226,6 +236,9 @@ export function buildFinancialCalendar(params: {
         amountMinor: bill.paidMinor,
         status: 'paid',
         detail: `Actual payment on ${bill.paidOn} (separate from invoice/due dates)`,
+        sourceType: 'housing_bill',
+        sourceId: bill.id,
+        ...(bill.agreementId ? { agreementId: bill.agreementId } : {}),
       });
     }
   }
@@ -246,6 +259,8 @@ export function buildFinancialCalendar(params: {
         amountMinor: Math.abs(amountMinor),
         status: 'scheduled',
         detail: `${rule.frequency} schedule`,
+        sourceType: 'recurring_rule',
+        sourceId: rule.id,
       });
     }
   }

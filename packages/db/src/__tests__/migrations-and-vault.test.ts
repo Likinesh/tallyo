@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseKeyError, createFixedClock } from '@tallyo/core';
 import {
+  ALL_SQLITE_MIGRATIONS,
   CATEGORY_MASTER,
   SQLITE_MIGRATION_0001,
   createRepositories,
@@ -75,12 +76,12 @@ describe('SQLite migrations and encrypted vault', () => {
       const catCount = conn.raw.prepare(`SELECT count(*) as cnt FROM categories`).get() as {
         cnt: number;
       };
-      expect(catCount.cnt).toBe(115);
-      expect(CATEGORY_MASTER).toHaveLength(115);
+      expect(catCount.cnt).toBe(45);
+      expect(CATEGORY_MASTER).toHaveLength(45);
       const systemCount = conn.raw
         .prepare(`SELECT count(*) as cnt FROM categories WHERE is_system = 1`)
         .get() as { cnt: number };
-      expect(systemCount.cnt).toBe(115);
+      expect(systemCount.cnt).toBe(45);
 
       // Verify CHECK constraint rejects invalid account type
       expect(() => {
@@ -111,7 +112,7 @@ describe('SQLite migrations and encrypted vault', () => {
         .run();
 
       const v2Applied = await conn.migrate();
-      expect(v2Applied).toEqual([2, 3, 4, 5, 6]);
+      expect(v2Applied).toEqual([2, 3, 4, 5, 6, 7]);
 
       const indexes = conn.raw
         .prepare(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_tx_report_date'`)
@@ -125,6 +126,62 @@ describe('SQLite migrations and encrypted vault', () => {
         .prepare('SELECT name FROM categories WHERE id = ?')
         .get('0192f0c4-0000-7000-8000-000000000101') as { name: string };
       expect(renamedLegacy.name).toBe('Food & Dining');
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('consolidates v6 categories to v7, remapping transactions, duplicate budgets, and custom sub-categories', async () => {
+    const conn = await openNodeSqliteConnection(':memory:', { migrate: false });
+    try {
+      const preV7 = ALL_SQLITE_MIGRATIONS.filter((m) => m.version < 7);
+      await runSqliteMigrations(conn.executor, preV7, 1000);
+      conn.raw
+        .prepare(
+          `INSERT INTO accounts (id,name,type,updated_at,device_id) VALUES ('acc-1','Cash','cash',1000,'dev-1')`,
+        )
+        .run();
+      // Insert retired built-in categories that v4 previously seeded
+      conn.raw
+        .prepare(
+          `INSERT OR IGNORE INTO categories (id,name,parent_id,kind,is_system,updated_at,device_id) VALUES
+            ('0192f0c4-0000-7000-8000-000000000309','Breakfast','0192f0c4-0000-7000-8000-000000000101','expense',1,1000,'dev-1'),
+            ('0192f0c4-0000-7000-8000-000000000310','Lunch','0192f0c4-0000-7000-8000-000000000101','expense',1,1000,'dev-1'),
+            ('0192f0c4-0000-7000-8000-000000000110','Education & Learning',NULL,'expense',1,1000,'dev-1'),
+            ('custom-edu-sub','AI Workshops','0192f0c4-0000-7000-8000-000000000110','expense',0,1000,'dev-1')`,
+        )
+        .run();
+      conn.raw
+        .prepare(
+          `INSERT INTO transactions (id,account_id,category_id,amount_minor,occurred_on,updated_at,device_id)
+           VALUES ('tx-1','acc-1','0192f0c4-0000-7000-8000-000000000309',-15000,'2026-12-01',1000,'dev-1')`,
+        )
+        .run();
+      conn.raw
+        .prepare(
+          `INSERT INTO budgets (id,category_id,month,limit_minor,updated_at,device_id) VALUES
+            ('b-1','0192f0c4-0000-7000-8000-000000000309','2026-12',300000,1000,'dev-1'),
+            ('b-2','0192f0c4-0000-7000-8000-000000000310','2026-12',200000,1000,'dev-1')`,
+        )
+        .run();
+
+      const applied = await conn.migrate();
+      expect(applied).toEqual([7]);
+
+      const txRow = conn.raw
+        .prepare('SELECT category_id FROM transactions WHERE id = ?')
+        .get('tx-1') as { category_id: string };
+      expect(txRow.category_id).toBe('0192f0c4-0000-7000-8000-000000000315');
+
+      const budgetRows = conn.raw
+        .prepare('SELECT category_id FROM budgets WHERE month = ?')
+        .all('2026-12') as { category_id: string }[];
+      expect(budgetRows).toEqual([{ category_id: '0192f0c4-0000-7000-8000-000000000315' }]);
+
+      const customSub = conn.raw
+        .prepare('SELECT parent_id FROM categories WHERE id = ?')
+        .get('custom-edu-sub') as { parent_id: string };
+      expect(customSub.parent_id).toBe('0192f0c4-0000-7000-8000-000000000111');
     } finally {
       await conn.close();
     }

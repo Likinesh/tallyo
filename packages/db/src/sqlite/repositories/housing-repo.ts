@@ -123,6 +123,159 @@ export function createHousingRepo(ctx: RepoContext) {
       });
       return updated;
     },
+    /** Soft-delete a housing agreement and its non-settled child housing records cleanly. */
+    async deleteAgreement(id: string) {
+      const existing = await this.getAgreement(id);
+      if (!existing) throw new NotFoundError('Housing agreement', id);
+      const now = ctx.clock.now();
+      return ctx.db.transaction(async (tx) => {
+        const [bills, charges, readings, deposits] = await Promise.all([
+          tx
+            .select()
+            .from(housingBillsTable)
+            .where(and(eq(housingBillsTable.agreementId, id), isNull(housingBillsTable.deletedAt))),
+          tx
+            .select()
+            .from(housingChargeDefinitionsTable)
+            .where(
+              and(
+                eq(housingChargeDefinitionsTable.agreementId, id),
+                isNull(housingChargeDefinitionsTable.deletedAt),
+              ),
+            ),
+          tx
+            .select()
+            .from(housingMeterReadingsTable)
+            .where(
+              and(
+                eq(housingMeterReadingsTable.agreementId, id),
+                isNull(housingMeterReadingsTable.deletedAt),
+              ),
+            ),
+          tx
+            .select()
+            .from(housingDepositsTable)
+            .where(
+              and(eq(housingDepositsTable.agreementId, id), isNull(housingDepositsTable.deletedAt)),
+            ),
+        ]);
+
+        const markDeleted = async (
+          tableName:
+            | 'housing_agreements'
+            | 'housing_bills'
+            | 'housing_bill_items'
+            | 'housing_charge_definitions'
+            | 'housing_meter_readings'
+            | 'housing_deposits',
+          rowId: string,
+          version: number,
+        ) => {
+          await appendChangeLog(tx, {
+            tableName,
+            rowId,
+            op: 'delete',
+            payload: {
+              id: rowId,
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: version + 1,
+            },
+            createdAt: now,
+          });
+        };
+
+        for (const b of bills) {
+          const billItems = await tx
+            .select()
+            .from(housingBillItemsTable)
+            .where(
+              and(eq(housingBillItemsTable.billId, b.id), isNull(housingBillItemsTable.deletedAt)),
+            );
+          for (const item of billItems) {
+            await tx
+              .update(housingBillItemsTable)
+              .set({
+                deletedAt: now,
+                updatedAt: now,
+                deviceId: ctx.deviceId,
+                version: item.version + 1,
+              })
+              .where(eq(housingBillItemsTable.id, item.id));
+            await markDeleted('housing_bill_items', item.id, item.version);
+          }
+          await tx
+            .update(housingBillsTable)
+            .set({
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: b.version + 1,
+            })
+            .where(eq(housingBillsTable.id, b.id));
+          await markDeleted('housing_bills', b.id, b.version);
+        }
+
+        for (const r of readings) {
+          await tx
+            .update(housingMeterReadingsTable)
+            .set({
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: r.version + 1,
+            })
+            .where(eq(housingMeterReadingsTable.id, r.id));
+          await markDeleted('housing_meter_readings', r.id, r.version);
+        }
+
+        for (const c of charges) {
+          await tx
+            .update(housingChargeDefinitionsTable)
+            .set({
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: c.version + 1,
+            })
+            .where(eq(housingChargeDefinitionsTable.id, c.id));
+          await markDeleted('housing_charge_definitions', c.id, c.version);
+        }
+
+        for (const d of deposits) {
+          await tx
+            .update(housingDepositsTable)
+            .set({
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: d.version + 1,
+            })
+            .where(eq(housingDepositsTable.id, d.id));
+          await markDeleted('housing_deposits', d.id, d.version);
+        }
+
+        const deletedAgreement = {
+          ...existing,
+          deletedAt: now,
+          updatedAt: now,
+          deviceId: ctx.deviceId,
+          version: existing.version + 1,
+        };
+        await tx
+          .update(housingAgreementsTable)
+          .set({
+            deletedAt: now,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: deletedAgreement.version,
+          })
+          .where(eq(housingAgreementsTable.id, id));
+        await markDeleted('housing_agreements', id, existing.version);
+        return deletedAgreement;
+      });
+    },
     async listAgreements() {
       return ctx.db
         .select()
@@ -292,6 +445,124 @@ export function createHousingRepo(ctx: RepoContext) {
       });
       return record;
     },
+    async updateChargeDefinition(
+      id: string,
+      patch: {
+        name?: string;
+        pricingMode?: 'fixed' | 'metered' | 'quantity' | 'per_day' | 'per_person' | 'per_item';
+        unitCode?:
+          'flat' | 'unit' | 'kwh' | 'litre' | 'cylinder' | 'day' | 'person' | 'item' | 'month';
+        rateMinor?: number;
+        effectiveFrom?: string | null;
+        effectiveTo?: string | null;
+        servicePeriodOffsetMonths?: number | null;
+        notes?: string | null;
+      },
+    ) {
+      const existing = (
+        await ctx.db
+          .select()
+          .from(housingChargeDefinitionsTable)
+          .where(
+            and(
+              eq(housingChargeDefinitionsTable.id, id),
+              isNull(housingChargeDefinitionsTable.deletedAt),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (!existing) throw new NotFoundError('Housing charge definition', id);
+      const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
+      const nextRate = patch.rateMinor ?? existing.rateMinor;
+      const nextFrom =
+        patch.effectiveFrom !== undefined ? patch.effectiveFrom : existing.effectiveFrom;
+      const nextTo = patch.effectiveTo !== undefined ? patch.effectiveTo : existing.effectiveTo;
+      const nextOffset =
+        patch.servicePeriodOffsetMonths !== undefined
+          ? patch.servicePeriodOffsetMonths
+          : existing.servicePeriodOffsetMonths;
+      if (
+        !nextName ||
+        !moneySchema.safeParse(nextRate).success ||
+        (nextFrom && !dateSchema.safeParse(nextFrom).success) ||
+        (nextTo && !dateSchema.safeParse(nextTo).success) ||
+        (nextFrom && nextTo && nextTo < nextFrom) ||
+        (nextOffset !== null && (!Number.isInteger(nextOffset) || Math.abs(nextOffset) > 120))
+      ) {
+        throw new ValidationError('Invalid housing charge definition');
+      }
+      const now = ctx.clock.now();
+      const updated = {
+        ...existing,
+        name: nextName,
+        pricingMode: patch.pricingMode ?? existing.pricingMode,
+        unitCode: patch.unitCode ?? existing.unitCode,
+        rateMinor: nextRate,
+        effectiveFrom: nextFrom,
+        effectiveTo: nextTo,
+        servicePeriodOffsetMonths: nextOffset,
+        notes: patch.notes !== undefined ? patch.notes : existing.notes,
+        updatedAt: now,
+        deviceId: ctx.deviceId,
+        version: existing.version + 1,
+      };
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(housingChargeDefinitionsTable)
+          .set(updated)
+          .where(eq(housingChargeDefinitionsTable.id, id));
+        await appendChangeLog(tx, {
+          tableName: 'housing_charge_definitions',
+          rowId: id,
+          op: 'upsert',
+          payload: { ...updated },
+          createdAt: now,
+        });
+      });
+      return updated;
+    },
+    async deleteChargeDefinition(id: string) {
+      const existing = (
+        await ctx.db
+          .select()
+          .from(housingChargeDefinitionsTable)
+          .where(
+            and(
+              eq(housingChargeDefinitionsTable.id, id),
+              isNull(housingChargeDefinitionsTable.deletedAt),
+            ),
+          )
+          .limit(1)
+      )[0];
+      if (!existing) throw new NotFoundError('Housing charge definition', id);
+      const now = ctx.clock.now();
+      const nextVersion = existing.version + 1;
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(housingChargeDefinitionsTable)
+          .set({
+            deletedAt: now,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          })
+          .where(eq(housingChargeDefinitionsTable.id, id));
+        await appendChangeLog(tx, {
+          tableName: 'housing_charge_definitions',
+          rowId: id,
+          op: 'delete',
+          payload: {
+            id,
+            deletedAt: now,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          },
+          createdAt: now,
+        });
+      });
+      return { ...existing, deletedAt: now, updatedAt: now, version: nextVersion };
+    },
     async listChargeDefinitions(agreementId: string) {
       return ctx.db
         .select()
@@ -422,7 +693,7 @@ export function createHousingRepo(ctx: RepoContext) {
       return record;
     },
     async replaceDraftBillItems(billId: string, rawItems: unknown[]) {
-      const parsed = z.array(billItemSchema).min(1).safeParse(rawItems);
+      const parsed = z.array(billItemSchema).safeParse(rawItems);
       if (!parsed.success) throw new ValidationError(parsed.error.message);
       return ctx.db.transaction(async (tx) => {
         const bills = await tx
@@ -461,7 +732,9 @@ export function createHousingRepo(ctx: RepoContext) {
           .from(housingBillItemsTable)
           .where(eq(housingBillItemsTable.billId, billId));
         await tx.delete(housingBillItemsTable).where(eq(housingBillItemsTable.billId, billId));
-        await tx.insert(housingBillItemsTable).values(rows);
+        if (rows.length > 0) {
+          await tx.insert(housingBillItemsTable).values(rows);
+        }
         const totalMinor = rows.reduce((sum, item) => sum + item.amountMinor, 0);
         const billUpdatedAt = ctx.clock.now();
         const updatedBill = {
@@ -567,6 +840,120 @@ export function createHousingRepo(ctx: RepoContext) {
         });
         return issuedBill;
       });
+    },
+    /** Update housing bill metadata (invoice date, due date, notes). */
+    async updateBill(
+      billId: string,
+      patch: { invoiceOn?: string | null; dueOn?: string | null; notes?: string | null },
+    ) {
+      const existing = (
+        await ctx.db
+          .select()
+          .from(housingBillsTable)
+          .where(and(eq(housingBillsTable.id, billId), isNull(housingBillsTable.deletedAt)))
+          .limit(1)
+      )[0];
+      if (!existing) throw new NotFoundError('Housing bill', billId);
+      const nextInvoiceOn = patch.invoiceOn !== undefined ? patch.invoiceOn : existing.invoiceOn;
+      const nextDueOn = patch.dueOn !== undefined ? patch.dueOn : existing.dueOn;
+      if (
+        (nextInvoiceOn && !dateSchema.safeParse(nextInvoiceOn).success) ||
+        (nextDueOn && !dateSchema.safeParse(nextDueOn).success)
+      ) {
+        throw new ValidationError('Invalid bill date');
+      }
+      const now = ctx.clock.now();
+      const updated = {
+        ...existing,
+        invoiceOn: nextInvoiceOn,
+        dueOn: nextDueOn,
+        notes: patch.notes !== undefined ? patch.notes : existing.notes,
+        updatedAt: now,
+        deviceId: ctx.deviceId,
+        version: existing.version + 1,
+      };
+      await ctx.db.transaction(async (tx) => {
+        await tx.update(housingBillsTable).set(updated).where(eq(housingBillsTable.id, billId));
+        await appendChangeLog(tx, {
+          tableName: 'housing_bills',
+          rowId: billId,
+          op: 'upsert',
+          payload: { ...updated },
+          createdAt: now,
+        });
+      });
+      return updated;
+    },
+    /** Soft-delete a housing bill and its line items (refusing bills that already have recorded payments). */
+    async deleteBill(billId: string) {
+      const existing = (
+        await ctx.db
+          .select()
+          .from(housingBillsTable)
+          .where(and(eq(housingBillsTable.id, billId), isNull(housingBillsTable.deletedAt)))
+          .limit(1)
+      )[0];
+      if (!existing) throw new NotFoundError('Housing bill', billId);
+      if (existing.paidMinor > 0) {
+        throw new ConflictError('Cannot delete a housing bill with recorded payments.');
+      }
+      const now = ctx.clock.now();
+      const nextVersion = existing.version + 1;
+      await ctx.db.transaction(async (tx) => {
+        const items = await tx
+          .select()
+          .from(housingBillItemsTable)
+          .where(
+            and(eq(housingBillItemsTable.billId, billId), isNull(housingBillItemsTable.deletedAt)),
+          );
+        for (const item of items) {
+          await tx
+            .update(housingBillItemsTable)
+            .set({
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: item.version + 1,
+            })
+            .where(eq(housingBillItemsTable.id, item.id));
+          await appendChangeLog(tx, {
+            tableName: 'housing_bill_items',
+            rowId: item.id,
+            op: 'delete',
+            payload: {
+              id: item.id,
+              deletedAt: now,
+              updatedAt: now,
+              deviceId: ctx.deviceId,
+              version: item.version + 1,
+            },
+            createdAt: now,
+          });
+        }
+        await tx
+          .update(housingBillsTable)
+          .set({
+            deletedAt: now,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          })
+          .where(eq(housingBillsTable.id, billId));
+        await appendChangeLog(tx, {
+          tableName: 'housing_bills',
+          rowId: billId,
+          op: 'delete',
+          payload: {
+            id: billId,
+            deletedAt: now,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          },
+          createdAt: now,
+        });
+      });
+      return { ...existing, deletedAt: now, updatedAt: now, version: nextVersion };
     },
     async listBills(agreementId: string) {
       return ctx.db
@@ -985,6 +1372,46 @@ export function createHousingRepo(ctx: RepoContext) {
         });
       });
       return record;
+    },
+    async deleteDeposit(id: string) {
+      const existing = (
+        await ctx.db
+          .select()
+          .from(housingDepositsTable)
+          .where(and(eq(housingDepositsTable.id, id), isNull(housingDepositsTable.deletedAt)))
+          .limit(1)
+      )[0];
+      if (!existing) throw new NotFoundError('Housing deposit', id);
+      if (existing.appliedMinor > 0 || existing.refundedMinor > 0) {
+        throw new ConflictError('Cannot delete a deposit that has applied or refunded amounts.');
+      }
+      const now = ctx.clock.now();
+      const nextVersion = existing.version + 1;
+      await ctx.db.transaction(async (tx) => {
+        await tx
+          .update(housingDepositsTable)
+          .set({
+            deletedAt: now,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          })
+          .where(eq(housingDepositsTable.id, id));
+        await appendChangeLog(tx, {
+          tableName: 'housing_deposits',
+          rowId: id,
+          op: 'delete',
+          payload: {
+            id,
+            deletedAt: now,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          },
+          createdAt: now,
+        });
+      });
+      return { ...existing, deletedAt: now, updatedAt: now, version: nextVersion };
     },
     async listDeposits(agreementId: string) {
       return ctx.db

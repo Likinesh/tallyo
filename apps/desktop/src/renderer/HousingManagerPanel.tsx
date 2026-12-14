@@ -132,6 +132,28 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
   const [depositDate, setDepositDate] = useState('');
   const [depositNotes, setDepositNotes] = useState('');
 
+  // Edit & remove state for agreements, charge definitions, and bills
+  const [editingAgreement, setEditingAgreement] = useState(false);
+  const [editPropName, setEditPropName] = useState('');
+  const [editOccupancyType, setEditOccupancyType] =
+    useState<HousingAgreement['occupancyType']>('rental');
+  const [editAgreementStatus, setEditAgreementStatus] =
+    useState<HousingAgreement['status']>('active');
+  const [editAgreementRent, setEditAgreementRent] = useState('');
+  const [editAgreementNotes, setEditAgreementNotes] = useState('');
+  const [confirmDeleteAgreement, setConfirmDeleteAgreement] = useState(false);
+
+  const [editingChargeId, setEditingChargeId] = useState<string | null>(null);
+  const [editChargeName, setEditChargeName] = useState('');
+  const [editChargeMode, setEditChargeMode] =
+    useState<HousingChargeDefinition['pricingMode']>('fixed');
+  const [editChargeUnit, setEditChargeUnit] = useState<HousingChargeDefinition['unitCode']>('flat');
+  const [editChargeRate, setEditChargeRate] = useState('');
+
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [editBillInvoiceOn, setEditBillInvoiceOn] = useState('');
+  const [editBillDueOn, setEditBillDueOn] = useState('');
+
   const agreementsQuery = useQuery({
     queryKey: ['housing', 'agreements'],
     queryFn: () => api?.listAgreements() ?? Promise.resolve([]),
@@ -262,7 +284,172 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
   ]);
 
   async function refreshHousing(): Promise<void> {
-    await queryClient.invalidateQueries({ queryKey: ['housing'] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['housing'] }),
+      queryClient.invalidateQueries({ queryKey: ['calendar'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+    ]);
+  }
+
+  async function saveAgreementEdits(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!api || !agreement) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.updateAgreement(agreement.id, {
+        ...agreement,
+        propertyName: editPropName.trim(),
+        occupancyType: editOccupancyType,
+        status: editAgreementStatus,
+        monthlyRentMinor: moneyInputToMinor(editAgreementRent),
+        notes: editAgreementNotes.trim() || null,
+      });
+      setEditingAgreement(false);
+      setNotice('Agreement updated.');
+      await refreshHousing();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not update the agreement.');
+    }
+  }
+
+  async function handleDeleteAgreement(): Promise<void> {
+    if (!api?.deleteAgreement || !agreement) return;
+    setError('');
+    setNotice('');
+    try {
+      const removedName = agreement.propertyName;
+      await api.deleteAgreement(agreement.id);
+      setSelectedAgreementId('');
+      setSelectedBillId('');
+      setConfirmDeleteAgreement(false);
+      setEditingAgreement(false);
+      setNotice(`Removed agreement "${removedName}".`);
+      await refreshHousing();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error ? deleteError.message : 'Could not remove the agreement.',
+      );
+    }
+  }
+
+  async function saveChargeEdit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!api?.updateChargeDefinition || !editingChargeId) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.updateChargeDefinition(editingChargeId, {
+        name: editChargeName.trim(),
+        pricingMode: editChargeMode,
+        unitCode: editChargeUnit,
+        rateMinor: moneyInputToMinor(editChargeRate),
+      });
+      setEditingChargeId(null);
+      setNotice('Charge rate updated.');
+      await refreshHousing();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not update charge rate.');
+    }
+  }
+
+  async function handleDeleteCharge(chargeId: string, chargeTitle: string): Promise<void> {
+    if (!api?.deleteChargeDefinition) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.deleteChargeDefinition(chargeId);
+      if (editingChargeId === chargeId) setEditingChargeId(null);
+      setNotice(`Removed charge rate "${chargeTitle}".`);
+      await refreshHousing();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error ? deleteError.message : 'Could not remove charge rate.',
+      );
+    }
+  }
+
+  async function saveBillEdits(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!api?.updateBill || !editingBillId) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.updateBill(editingBillId, {
+        invoiceOn: editBillInvoiceOn || null,
+        dueOn: editBillDueOn || null,
+      });
+      setEditingBillId(null);
+      setNotice('Housing bill dates updated.');
+      await refreshHousing();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not update bill.');
+    }
+  }
+
+  async function handleDeleteBill(targetBillId: string, label: string): Promise<void> {
+    if (!api?.deleteBill) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.deleteBill(targetBillId);
+      if (selectedBillId === targetBillId) setSelectedBillId('');
+      if (editingBillId === targetBillId) setEditingBillId(null);
+      setNotice(`Removed housing bill (${label}).`);
+      await refreshHousing();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Could not remove bill.');
+    }
+  }
+
+  async function removeDraftBillItem(itemId: string): Promise<void> {
+    if (!api || !bill || bill.status !== 'draft') return;
+    setError('');
+    setNotice('');
+    try {
+      const remaining = items
+        .filter((row) => row.id !== itemId)
+        .map((row) => ({
+          chargeDefinitionId: row.chargeDefinitionId,
+          name: row.name,
+          pricingMode: row.pricingMode,
+          unitCode: row.unitCode,
+          servicePeriodStart: row.servicePeriodStart,
+          servicePeriodEnd: row.servicePeriodEnd,
+          servicePeriodOffsetMonths: row.servicePeriodOffsetMonths,
+          previousReadingMilli: row.previousReadingMilli,
+          currentReadingMilli: row.currentReadingMilli,
+          quantityMilli: row.quantityMilli,
+          rateMinor: row.rateMinor,
+          calculatedAmountMinor: row.calculatedAmountMinor,
+          manualAmountMinor: row.manualAmountMinor,
+          amountMinor: row.amountMinor,
+          isManualOverride: row.isManualOverride,
+          overrideReason: row.overrideReason,
+          categoryId: row.categoryId,
+          calculationSnapshotJson: row.calculationSnapshotJson,
+        }));
+      await api.replaceDraftBillItems(bill.id, remaining);
+      setNotice('Removed line item from draft bill.');
+      await refreshHousing();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not remove line item.');
+    }
+  }
+
+  async function handleDeleteDeposit(depositId: string): Promise<void> {
+    if (!api?.deleteDeposit) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.deleteDeposit(depositId);
+      setNotice('Removed deposit/asset record.');
+      await refreshHousing();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error ? deleteError.message : 'Could not remove asset record.',
+      );
+    }
   }
 
   async function createAgreement(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -875,21 +1062,150 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
         </p>
       ) : null}
       {agreements.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2" aria-label="Select property agreement">
-          {agreements.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              className={`btn ${row.id === activeAgreementId ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => {
-                setSelectedAgreementId(row.id);
-                setSelectedBillId('');
-              }}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className="flex flex-wrap items-center gap-2"
+              aria-label="Select property agreement"
             >
-              {row.propertyName}
-              <span className="sr-only">, {row.status}</span>
-            </button>
-          ))}
+              {agreements.map((row) => (
+                <button
+                  key={row.id}
+                  type="button"
+                  className={`btn ${row.id === activeAgreementId ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    setSelectedAgreementId(row.id);
+                    setSelectedBillId('');
+                    setEditingAgreement(false);
+                    setConfirmDeleteAgreement(false);
+                    setEditingBillId(null);
+                  }}
+                >
+                  {row.propertyName}
+                  <span className="sr-only">, {row.status}</span>
+                </button>
+              ))}
+            </div>
+            {agreement ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary text-xs"
+                  onClick={() => {
+                    setEditingAgreement((prev) => !prev);
+                    setConfirmDeleteAgreement(false);
+                    setEditPropName(agreement.propertyName);
+                    setEditOccupancyType(agreement.occupancyType);
+                    setEditAgreementStatus(agreement.status);
+                    setEditAgreementRent(String(agreement.monthlyRentMinor / 100));
+                    setEditAgreementNotes(agreement.notes ?? '');
+                  }}
+                >
+                  {editingAgreement ? 'Cancel edit' : 'Edit property'}
+                </button>
+                {api.deleteAgreement ? (
+                  confirmDeleteAgreement ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteAgreement()}
+                        className="btn btn-secondary text-xs font-semibold text-danger-text"
+                      >
+                        Confirm remove
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAgreement(false)}
+                        className="btn btn-secondary text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAgreement(true)}
+                      className="btn btn-secondary text-xs text-danger-text"
+                    >
+                      Remove property
+                    </button>
+                  )
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {editingAgreement && agreement ? (
+            <form
+              className="card grid gap-3 md:grid-cols-4"
+              onSubmit={(event) => void saveAgreementEdits(event)}
+              aria-label="Edit housing agreement"
+            >
+              <label className="text-sm font-medium">
+                Property name
+                <input
+                  className="input mt-1"
+                  required
+                  maxLength={160}
+                  value={editPropName}
+                  onChange={(e) => setEditPropName(e.target.value)}
+                />
+              </label>
+              <label className="text-sm font-medium">
+                Occupancy type
+                <select
+                  className="input mt-1"
+                  value={editOccupancyType}
+                  onChange={(e) =>
+                    setEditOccupancyType(e.target.value as HousingAgreement['occupancyType'])
+                  }
+                >
+                  <option value="rental">Rental</option>
+                  <option value="pg">PG</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium">
+                Agreement status
+                <select
+                  className="input mt-1"
+                  value={editAgreementStatus}
+                  onChange={(e) =>
+                    setEditAgreementStatus(e.target.value as HousingAgreement['status'])
+                  }
+                >
+                  <option value="active">Active</option>
+                  <option value="draft">Draft</option>
+                  <option value="notice_given">Notice given</option>
+                  <option value="vacated">Vacated</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium">
+                Monthly rent (₹)
+                <input
+                  className="input mt-1"
+                  inputMode="decimal"
+                  value={editAgreementRent}
+                  onChange={(e) => setEditAgreementRent(e.target.value)}
+                />
+              </label>
+              <label className="text-sm font-medium md:col-span-3">
+                Notes
+                <input
+                  className="input mt-1"
+                  maxLength={2000}
+                  value={editAgreementNotes}
+                  onChange={(e) => setEditAgreementNotes(e.target.value)}
+                />
+              </label>
+              <div className="flex items-end gap-2">
+                <button type="submit" className="btn btn-primary text-sm">
+                  Save changes
+                </button>
+              </div>
+            </form>
+          ) : null}
         </div>
       ) : !showNewAgreement && !agreementsQuery.isLoading ? (
         <div className="card space-y-3">
@@ -1151,19 +1467,110 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
                     aria-label="Saved charge rates"
                   >
                     {charges.map((charge) => (
-                      <li
-                        key={charge.id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2"
-                      >
-                        <span>
-                          {charge.name}{' '}
-                          <span className="text-ink-muted">
-                            · {PRICING_MODES.find(([mode]) => mode === charge.pricingMode)?.[1]}
+                      <li key={charge.id} className="space-y-2 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            {charge.name}{' '}
+                            <span className="text-ink-muted">
+                              · {PRICING_MODES.find(([mode]) => mode === charge.pricingMode)?.[1]}
+                            </span>
                           </span>
-                        </span>
-                        <span className="num">
-                          {formatMoney(charge.rateMinor, { currency: agreement.currency })}
-                        </span>
+                          <div className="flex items-center gap-2">
+                            <span className="num">
+                              {formatMoney(charge.rateMinor, { currency: agreement.currency })}
+                            </span>
+                            {api.updateChargeDefinition ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingChargeId(charge.id);
+                                  setEditChargeName(charge.name);
+                                  setEditChargeMode(charge.pricingMode);
+                                  setEditChargeUnit(charge.unitCode);
+                                  setEditChargeRate(String(charge.rateMinor / 100));
+                                }}
+                                className="btn btn-secondary px-2 py-0.5 text-xs"
+                              >
+                                Edit
+                              </button>
+                            ) : null}
+                            {api.deleteChargeDefinition ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteCharge(charge.id, charge.name)}
+                                className="btn btn-secondary px-2 py-0.5 text-xs text-danger-text"
+                              >
+                                Remove
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                        {editingChargeId === charge.id ? (
+                          <div className="flex flex-wrap items-end gap-2 rounded-lg border border-line-subtle bg-raised p-2 text-xs">
+                            <input
+                              type="text"
+                              aria-label={`Edit ${charge.name} name`}
+                              value={editChargeName}
+                              onChange={(e) => setEditChargeName(e.target.value)}
+                              className="input w-36 text-xs"
+                            />
+                            <select
+                              aria-label={`Edit ${charge.name} mode`}
+                              value={editChargeMode}
+                              onChange={(e) =>
+                                setEditChargeMode(
+                                  e.target.value as HousingChargeDefinition['pricingMode'],
+                                )
+                              }
+                              className="input w-auto text-xs"
+                            >
+                              {PRICING_MODES.map(([val, label]) => (
+                                <option key={val} value={val}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              aria-label={`Edit ${charge.name} unit`}
+                              value={editChargeUnit}
+                              onChange={(e) =>
+                                setEditChargeUnit(
+                                  e.target.value as HousingChargeDefinition['unitCode'],
+                                )
+                              }
+                              className="input w-auto text-xs"
+                            >
+                              {UNITS.map(([val, label]) => (
+                                <option key={val} value={val}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              aria-label={`Edit ${charge.name} rate`}
+                              value={editChargeRate}
+                              onChange={(e) => setEditChargeRate(e.target.value)}
+                              className="input w-24 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={(e) =>
+                                void saveChargeEdit(e as unknown as FormEvent<HTMLFormElement>)
+                              }
+                              className="btn btn-primary px-2 py-1 text-xs"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingChargeId(null)}
+                              className="btn btn-secondary px-2 py-1 text-xs"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -1302,13 +1709,77 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
                         date is recorded separately
                       </p>
                     </div>
-                    <span
-                      className={statusClass(bill.status)}
-                      aria-label={`Bill status: ${BILL_STATUS_LABELS[bill.status] ?? bill.status}`}
-                    >
-                      {BILL_STATUS_LABELS[bill.status] ?? bill.status}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={statusClass(bill.status)}
+                        aria-label={`Bill status: ${BILL_STATUS_LABELS[bill.status] ?? bill.status}`}
+                      >
+                        {BILL_STATUS_LABELS[bill.status] ?? bill.status}
+                      </span>
+                      {api.updateBill ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBillId((prev) => (prev === bill.id ? null : bill.id));
+                            setEditBillInvoiceOn(bill.invoiceOn ?? '');
+                            setEditBillDueOn(bill.dueOn ?? '');
+                          }}
+                          className="btn btn-secondary px-2.5 py-1 text-xs"
+                        >
+                          {editingBillId === bill.id ? 'Cancel edit' : 'Edit bill'}
+                        </button>
+                      ) : null}
+                      {api.deleteBill ? (
+                        <button
+                          type="button"
+                          disabled={bill.paidMinor > 0}
+                          onClick={() =>
+                            void handleDeleteBill(
+                              bill.id,
+                              bill.billingMonth ?? bill.invoiceOn ?? 'bill',
+                            )
+                          }
+                          title={
+                            bill.paidMinor > 0
+                              ? 'Bills with recorded payments cannot be deleted'
+                              : 'Remove this housing bill'
+                          }
+                          className="btn btn-secondary px-2.5 py-1 text-xs text-danger-text disabled:opacity-50"
+                        >
+                          Remove bill
+                        </button>
+                      ) : null}
+                    </div>
                   </header>
+                  {editingBillId === bill.id ? (
+                    <form
+                      onSubmit={(event) => void saveBillEdits(event)}
+                      className="flex flex-wrap items-end gap-2 rounded-lg border border-line-subtle bg-raised p-3 text-xs"
+                      aria-label="Edit housing bill dates"
+                    >
+                      <label className="space-y-1">
+                        <span className="block text-ink-muted">Invoice date</span>
+                        <input
+                          type="date"
+                          value={editBillInvoiceOn}
+                          onChange={(e) => setEditBillInvoiceOn(e.target.value)}
+                          className="input w-auto text-xs"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-ink-muted">Due date</span>
+                        <input
+                          type="date"
+                          value={editBillDueOn}
+                          onChange={(e) => setEditBillDueOn(e.target.value)}
+                          className="input w-auto text-xs"
+                        />
+                      </label>
+                      <button type="submit" className="btn btn-primary px-2.5 py-1 text-xs">
+                        Save bill
+                      </button>
+                    </form>
+                  ) : null}
                   <div className="grid gap-2 rounded-lg bg-raised p-3 text-sm sm:grid-cols-3">
                     <div>
                       <span className="block text-xs text-ink-muted">Rent service period</span>
@@ -1337,7 +1808,8 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
                             <th className="py-2 pr-3">Service period</th>
                             <th className="py-2 pr-3">Calculated</th>
                             <th className="py-2 pr-3">Final amount</th>
-                            <th className="py-2">Override reason</th>
+                            <th className="py-2 pr-3">Override reason</th>
+                            {bill.status === 'draft' ? <th className="py-2">Action</th> : null}
                           </tr>
                         </thead>
                         <tbody>
@@ -1358,11 +1830,22 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
                                   <span className="ml-2 pill pill-amber">Manual override</span>
                                 ) : null}
                               </td>
-                              <td className="py-3 text-xs text-ink-muted">
+                              <td className="py-3 pr-3 text-xs text-ink-muted">
                                 {item.isManualOverride
                                   ? item.overrideReason || 'Missing reason'
                                   : '—'}
                               </td>
+                              {bill.status === 'draft' ? (
+                                <td className="py-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => void removeDraftBillItem(item.id)}
+                                    className="btn btn-secondary px-2 py-0.5 text-xs text-danger-text"
+                                  >
+                                    Remove
+                                  </button>
+                                </td>
+                              ) : null}
                             </tr>
                           ))}
                         </tbody>
@@ -1833,7 +2316,8 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
                           <th className="py-2 pr-3">Applied</th>
                           <th className="py-2 pr-3">Asset balance</th>
                           <th className="py-2 pr-3">Outstanding due</th>
-                          <th className="py-2">Date</th>
+                          <th className="py-2 pr-3">Date</th>
+                          {api.deleteDeposit ? <th className="py-2">Action</th> : null}
                         </tr>
                       </thead>
                       <tbody>
@@ -1863,7 +2347,19 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
                                 currency: agreement.currency,
                               })}
                             </td>
-                            <td className="py-3">{row.paidOn ?? '—'}</td>
+                            <td className="py-3 pr-3">{row.paidOn ?? '—'}</td>
+                            {api.deleteDeposit ? (
+                              <td className="py-3">
+                                <button
+                                  type="button"
+                                  disabled={row.appliedMinor > 0 || row.refundedMinor > 0}
+                                  onClick={() => void handleDeleteDeposit(row.id)}
+                                  className="btn btn-secondary px-2 py-0.5 text-xs text-danger-text disabled:opacity-50"
+                                >
+                                  Remove
+                                </button>
+                              </td>
+                            ) : null}
                           </tr>
                         ))}
                       </tbody>

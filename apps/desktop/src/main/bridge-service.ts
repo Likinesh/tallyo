@@ -451,6 +451,7 @@ async function createDesktopBackendServiceInstance(
     recurring: {
       list: () => repos.recurring.list(),
       create: (input) => persistWrite(() => repos.recurring.create(input)),
+      update: (id, patch) => persistWrite(() => repos.recurring.update(id, patch)),
       softDelete: (id) => persistWrite(() => repos.recurring.softDelete(id)),
       generateDue: (upToDate) =>
         persistWrite(() => repos.recurring.generateDueTransactions(upToDate)),
@@ -471,10 +472,16 @@ async function createDesktopBackendServiceInstance(
       listAgreements: () => repos.housing.listAgreements(),
       createAgreement: (input) => persistWrite(() => repos.housing.createAgreement(input)),
       updateAgreement: (id, input) => persistWrite(() => repos.housing.updateAgreement(id, input)),
+      deleteAgreement: (id) => persistWrite(() => repos.housing.deleteAgreement(id)),
       createChargeDefinition: (input) =>
         persistWrite(() => repos.housing.createChargeDefinition(input)),
+      updateChargeDefinition: (id, patch) =>
+        persistWrite(() => repos.housing.updateChargeDefinition(id, patch)),
+      deleteChargeDefinition: (id) => persistWrite(() => repos.housing.deleteChargeDefinition(id)),
       listChargeDefinitions: (agreementId) => repos.housing.listChargeDefinitions(agreementId),
       createDraftBill: (input) => persistWrite(() => repos.housing.createDraftBill(input)),
+      updateBill: (billId, patch) => persistWrite(() => repos.housing.updateBill(billId, patch)),
+      deleteBill: (billId) => persistWrite(() => repos.housing.deleteBill(billId)),
       replaceDraftBillItems: (billId, items) =>
         persistWrite(() => repos.housing.replaceDraftBillItems(billId, [...items])),
       listBills: (agreementId) => repos.housing.listBills(agreementId),
@@ -483,6 +490,7 @@ async function createDesktopBackendServiceInstance(
       recordPayment: (input) => persistWrite(() => repos.housing.recordPayment(input)),
       listPayments: (billId) => repos.housing.listPayments(billId),
       createDeposit: (input) => persistWrite(() => repos.housing.createDeposit(input)),
+      deleteDeposit: (id) => persistWrite(() => repos.housing.deleteDeposit(id)),
       applyPrepaidRentCredit: (input) =>
         persistWrite(() => repos.housing.applyPrepaidRentCredit(input)),
       listDeposits: (agreementId) => repos.housing.listDeposits(agreementId),
@@ -571,6 +579,7 @@ async function createDesktopBackendServiceInstance(
             const bills = await repos.housing.listBills(a.id);
             return bills.map((b) => ({
               id: b.id,
+              agreementId: a.id,
               propertyName: a.propertyName,
               billingMonth: b.billingMonth,
               invoiceOn: b.invoiceOn,

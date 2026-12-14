@@ -51,6 +51,7 @@ export const IPC_CHANNELS = {
   BUDGETS_DELETE: 'tallyo:budgets:delete',
   RECURRING_LIST: 'tallyo:recurring:list',
   RECURRING_CREATE: 'tallyo:recurring:create',
+  RECURRING_UPDATE: 'tallyo:recurring:update',
   RECURRING_DELETE: 'tallyo:recurring:delete',
   RECURRING_GENERATE: 'tallyo:recurring:generateDue',
   GOALS_LIST: 'tallyo:goals:listWithProgress',
@@ -65,13 +66,18 @@ export const IPC_CHANNELS = {
   HOUSING_AGREEMENTS_LIST: 'tallyo:housing:agreements:list',
   HOUSING_AGREEMENT_CREATE: 'tallyo:housing:agreements:create',
   HOUSING_AGREEMENT_UPDATE: 'tallyo:housing:agreements:update',
+  HOUSING_AGREEMENT_DELETE: 'tallyo:housing:agreements:delete',
   HOUSING_IMPORT_PRESETS: 'tallyo:housing:agreements:importPresets',
   HOUSING_CHARGES_LIST: 'tallyo:housing:charges:list',
   HOUSING_CHARGE_CREATE: 'tallyo:housing:charges:create',
+  HOUSING_CHARGE_UPDATE: 'tallyo:housing:charges:update',
+  HOUSING_CHARGE_DELETE: 'tallyo:housing:charges:delete',
   HOUSING_METER_READINGS_LIST: 'tallyo:housing:meterReadings:list',
   HOUSING_METER_READING_RECORD: 'tallyo:housing:meterReadings:record',
   HOUSING_BILLS_LIST: 'tallyo:housing:bills:list',
   HOUSING_BILL_CREATE: 'tallyo:housing:bills:create',
+  HOUSING_BILL_UPDATE: 'tallyo:housing:bills:update',
+  HOUSING_BILL_DELETE: 'tallyo:housing:bills:delete',
   HOUSING_BILL_ITEMS_LIST: 'tallyo:housing:billItems:list',
   HOUSING_BILL_ITEMS_REPLACE: 'tallyo:housing:billItems:replace',
   HOUSING_BILL_ISSUE: 'tallyo:housing:bills:issue',
@@ -80,6 +86,7 @@ export const IPC_CHANNELS = {
   HOUSING_PAYMENT_ALLOCATE: 'tallyo:housing:payments:allocate',
   HOUSING_DEPOSITS_LIST: 'tallyo:housing:deposits:list',
   HOUSING_DEPOSIT_CREATE: 'tallyo:housing:deposits:create',
+  HOUSING_DEPOSIT_DELETE: 'tallyo:housing:deposits:delete',
   HOUSING_PREPAID_RENT_APPLY: 'tallyo:housing:prepaidRent:apply',
   MIGRATION_PREVIEW: 'tallyo:migration:previewLegacy',
   MIGRATION_APPLY: 'tallyo:migration:applyLegacy',
@@ -290,6 +297,13 @@ const RecurringSchema = IpcStrictObject({
   nextDueOn: IpcDateSchema,
   endsOn: IpcDateSchema.nullable().optional(),
 });
+export const RecurringUpdatePatchSchema = IpcStrictObject({
+  merchant: z.string().trim().max(200).nullable().optional(),
+  amountMinor: MinorUnitsSchema.optional(),
+  frequency: RecurringFrequencySchema.optional(),
+  nextDueOn: IpcDateSchema.optional(),
+  endsOn: IpcDateSchema.nullable().optional(),
+});
 const GoalSchema = IpcStrictObject({
   id: IpcIdSchema.optional(),
   name: z.string().trim().min(1).max(120),
@@ -338,9 +352,28 @@ const HousingChargeSchema = IpcStrictObject({
   servicePeriodOffsetMonths: z.number().int().min(-120).max(120).nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
+export const HousingChargeUpdatePatchSchema = IpcStrictObject({
+  name: z.string().trim().min(1).max(160).optional(),
+  pricingMode: z
+    .enum(['fixed', 'metered', 'quantity', 'per_day', 'per_person', 'per_item'])
+    .optional(),
+  unitCode: z
+    .enum(['flat', 'unit', 'kwh', 'litre', 'cylinder', 'day', 'person', 'item', 'month'])
+    .optional(),
+  rateMinor: MinorUnitsSchema.nonnegative().optional(),
+  effectiveFrom: IpcDateSchema.nullable().optional(),
+  effectiveTo: IpcDateSchema.nullable().optional(),
+  servicePeriodOffsetMonths: z.number().int().min(-120).max(120).nullable().optional(),
+  notes: z.string().max(2000).nullable().optional(),
+});
 const HousingBillInputSchema = IpcStrictObject({
   agreementId: IpcIdSchema,
   billingMonth: MonthKeySchema,
+  dueOn: IpcDateSchema.nullable().optional(),
+  notes: z.string().max(2000).nullable().optional(),
+});
+export const HousingBillUpdatePatchSchema = IpcStrictObject({
+  invoiceOn: IpcDateSchema.nullable().optional(),
   dueOn: IpcDateSchema.nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
@@ -469,6 +502,7 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.BUDGETS_UPSERT]: ArgTuple([BudgetSchema]),
   [IPC_CHANNELS.BUDGETS_DELETE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.RECURRING_CREATE]: ArgTuple([RecurringSchema]),
+  [IPC_CHANNELS.RECURRING_UPDATE]: ArgTuple([IpcIdSchema, RecurringUpdatePatchSchema]),
   [IPC_CHANNELS.RECURRING_LIST]: ArgTuple([]),
   [IPC_CHANNELS.RECURRING_DELETE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.RECURRING_GENERATE]: ArgTuple([IpcDateSchema.optional()]),
@@ -484,17 +518,22 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.HOUSING_AGREEMENTS_LIST]: ArgTuple([]),
   [IPC_CHANNELS.HOUSING_AGREEMENT_CREATE]: ArgTuple([HousingAgreementSchema]),
   [IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE]: ArgTuple([IpcIdSchema, HousingAgreementSchema]),
+  [IPC_CHANNELS.HOUSING_AGREEMENT_DELETE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_IMPORT_PRESETS]: ArgTuple([]),
   [IPC_CHANNELS.HOUSING_CHARGES_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_CHARGE_CREATE]: ArgTuple([HousingChargeSchema]),
+  [IPC_CHANNELS.HOUSING_CHARGE_UPDATE]: ArgTuple([IpcIdSchema, HousingChargeUpdatePatchSchema]),
+  [IPC_CHANNELS.HOUSING_CHARGE_DELETE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_METER_READINGS_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_METER_READING_RECORD]: ArgTuple([HousingMeterReadingSchema]),
   [IPC_CHANNELS.HOUSING_BILLS_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_BILL_CREATE]: ArgTuple([HousingBillInputSchema]),
+  [IPC_CHANNELS.HOUSING_BILL_UPDATE]: ArgTuple([IpcIdSchema, HousingBillUpdatePatchSchema]),
+  [IPC_CHANNELS.HOUSING_BILL_DELETE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_BILL_ITEMS_REPLACE]: ArgTuple([
     IpcIdSchema,
-    z.array(HousingBillItemSchema).min(1).max(100),
+    z.array(HousingBillItemSchema).max(100),
   ]),
   [IPC_CHANNELS.HOUSING_BILL_ISSUE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_PAYMENTS_LIST]: ArgTuple([IpcIdSchema]),
@@ -502,6 +541,7 @@ const IpcArgumentSchemas: Partial<
   [IPC_CHANNELS.HOUSING_PAYMENT_ALLOCATE]: ArgTuple([HousingPaymentAllocateSchema]),
   [IPC_CHANNELS.HOUSING_DEPOSITS_LIST]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_DEPOSIT_CREATE]: ArgTuple([HousingDepositSchema]),
+  [IPC_CHANNELS.HOUSING_DEPOSIT_DELETE]: ArgTuple([IpcIdSchema]),
   [IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY]: ArgTuple([HousingPrepaidRentApplySchema]),
   [IPC_CHANNELS.MIGRATION_PREVIEW]: ArgTuple([]),
   [IPC_CHANNELS.MIGRATION_APPLY]: ArgTuple([MigrationApplyDecisionSchema]),

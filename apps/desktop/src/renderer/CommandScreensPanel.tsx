@@ -7,6 +7,8 @@ import {
   toLocalDateString,
   type Account,
   type Category,
+  type FinancialCalendarEvent,
+  type RecurringFrequency,
 } from '@tallyo/core';
 import type { TallyoClientBridge } from '@tallyo/ui';
 
@@ -260,12 +262,127 @@ export function SplitTransactionModal(props: {
 export function FinancialCalendarPanel(props: {
   bridge: TallyoClientBridge;
   selectedMonth: string;
+  onOpenHousing?: () => void;
 }) {
+  const qc = useQueryClient();
   const calendarQuery = useQuery({
     queryKey: ['calendar', props.selectedMonth],
     queryFn: () => props.bridge.reports.getCalendar?.(props.selectedMonth) ?? Promise.resolve([]),
   });
+  const recurringQuery = useQuery({
+    queryKey: ['recurring'],
+    queryFn: () => props.bridge.recurring.list(),
+  });
+
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editKind, setEditKind] = useState<'recurring' | 'housing_bill' | null>(null);
+  const [editSourceId, setEditSourceId] = useState('');
+  const [editMerchant, setEditMerchant] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editFrequency, setEditFrequency] = useState<RecurringFrequency>('monthly');
+  const [editNextDueOn, setEditNextDueOn] = useState('');
+  const [editInvoiceOn, setEditInvoiceOn] = useState('');
+  const [editDueOn, setEditDueOn] = useState('');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
   const events = calendarQuery.data ?? [];
+  const rulesById = new Map((recurringQuery.data ?? []).map((rule) => [rule.id, rule]));
+
+  async function refreshCalendar() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['calendar'] }),
+      qc.invalidateQueries({ queryKey: ['recurring'] }),
+      qc.invalidateQueries({ queryKey: ['housing'] }),
+      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+    ]);
+  }
+
+  async function beginEditEvent(evt: FinancialCalendarEvent) {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    if (evt.sourceType === 'recurring_rule' && evt.sourceId) {
+      const rule = rulesById.get(evt.sourceId);
+      setEditingEventId(evt.id);
+      setEditKind('recurring');
+      setEditSourceId(evt.sourceId);
+      setEditMerchant(rule?.template.merchant ?? evt.title);
+      setEditAmount(String(Math.abs(rule?.template.amountMinor ?? evt.amountMinor) / 100));
+      setEditFrequency(rule?.frequency ?? 'monthly');
+      setEditNextDueOn(rule?.nextDueOn ?? evt.date);
+      return;
+    }
+    if (evt.sourceType === 'housing_bill' && evt.sourceId) {
+      let invoiceOn = evt.kind === 'housing_invoice' ? evt.date : '';
+      let dueOn = evt.kind === 'housing_due' ? evt.date : '';
+      if (evt.agreementId && props.bridge.housing?.listBills) {
+        const bills = await props.bridge.housing.listBills(evt.agreementId);
+        const matched = bills.find((b) => b.id === evt.sourceId);
+        if (matched) {
+          invoiceOn = matched.invoiceOn ?? '';
+          dueOn = matched.dueOn ?? '';
+        }
+      }
+      setEditingEventId(evt.id);
+      setEditKind('housing_bill');
+      setEditSourceId(evt.sourceId);
+      setEditInvoiceOn(invoiceOn);
+      setEditDueOn(dueOn);
+    }
+  }
+
+  async function handleSaveEdit(e: FormEvent) {
+    e.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      if (editKind === 'recurring') {
+        const existing = rulesById.get(editSourceId);
+        const isIncome = (existing?.template.amountMinor ?? -1) > 0;
+        const absMinor = Math.abs(parseMoney(editAmount));
+        await props.bridge.recurring.update?.(editSourceId, {
+          merchant: editMerchant.trim() || null,
+          amountMinor: isIncome ? absMinor : -absMinor,
+          frequency: editFrequency,
+          nextDueOn: editNextDueOn,
+        });
+        setStatusMessage('Recurring schedule updated.');
+      } else if (editKind === 'housing_bill') {
+        await props.bridge.housing?.updateBill?.(editSourceId, {
+          invoiceOn: editInvoiceOn || null,
+          dueOn: editDueOn || null,
+        });
+        setStatusMessage('Housing bill dates updated.');
+      }
+      setEditingEventId(null);
+      setEditKind(null);
+      await refreshCalendar();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to update calendar entry.');
+    }
+  }
+
+  async function handleRemoveEvent(evt: FinancialCalendarEvent) {
+    if (!evt.sourceId) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      if (evt.sourceType === 'recurring_rule') {
+        await props.bridge.recurring.softDelete(evt.sourceId);
+        setStatusMessage(`Removed recurring schedule "${evt.title}".`);
+      } else if (evt.sourceType === 'housing_bill') {
+        await props.bridge.housing?.deleteBill?.(evt.sourceId);
+        setStatusMessage(`Removed housing bill for "${evt.title}".`);
+      }
+      if (editingEventId === evt.id) {
+        setEditingEventId(null);
+        setEditKind(null);
+      }
+      await refreshCalendar();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to remove calendar entry.');
+    }
+  }
 
   return (
     <section className="space-y-4" aria-label="Financial Calendar">
@@ -277,29 +394,187 @@ export function FinancialCalendarPanel(props: {
         </p>
       </header>
 
+      {errorMessage ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-danger/60 bg-raised px-3 py-2 text-xs text-danger"
+        >
+          {errorMessage}
+        </p>
+      ) : null}
+      {statusMessage ? (
+        <p
+          role="status"
+          className="rounded-lg border border-positive/40 bg-raised px-3 py-2 text-xs text-positive"
+        >
+          {statusMessage}
+        </p>
+      ) : null}
+
       <div className="card space-y-2">
         {events.length === 0 ? (
           <p className="text-sm text-ink-muted">
             No scheduled bills, rent due dates, or recurring events found for {props.selectedMonth}.
           </p>
         ) : (
-          events.map((evt) => (
-            <div
-              key={evt.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-sm"
-            >
-              <div>
-                <div className="font-semibold text-ink">{evt.title}</div>
-                <div className="text-xs text-ink-muted">
-                  {formatDate(evt.date)} · {evt.detail}
+          events.map((evt) => {
+            const isEditing = editingEventId === evt.id;
+            const canEdit =
+              (evt.sourceType === 'recurring_rule' &&
+                Boolean(evt.sourceId && props.bridge.recurring.update)) ||
+              (evt.sourceType === 'housing_bill' &&
+                evt.kind !== 'housing_payment' &&
+                Boolean(evt.sourceId && props.bridge.housing?.updateBill));
+            const canRemove =
+              (evt.sourceType === 'recurring_rule' && Boolean(evt.sourceId)) ||
+              (evt.sourceType === 'housing_bill' &&
+                evt.kind !== 'housing_payment' &&
+                Boolean(evt.sourceId && props.bridge.housing?.deleteBill));
+
+            return (
+              <div
+                key={evt.id}
+                className="space-y-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-ink">{evt.title}</div>
+                    <div className="text-xs text-ink-muted">
+                      {formatDate(evt.date)} · {evt.detail}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="pill text-xs">{evt.status}</span>
+                    <span className="num font-semibold">{formatMoney(evt.amountMinor)}</span>
+                    {evt.sourceType === 'housing_bill' && props.onOpenHousing ? (
+                      <button
+                        type="button"
+                        onClick={props.onOpenHousing}
+                        className="btn btn-secondary px-2 py-1 text-xs"
+                      >
+                        Housing
+                      </button>
+                    ) : null}
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => void beginEditEvent(evt)}
+                        aria-label={`Edit ${evt.title}`}
+                        className="btn btn-secondary px-2 py-1 text-xs"
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {canRemove ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveEvent(evt)}
+                        aria-label={`Remove ${evt.title}`}
+                        className="btn btn-secondary px-2 py-1 text-xs text-danger-text"
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
+
+                {isEditing ? (
+                  <form
+                    onSubmit={(e) => void handleSaveEdit(e)}
+                    className="flex flex-wrap items-end gap-2 border-t border-line-subtle pt-2 text-xs"
+                  >
+                    {editKind === 'recurring' ? (
+                      <>
+                        <label className="space-y-1">
+                          <span className="block text-ink-muted">Label</span>
+                          <input
+                            type="text"
+                            required
+                            aria-label="Edit recurring label"
+                            value={editMerchant}
+                            onChange={(e) => setEditMerchant(e.target.value)}
+                            className="input w-44 text-xs"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-ink-muted">Amount (₹)</span>
+                          <input
+                            type="text"
+                            required
+                            aria-label="Edit recurring amount"
+                            value={editAmount}
+                            onChange={(e) => setEditAmount(e.target.value)}
+                            className="input w-28 text-xs"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-ink-muted">Frequency</span>
+                          <select
+                            aria-label="Edit recurring frequency"
+                            value={editFrequency}
+                            onChange={(e) => setEditFrequency(e.target.value as RecurringFrequency)}
+                            className="input w-auto text-xs"
+                          >
+                            <option value="daily">Daily</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="monthly">Monthly</option>
+                            <option value="yearly">Yearly</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-ink-muted">Next due date</span>
+                          <input
+                            type="date"
+                            required
+                            aria-label="Edit recurring next due date"
+                            value={editNextDueOn}
+                            onChange={(e) => setEditNextDueOn(e.target.value)}
+                            className="input w-auto text-xs"
+                          />
+                        </label>
+                      </>
+                    ) : (
+                      <>
+                        <label className="space-y-1">
+                          <span className="block text-ink-muted">Invoice date</span>
+                          <input
+                            type="date"
+                            aria-label="Edit bill invoice date"
+                            value={editInvoiceOn}
+                            onChange={(e) => setEditInvoiceOn(e.target.value)}
+                            className="input w-auto text-xs"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-ink-muted">Due date</span>
+                          <input
+                            type="date"
+                            aria-label="Edit bill due date"
+                            value={editDueOn}
+                            onChange={(e) => setEditDueOn(e.target.value)}
+                            className="input w-auto text-xs"
+                          />
+                        </label>
+                      </>
+                    )}
+                    <button type="submit" className="btn btn-primary px-2.5 py-1 text-xs">
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingEventId(null);
+                        setEditKind(null);
+                      }}
+                      className="btn btn-secondary px-2.5 py-1 text-xs"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : null}
               </div>
-              <div className="flex items-center gap-3">
-                <span className="pill text-xs">{evt.status}</span>
-                <span className="num font-semibold">{formatMoney(evt.amountMinor)}</span>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </section>

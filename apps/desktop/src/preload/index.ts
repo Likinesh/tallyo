@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld('tallyoApi', {
   recurring: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.RECURRING_LIST),
     create: (input: unknown) => ipcRenderer.invoke(IPC_CHANNELS.RECURRING_CREATE, input),
+    update: (id: string, patch: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RECURRING_UPDATE, id, patch),
     softDelete: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.RECURRING_DELETE, id),
     generateDue: (upToDate?: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RECURRING_GENERATE, upToDate),
@@ -93,12 +95,20 @@ contextBridge.exposeInMainWorld('tallyoApi', {
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENT_CREATE, input),
     updateAgreement: (id: string, input: unknown) =>
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, id, input),
+    deleteAgreement: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_AGREEMENT_DELETE, id),
     createChargeDefinition: (input: unknown) =>
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGE_CREATE, input),
+    updateChargeDefinition: (id: string, patch: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGE_UPDATE, id, patch),
+    deleteChargeDefinition: (id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGE_DELETE, id),
     listChargeDefinitions: (agreementId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_CHARGES_LIST, agreementId),
     createDraftBill: (input: unknown) =>
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_CREATE, input),
+    updateBill: (billId: string, patch: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_UPDATE, billId, patch),
+    deleteBill: (billId: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_DELETE, billId),
     replaceDraftBillItems: (billId: string, items: unknown) =>
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_BILL_ITEMS_REPLACE, billId, items),
     listBills: (agreementId: string) =>
@@ -116,6 +126,7 @@ contextBridge.exposeInMainWorld('tallyoApi', {
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY, input),
     listDeposits: (agreementId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_DEPOSITS_LIST, agreementId),
+    deleteDeposit: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.HOUSING_DEPOSIT_DELETE, id),
     recordMeterReading: (input: unknown) =>
       ipcRenderer.invoke(IPC_CHANNELS.HOUSING_METER_READING_RECORD, input),
     listMeterReadings: (chargeDefinitionId: string) =>

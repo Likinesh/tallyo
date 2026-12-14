@@ -5,6 +5,7 @@ import {
   PG_MIGRATION_0001_SQL,
   PG_MIGRATION_0002_SQL,
   PG_MIGRATION_0003_SQL,
+  PG_MIGRATION_0004_SQL,
   createPgServerRepo,
   createPgHousingRepo,
   createPgSplitsRepo,
@@ -20,6 +21,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
     await pglite.exec(PG_MIGRATION_0003_SQL);
+    await pglite.exec(PG_MIGRATION_0004_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const repo = createPgServerRepo(db);
 
@@ -79,6 +81,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
     await pglite.exec(PG_MIGRATION_0003_SQL);
+    await pglite.exec(PG_MIGRATION_0004_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const repo = createPgSplitsRepo(db);
     const userId = 'split-user-a';
@@ -89,16 +92,14 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
       { id: userId, email: 'split-a@example.com' },
       { id: 'split-user-b', email: 'split-b@example.com' },
     ]);
-    await db
-      .insert(pgAccountsTable)
-      .values({
-        id: accountId,
-        userId,
-        name: 'Split account',
-        type: 'bank',
-        updatedAt: new Date(),
-        deviceId,
-      });
+    await db.insert(pgAccountsTable).values({
+      id: accountId,
+      userId,
+      name: 'Split account',
+      type: 'bank',
+      updatedAt: new Date(),
+      deviceId,
+    });
     await expect(
       repo.create({
         userId,
@@ -139,6 +140,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
     await pglite.exec(PG_MIGRATION_0003_SQL);
+    await pglite.exec(PG_MIGRATION_0004_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const repo = createPgHousingRepo(db);
     await db.insert(pgUsersTable).values([
@@ -161,6 +163,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     await pglite.exec(PG_MIGRATION_0001_SQL);
     await pglite.exec(PG_MIGRATION_0002_SQL);
     await pglite.exec(PG_MIGRATION_0003_SQL);
+    await pglite.exec(PG_MIGRATION_0004_SQL);
     const db = drizzle(pglite, { schema: pgSchema });
     const userA = 'category-user-a';
     const userB = 'category-user-b';
@@ -195,7 +198,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
       SELECT user_id,count(*) FILTER (WHERE is_system)::int AS system_count
       FROM categories WHERE user_id IN ('${userA}','${userB}') GROUP BY user_id ORDER BY user_id;
     `);
-    expect(seededCounts.rows.map((row) => row.system_count)).toEqual([115, 115]);
+    expect(seededCounts.rows.map((row) => row.system_count)).toEqual([45, 45]);
 
     await expect(
       pglite.exec(`
@@ -218,6 +221,7 @@ describe('Postgres user_id isolation (SYNC_AND_API.md security rule)', () => {
     `);
     await pglite.exec(PG_MIGRATION_0002_SQL);
     await pglite.exec(PG_MIGRATION_0003_SQL);
+    await pglite.exec(PG_MIGRATION_0004_SQL);
 
     const rows = await pglite.query<{ id: string; name: string; is_system: boolean }>(`
       SELECT id::text,name,is_system FROM categories WHERE user_id='legacy-user' AND id IN (

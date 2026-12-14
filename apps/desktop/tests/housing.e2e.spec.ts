@@ -46,9 +46,30 @@ test('Housing Manager keeps suggested billing unconfirmed and honors due-date se
     await expect(page.getByText('Due date', { exact: true })).toBeVisible();
     await expect(page.getByText('Not set', { exact: true })).toHaveCount(0);
 
-    // Verify Plan sub-views & Settings Vault navigate cleanly without errors
+    // Verify edit and remove flows in Housing & Financial Calendar
+    await page.getByLabel('Rent billing month').fill('2026-12');
+    await page.getByRole('button', { name: 'Create draft' }).click();
+    await expect(page.getByText(/Draft for 2026-12 created/)).toBeVisible();
+
     await page.getByRole('button', { name: 'Calendar', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Financial Calendar/ })).toBeVisible();
+    await expect(page.getByText('Gurugram 1RK invoice issued')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Gurugram 1RK invoice issued' }).click();
+    await page.getByLabel('Edit bill due date').fill('2026-12-10');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Housing bill dates updated.')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove Gurugram 1RK invoice issued' }).click();
+    await expect(page.getByText('Gurugram 1RK invoice issued', { exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Housing', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit property' }).click();
+    await page.getByLabel('Property name').fill('Gurugram 1RK Updated');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('button', { name: /Gurugram 1RK Updated/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Remove property' }).click();
+    await page.getByRole('button', { name: 'Confirm remove' }).click();
+    await expect(page.getByRole('button', { name: /Gurugram 1RK Updated/ })).toHaveCount(0);
+
     await page.getByRole('button', { name: 'Forecast & Cashflow', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Cashflow Analysis/ })).toBeVisible();
     await page.getByTestId('nav-settings').click();

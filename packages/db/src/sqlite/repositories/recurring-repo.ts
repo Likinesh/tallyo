@@ -37,6 +37,17 @@ const CreateRecurringRuleInputSchema = z.object({
 /** Input payload for creating a recurring transaction rule. */
 export type CreateRecurringRuleInput = z.input<typeof CreateRecurringRuleInputSchema>;
 
+const UpdateRecurringRuleInputSchema = z.object({
+  merchant: z.string().trim().max(200).nullable().optional(),
+  amountMinor: MinorUnitsSchema.optional(),
+  frequency: RecurringFrequencySchema.optional(),
+  nextDueOn: LocalDateSchema.optional(),
+  endsOn: LocalDateSchema.nullable().optional(),
+});
+
+/** Input payload for updating a recurring transaction rule. */
+export type UpdateRecurringRuleInput = z.input<typeof UpdateRecurringRuleInputSchema>;
+
 function rowToRule(row: typeof recurringRulesTable.$inferSelect): RecurringRule {
   return {
     id: row.id,
@@ -221,6 +232,86 @@ export function createRecurringRepo(ctx: RepoContext) {
         }
 
         return created;
+      });
+    },
+
+    /** Update a recurring rule and append an upsert entry to change_log. */
+    async update(
+      id: string,
+      rawPatch: z.input<typeof UpdateRecurringRuleInputSchema>,
+    ): Promise<RecurringRule> {
+      const parsed = UpdateRecurringRuleInputSchema.safeParse(rawPatch);
+      if (!parsed.success) {
+        throw new ValidationError(parsed.error.message);
+      }
+      const patch = parsed.data;
+      const now = ctx.clock.now();
+
+      return ctx.db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(recurringRulesTable)
+          .where(and(eq(recurringRulesTable.id, id), isNull(recurringRulesTable.deletedAt)))
+          .limit(1);
+        const existing = rows[0];
+        if (!existing) {
+          throw new NotFoundError('RecurringRule', id);
+        }
+
+        const currentTemplate = JSON.parse(existing.templateJson) as RecurringTemplate;
+        const nextTemplate: RecurringTemplate = {
+          ...currentTemplate,
+          ...(patch.merchant !== undefined ? { merchant: patch.merchant } : {}),
+          ...(patch.amountMinor !== undefined ? { amountMinor: patch.amountMinor } : {}),
+        };
+        const nextTemplateJson = JSON.stringify(nextTemplate);
+        const nextFrequency = patch.frequency ?? existing.frequency;
+        const nextDueOn = patch.nextDueOn ?? existing.nextDueOn;
+        const nextEndsOn = patch.endsOn !== undefined ? patch.endsOn : existing.endsOn;
+        const nextVersion = existing.version + 1;
+
+        await tx
+          .update(recurringRulesTable)
+          .set({
+            templateJson: nextTemplateJson,
+            frequency: nextFrequency,
+            nextDueOn,
+            endsOn: nextEndsOn,
+            updatedAt: now,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          })
+          .where(eq(recurringRulesTable.id, id));
+
+        await appendChangeLog(tx, {
+          tableName: 'recurring_rules',
+          rowId: id,
+          op: 'upsert',
+          payload: {
+            id,
+            templateJson: nextTemplateJson,
+            frequency: nextFrequency,
+            intervalN: existing.intervalN,
+            nextDueOn,
+            endsOn: nextEndsOn,
+            updatedAt: now,
+            deletedAt: null,
+            deviceId: ctx.deviceId,
+            version: nextVersion,
+          },
+          createdAt: now,
+        });
+
+        return {
+          ...rowToRule(existing),
+          template: nextTemplate,
+          frequency: nextFrequency,
+          nextDueOn,
+          endsOn: nextEndsOn,
+          updatedAt: now,
+          deviceId: ctx.deviceId,
+          version: nextVersion,
+        };
       });
     },
 

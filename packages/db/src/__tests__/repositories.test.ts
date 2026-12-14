@@ -275,7 +275,7 @@ describe('SQLite repositories and change_log invariants', () => {
     const conn = await openNodeSqliteConnection(':memory:');
     try {
       const repos = makeContext(conn);
-      const foodCatId = '0192f0c4-0000-7000-8000-000000000309';
+      const foodCatId = '0192f0c4-0000-7000-8000-000000000315';
 
       const acc = await repos.accounts.create({
         name: 'HDFC',
@@ -694,6 +694,82 @@ describe('SQLite repositories and change_log invariants', () => {
 
       const secondImport = await repos.housing.importRecommendedAgreements();
       expect(secondImport.createdCount).toBe(0);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('supports editing and removing recurring rules and housing agreements, charges, bills, and deposits', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const bank = await repos.accounts.create({ name: 'Bank', type: 'bank' });
+
+      const rec = await repos.recurring.create({
+        template: { accountId: bank.id, amountMinor: -50000, merchant: 'Old Fiber' },
+        frequency: 'monthly',
+        nextDueOn: '2026-12-05',
+      });
+      const recUpdated = await repos.recurring.update(rec.id, {
+        merchant: 'New Fiber',
+        amountMinor: -75000,
+        nextDueOn: '2026-12-10',
+      });
+      expect(recUpdated.template.merchant).toBe('New Fiber');
+      expect(recUpdated.template.amountMinor).toBe(-75000);
+      expect(recUpdated.nextDueOn).toBe('2026-12-10');
+
+      const agr = await repos.housing.createAgreement({
+        propertyName: 'Temp Stay',
+        occupancyType: 'rental',
+        billingCycleMode: 'month_start_previous_utilities',
+        billingCycleConfirmed: true,
+        billingIssueTiming: 'month_start',
+        billingIssueDay: 1,
+        defaultDueAfterDays: 5,
+      });
+      const charge = await repos.housing.createChargeDefinition({
+        agreementId: agr.id,
+        code: 'rent',
+        name: 'Base Rent',
+        pricingMode: 'fixed',
+        unitCode: 'flat',
+        rateMinor: 1500000,
+      });
+      const editedCharge = await repos.housing.updateChargeDefinition(charge.id, {
+        name: 'Monthly Rent',
+        rateMinor: 1600000,
+      });
+      expect(editedCharge.name).toBe('Monthly Rent');
+      expect(editedCharge.rateMinor).toBe(1600000);
+
+      const bill = await repos.housing.createDraftBill({
+        agreementId: agr.id,
+        billingMonth: '2026-12',
+      });
+      const updatedBill = await repos.housing.updateBill(bill.id, {
+        invoiceOn: '2026-12-02',
+        dueOn: '2026-12-08',
+      });
+      expect(updatedBill.invoiceOn).toBe('2026-12-02');
+      expect(updatedBill.dueOn).toBe('2026-12-08');
+
+      await repos.housing.deleteBill(bill.id);
+      expect(await repos.housing.listBills(agr.id)).toEqual([]);
+
+      await repos.housing.deleteChargeDefinition(charge.id);
+      expect(await repos.housing.listChargeDefinitions(agr.id)).toEqual([]);
+
+      const dep = await repos.housing.createDeposit({
+        agreementId: agr.id,
+        depositType: 'security',
+        paidMinor: 100000,
+      });
+      await repos.housing.deleteDeposit(dep.id);
+      expect(await repos.housing.listDeposits(agr.id)).toEqual([]);
+
+      await repos.housing.deleteAgreement(agr.id);
+      expect(await repos.housing.listAgreements()).toEqual([]);
     } finally {
       await conn.close();
     }

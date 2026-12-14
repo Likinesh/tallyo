@@ -108,6 +108,7 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
     recurring: {
       list: () => call('recurring.list'),
       create: (input) => call('recurring.create', input),
+      update: (id, patch) => call('recurring.update', id, patch),
       softDelete: (id) => call('recurring.softDelete', id),
       generateDue: (upToDate) => call('recurring.generateDue', upToDate),
     },
@@ -122,9 +123,14 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
       listAgreements: () => call('housing.listAgreements'),
       createAgreement: (input) => call('housing.createAgreement', input),
       updateAgreement: (id, input) => call('housing.updateAgreement', id, input),
+      deleteAgreement: (id) => call('housing.deleteAgreement', id),
       createChargeDefinition: (input) => call('housing.createChargeDefinition', input),
+      updateChargeDefinition: (id, patch) => call('housing.updateChargeDefinition', id, patch),
+      deleteChargeDefinition: (id) => call('housing.deleteChargeDefinition', id),
       listChargeDefinitions: (agreementId) => call('housing.listChargeDefinitions', agreementId),
       createDraftBill: (input) => call('housing.createDraftBill', input),
+      updateBill: (billId, patch) => call('housing.updateBill', billId, patch),
+      deleteBill: (billId) => call('housing.deleteBill', billId),
       replaceDraftBillItems: (billId, items) =>
         call('housing.replaceDraftBillItems', billId, items),
       listBills: (agreementId) => call('housing.listBills', agreementId),
@@ -135,6 +141,7 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
       createDeposit: (input) => call('housing.createDeposit', input),
       applyPrepaidRentCredit: (input) => call('housing.applyPrepaidRentCredit', input),
       listDeposits: (agreementId) => call('housing.listDeposits', agreementId),
+      deleteDeposit: (id) => call('housing.deleteDeposit', id),
       recordMeterReading: (input) => call('housing.recordMeterReading', input),
       listMeterReadings: (chargeDefinitionId) =>
         call('housing.listMeterReadings', chargeDefinitionId),

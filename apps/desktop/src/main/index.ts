@@ -29,9 +29,12 @@ import {
 import type { KeychainProvider } from '@tallyo/db/node';
 import { sanitizeErrorForReporting } from '@tallyo/ui';
 import {
+  HousingBillUpdatePatchSchema,
+  HousingChargeUpdatePatchSchema,
   HousingMeterReadingSchema,
   HousingPaymentAllocateSchema,
   IPC_CHANNELS,
+  RecurringUpdatePatchSchema,
   assertBoundedIpcArguments,
   ImportCsvArgsSchema,
   ImportCsvCustomArgsSchema,
@@ -255,6 +258,9 @@ function registerIpcHandlers(service: DesktopBackendService): void {
 
   ipcMain.handle(IPC_CHANNELS.RECURRING_LIST, () => service.recurring.list());
   ipcMain.handle(IPC_CHANNELS.RECURRING_CREATE, (_e, input) => service.recurring.create(input));
+  handleTrusted(IPC_CHANNELS.RECURRING_UPDATE, (_e, id: string, patch: unknown) =>
+    service.recurring.update?.(id, RecurringUpdatePatchSchema.parse(patch)),
+  );
   ipcMain.handle(IPC_CHANNELS.RECURRING_DELETE, (_e, id: string) =>
     service.recurring.softDelete(id),
   );
@@ -291,6 +297,9 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   ipcMain.handle(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, (_e, id: string, input) =>
     service.housing.updateAgreement(id, input),
   );
+  handleTrusted(IPC_CHANNELS.HOUSING_AGREEMENT_DELETE, (_e, id: string) =>
+    service.housing.deleteAgreement?.(id),
+  );
   handleTrusted(IPC_CHANNELS.HOUSING_IMPORT_PRESETS, () =>
     service.housing.importRecommendedAgreements?.(),
   );
@@ -299,6 +308,12 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   );
   ipcMain.handle(IPC_CHANNELS.HOUSING_CHARGE_CREATE, (_e, input) =>
     service.housing.createChargeDefinition(input),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_CHARGE_UPDATE, (_e, id: string, patch: unknown) =>
+    service.housing.updateChargeDefinition?.(id, HousingChargeUpdatePatchSchema.parse(patch)),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_CHARGE_DELETE, (_e, id: string) =>
+    service.housing.deleteChargeDefinition?.(id),
   );
   handleTrusted(IPC_CHANNELS.HOUSING_METER_READINGS_LIST, (_e, chargeDefinitionId: string) =>
     service.housing.listMeterReadings?.(chargeDefinitionId),
@@ -311,6 +326,12 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   );
   ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_CREATE, (_e, input) =>
     service.housing.createDraftBill(input),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_BILL_UPDATE, (_e, billId: string, patch: unknown) =>
+    service.housing.updateBill?.(billId, HousingBillUpdatePatchSchema.parse(patch)),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_BILL_DELETE, (_e, billId: string) =>
+    service.housing.deleteBill?.(billId),
   );
   ipcMain.handle(IPC_CHANNELS.HOUSING_BILL_ITEMS_LIST, (_e, billId: string) =>
     service.housing.listBillItems(billId),
@@ -335,6 +356,9 @@ function registerIpcHandlers(service: DesktopBackendService): void {
   );
   ipcMain.handle(IPC_CHANNELS.HOUSING_DEPOSIT_CREATE, (_e, input) =>
     service.housing.createDeposit(input),
+  );
+  handleTrusted(IPC_CHANNELS.HOUSING_DEPOSIT_DELETE, (_e, id: string) =>
+    service.housing.deleteDeposit?.(id),
   );
   ipcMain.handle(IPC_CHANNELS.HOUSING_PREPAID_RENT_APPLY, (_e, input) =>
     service.housing.applyPrepaidRentCredit(input),

@@ -166,6 +166,11 @@ export async function startLocalBridgeServer(options: {
         return service.recurring.list();
       case 'recurring.create':
         return service.recurring.create(args[0] as Parameters<typeof service.recurring.create>[0]);
+      case 'recurring.update':
+        return service.recurring.update?.(
+          args[0] as string,
+          args[1] as Parameters<NonNullable<typeof service.recurring.update>>[1],
+        );
       case 'recurring.softDelete':
         return service.recurring.softDelete(args[0] as string);
       case 'recurring.generateDue':
@@ -202,12 +207,21 @@ export async function startLocalBridgeServer(options: {
           args[0] as string,
           args[1] as Parameters<typeof service.housing.updateAgreement>[1],
         );
+      case 'housing.deleteAgreement':
+        return service.housing.deleteAgreement?.(args[0] as string);
       case 'housing.importRecommendedAgreements':
         return service.housing.importRecommendedAgreements?.();
       case 'housing.createChargeDefinition':
         return service.housing.createChargeDefinition(
           args[0] as Parameters<typeof service.housing.createChargeDefinition>[0],
         );
+      case 'housing.updateChargeDefinition':
+        return service.housing.updateChargeDefinition?.(
+          args[0] as string,
+          args[1] as Parameters<NonNullable<typeof service.housing.updateChargeDefinition>>[1],
+        );
+      case 'housing.deleteChargeDefinition':
+        return service.housing.deleteChargeDefinition?.(args[0] as string);
       case 'housing.listChargeDefinitions':
         return service.housing.listChargeDefinitions(args[0] as string);
       case 'housing.recordMeterReading':
@@ -222,6 +236,13 @@ export async function startLocalBridgeServer(options: {
         return service.housing.createDraftBill(
           args[0] as Parameters<typeof service.housing.createDraftBill>[0],
         );
+      case 'housing.updateBill':
+        return service.housing.updateBill?.(
+          args[0] as string,
+          args[1] as Parameters<NonNullable<typeof service.housing.updateBill>>[1],
+        );
+      case 'housing.deleteBill':
+        return service.housing.deleteBill?.(args[0] as string);
       case 'housing.replaceDraftBillItems':
         return service.housing.replaceDraftBillItems(
           args[0] as string,
@@ -249,6 +270,8 @@ export async function startLocalBridgeServer(options: {
         return service.housing.createDeposit(
           args[0] as Parameters<typeof service.housing.createDeposit>[0],
         );
+      case 'housing.deleteDeposit':
+        return service.housing.deleteDeposit?.(args[0] as string);
       case 'housing.applyPrepaidRentCredit':
         return service.housing.applyPrepaidRentCredit(
           args[0] as Parameters<typeof service.housing.applyPrepaidRentCredit>[0],

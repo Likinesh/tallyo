@@ -3254,7 +3254,11 @@ export function DesktopApp() {
                 ) : null}
 
                 {planSubView === 'calendar' ? (
-                  <FinancialCalendarPanel bridge={bridge} selectedMonth={selectedMonth} />
+                  <FinancialCalendarPanel
+                    bridge={bridge}
+                    selectedMonth={selectedMonth}
+                    onOpenHousing={() => setPlanSubView('housing')}
+                  />
                 ) : null}
 
                 {planSubView === 'housing' ? (

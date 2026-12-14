@@ -282,6 +282,16 @@ export interface TallyoClientBridge {
   recurring: {
     list(): Promise<RecurringRule[]>;
     create(input: CreateRecurringRuleInput): Promise<RecurringRule>;
+    update?(
+      id: string,
+      patch: {
+        merchant?: string | null;
+        amountMinor?: number;
+        frequency?: RecurringRule['frequency'];
+        nextDueOn?: string;
+        endsOn?: string | null;
+      },
+    ): Promise<RecurringRule>;
     softDelete(id: string): Promise<RecurringRule>;
     generateDue(upToDate?: string): Promise<Transaction[]>;
   };
@@ -316,9 +326,26 @@ export interface TallyoClientBridge {
       input: Partial<Omit<HousingAgreement, 'id'>> &
         Pick<HousingAgreement, 'propertyName' | 'occupancyType'>,
     ): Promise<HousingAgreement>;
+    deleteAgreement?(id: string): Promise<HousingAgreement>;
     createChargeDefinition(
       input: Omit<HousingChargeDefinition, 'id' | 'isActive'> & { notes?: string | null },
     ): Promise<HousingChargeDefinition>;
+    updateChargeDefinition?(
+      id: string,
+      patch: Partial<
+        Pick<
+          HousingChargeDefinition,
+          | 'name'
+          | 'pricingMode'
+          | 'unitCode'
+          | 'rateMinor'
+          | 'effectiveFrom'
+          | 'effectiveTo'
+          | 'servicePeriodOffsetMonths'
+        >
+      > & { notes?: string | null },
+    ): Promise<HousingChargeDefinition>;
+    deleteChargeDefinition?(id: string): Promise<HousingChargeDefinition>;
     listChargeDefinitions(agreementId: string): Promise<HousingChargeDefinition[]>;
     createDraftBill(input: {
       agreementId: string;
@@ -326,6 +353,11 @@ export interface TallyoClientBridge {
       dueOn?: string | null;
       notes?: string | null;
     }): Promise<HousingBill>;
+    updateBill?(
+      billId: string,
+      patch: { invoiceOn?: string | null; dueOn?: string | null; notes?: string | null },
+    ): Promise<HousingBill>;
+    deleteBill?(billId: string): Promise<HousingBill>;
     replaceDraftBillItems(
       billId: string,
       items: readonly Omit<HousingBillItem, 'id' | 'billId'>[],
@@ -359,6 +391,7 @@ export interface TallyoClientBridge {
       appliedOn: string;
     }): Promise<HousingPayment>;
     listDeposits(agreementId: string): Promise<HousingDeposit[]>;
+    deleteDeposit?(id: string): Promise<HousingDeposit>;
     recordMeterReading?(input: {
       agreementId: string;
       chargeDefinitionId: string;

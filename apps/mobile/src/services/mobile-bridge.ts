@@ -339,6 +339,7 @@ export async function createMobileBridge(options: {
     recurring: {
       list: () => repos.recurring.list(),
       create: (input) => repos.recurring.create(input),
+      update: (id, patch) => repos.recurring.update(id, patch),
       softDelete: (id) => repos.recurring.softDelete(id),
       generateDue: (upToDate) => repos.recurring.generateDueTransactions(upToDate),
     },
@@ -357,9 +358,14 @@ export async function createMobileBridge(options: {
       listAgreements: () => repos.housing.listAgreements(),
       createAgreement: (input) => repos.housing.createAgreement(input),
       updateAgreement: (id, input) => repos.housing.updateAgreement(id, input),
+      deleteAgreement: (id) => repos.housing.deleteAgreement(id),
       createChargeDefinition: (input) => repos.housing.createChargeDefinition(input),
+      updateChargeDefinition: (id, patch) => repos.housing.updateChargeDefinition(id, patch),
+      deleteChargeDefinition: (id) => repos.housing.deleteChargeDefinition(id),
       listChargeDefinitions: (agreementId) => repos.housing.listChargeDefinitions(agreementId),
       createDraftBill: (input) => repos.housing.createDraftBill(input),
+      updateBill: (billId, patch) => repos.housing.updateBill(billId, patch),
+      deleteBill: (billId) => repos.housing.deleteBill(billId),
       replaceDraftBillItems: (billId, items) =>
         repos.housing.replaceDraftBillItems(billId, [...items]),
       listBills: (agreementId) => repos.housing.listBills(agreementId),
@@ -370,6 +376,7 @@ export async function createMobileBridge(options: {
       createDeposit: (input) => repos.housing.createDeposit(input),
       applyPrepaidRentCredit: (input) => repos.housing.applyPrepaidRentCredit(input),
       listDeposits: (agreementId) => repos.housing.listDeposits(agreementId),
+      deleteDeposit: (id) => repos.housing.deleteDeposit(id),
       recordMeterReading: (input) => repos.housing.recordMeterReading(input),
       listMeterReadings: (chargeDefinitionId) =>
         repos.housing.listMeterReadings(chargeDefinitionId),
