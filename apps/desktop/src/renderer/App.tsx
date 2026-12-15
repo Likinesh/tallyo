@@ -55,6 +55,7 @@ import {
   budgetLevel,
   useAccounts,
   useAuthState,
+  useAutoSync,
   useBudgetsProgress,
   useCategories,
   useCreateAccount,
@@ -315,6 +316,25 @@ export function DesktopApp() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const [syncTriggerTick, setSyncTriggerTick] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setSyncTriggerTick((n) => n + 1);
+    window.addEventListener('focus', bump);
+    window.addEventListener('online', bump);
+    return () => {
+      window.removeEventListener('focus', bump);
+      window.removeEventListener('online', bump);
+    };
+  }, []);
+
+  useAutoSync({
+    enabled: settingsQuery.data?.auto_sync_enabled !== 'false',
+    signedIn: Boolean(authStateQuery.data?.signedIn),
+    pendingCount: syncStatusQuery.data?.pendingCount ?? 0,
+    syncStatus: syncStatusQuery.data,
+    triggerTick: syncTriggerTick,
+  });
   const [accessReady, setAccessReady] = useState(false);
   const [accessRequired, setAccessRequired] = useState(false);
   const trashQuery = useTrashTransactions(100);
@@ -1444,21 +1464,28 @@ export function DesktopApp() {
               </button>
             </div>
             {authStateQuery.data?.signedIn ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const res = await bridge.sync.syncNow();
-                    await qc.invalidateQueries();
-                    setStatusBanner(`Synced: pushed ${res.pushed}, pulled ${res.pulled}.`);
-                  } catch (err) {
-                    reportError(err);
-                  }
-                }}
-                className="btn btn-secondary w-full text-xs text-accent-text"
-              >
-                Sync Now
-              </button>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await bridge.sync.syncNow();
+                      await qc.invalidateQueries();
+                      setStatusBanner(`Synced: pushed ${res.pushed}, pulled ${res.pulled}.`);
+                    } catch (err) {
+                      reportError(err);
+                    }
+                  }}
+                  className="btn btn-secondary w-full text-xs text-accent-text"
+                >
+                  Sync Now
+                </button>
+                <div className="text-center text-[10px] text-ink-muted">
+                  {settingsQuery.data?.auto_sync_enabled !== 'false'
+                    ? 'Auto-syncs every 25s & on edits'
+                    : 'Auto-sync paused'}
+                </div>
+              </div>
             ) : null}
           </div>
         </aside>

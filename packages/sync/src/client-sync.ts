@@ -52,6 +52,16 @@ export function getBackoffDelayMs(attempt: number): number {
   return Math.min(300_000, 2000 * 2 ** clamped);
 }
 
+/** Return true when a background auto-sync loop should defer due to active sync or backoff window. */
+export function shouldSkipAutoSync(
+  snapshot: Pick<SyncStatusSnapshot, 'status' | 'nextRetryAt'> | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!snapshot) return false;
+  if (snapshot.status === 'syncing') return true;
+  return snapshot.nextRetryAt !== null && snapshot.nextRetryAt > nowMs;
+}
+
 /** Create an HTTP SyncTransport communicating with the Next.js API over HTTPS. */
 export function createHttpSyncTransport(options: {
   baseUrl: string;
@@ -174,6 +184,7 @@ export class SyncClient {
     lastError: null,
   };
   private listeners = new Set<(snapshot: SyncStatusSnapshot) => void>();
+  private inFlightSync: Promise<{ pushed: number; pulled: number }> | null = null;
 
   /** Construct a SyncClient bound to a local SQLite database and SyncTransport. */
   constructor(options: {
@@ -244,8 +255,21 @@ export class SyncClient {
     }
   }
 
-  /** Execute one complete push-then-pull sync cycle. */
-  async syncNow(): Promise<{ pushed: number; pulled: number }> {
+  /** Execute one complete push-then-pull sync cycle (coalesces concurrent callers). */
+  syncNow(): Promise<{ pushed: number; pulled: number }> {
+    if (this.inFlightSync) {
+      return this.inFlightSync;
+    }
+    const run = this.executeSyncCycle().finally(() => {
+      if (this.inFlightSync === run) {
+        this.inFlightSync = null;
+      }
+    });
+    this.inFlightSync = run;
+    return run;
+  }
+
+  private async executeSyncCycle(): Promise<{ pushed: number; pulled: number }> {
     const changeLogRepo = createChangeLogRepo(this.db);
     const syncStateRepo = createSyncStateRepo(this.db);
     const storedConflicts = Number.parseInt(

@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react';
 import {
   useMutation,
   useQuery,
@@ -577,6 +577,7 @@ export function useCreateAccount(): UseMutationResult<Account, Error, CreateAcco
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['accounts'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['sync-status'] });
     },
   });
 }
@@ -617,6 +618,7 @@ export function useCreateTransaction(): UseMutationResult<
       void qc.invalidateQueries({ queryKey: ['budgets'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void qc.invalidateQueries({ queryKey: ['canvas'] });
+      void qc.invalidateQueries({ queryKey: ['sync-status'] });
     },
   });
 }
@@ -637,6 +639,7 @@ export function useUpdateTransaction(): UseMutationResult<
       void qc.invalidateQueries({ queryKey: ['budgets'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void qc.invalidateQueries({ queryKey: ['canvas'] });
+      void qc.invalidateQueries({ queryKey: ['sync-status'] });
     },
   });
 }
@@ -653,6 +656,7 @@ export function useDeleteTransaction(): UseMutationResult<Transaction[], Error, 
       void qc.invalidateQueries({ queryKey: ['budgets'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void qc.invalidateQueries({ queryKey: ['canvas'] });
+      void qc.invalidateQueries({ queryKey: ['sync-status'] });
     },
   });
 }
@@ -719,6 +723,99 @@ export function useSyncStatus(): UseQueryResult<SyncStatusSnapshot> {
     queryFn: () => bridge.sync.getStatus(),
     refetchInterval: 10_000,
   });
+}
+
+/** Options configuring automatic background sync (FR-09). */
+export interface UseAutoSyncOptions {
+  enabled: boolean;
+  signedIn: boolean;
+  pendingCount: number;
+  syncStatus?: SyncStatusSnapshot | null;
+  /** Increment on app foreground, window focus, or network reconnect to trigger an immediate pass. */
+  triggerTick?: number;
+  /** Periodic background sync interval in ms (defaults to 25s, inside the 30s FR-09 SLA). */
+  intervalMs?: number;
+  /** Debounce delay in ms before pushing newly created local changes. */
+  debounceMs?: number;
+}
+
+/** Automatically sync on launch/sign-in, periodic ticks, foreground/online events, and local edits. */
+export function useAutoSync(options: UseAutoSyncOptions): void {
+  const bridge = useTallyoBridge();
+  const qc = useQueryClient();
+  const {
+    enabled,
+    signedIn,
+    pendingCount,
+    syncStatus,
+    triggerTick = 0,
+    intervalMs = 25_000,
+    debounceMs = 1_500,
+  } = options;
+
+  const inFlightRef = useRef(false);
+  const wasActiveRef = useRef(false);
+  const lastTriggerTickRef = useRef(triggerTick);
+  const nextRetryAtRef = useRef<number | null>(null);
+  nextRetryAtRef.current = syncStatus?.nextRetryAt ?? null;
+
+  const runSync = useCallback(
+    async (ignoreBackoff: boolean) => {
+      if (!enabled || !signedIn || inFlightRef.current) return;
+      if (!ignoreBackoff && nextRetryAtRef.current && nextRetryAtRef.current > Date.now()) {
+        return;
+      }
+      inFlightRef.current = true;
+      try {
+        const res = await bridge.sync.syncNow();
+        await qc.invalidateQueries({ queryKey: ['sync-status'] });
+        if (res.pushed > 0 || res.pulled > 0) {
+          await qc.invalidateQueries();
+        }
+      } catch {
+        // Background sync errors are surfaced cleanly via useSyncStatus() without disrupting UX.
+        await qc.invalidateQueries({ queryKey: ['sync-status'] }).catch(() => undefined);
+      } finally {
+        inFlightRef.current = false;
+      }
+    },
+    [bridge, enabled, qc, signedIn],
+  );
+
+  // Initial sync on sign-in / launch + periodic 25s sync loop
+  useEffect(() => {
+    const active = enabled && signedIn;
+    if (!active) {
+      wasActiveRef.current = false;
+      return;
+    }
+    if (!wasActiveRef.current) {
+      wasActiveRef.current = true;
+      void runSync(true);
+    }
+    const timer = setInterval(() => {
+      void runSync(false);
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [enabled, intervalMs, runSync, signedIn]);
+
+  // Debounced push shortly after local edits land in change_log
+  useEffect(() => {
+    if (!enabled || !signedIn || pendingCount <= 0) return;
+    const timer = setTimeout(() => {
+      void runSync(false);
+    }, debounceMs);
+    return () => clearTimeout(timer);
+  }, [debounceMs, enabled, pendingCount, runSync, signedIn]);
+
+  // Immediate sync on foreground/focus/reconnect signal
+  useEffect(() => {
+    if (triggerTick === lastTriggerTickRef.current) return;
+    lastTriggerTickRef.current = triggerTick;
+    if (enabled && signedIn) {
+      void runSync(true);
+    }
+  }, [enabled, runSync, signedIn, triggerTick]);
 }
 
 /** Query current cloud authentication state. */

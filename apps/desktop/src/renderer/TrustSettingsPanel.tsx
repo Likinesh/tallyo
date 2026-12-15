@@ -372,6 +372,23 @@ export function TrustSettingsPanel({
             : 'Never'}
         </div>
 
+        <label className="flex items-center gap-2 text-xs text-ink">
+          <input
+            type="checkbox"
+            checked={settings.auto_sync_enabled !== 'false'}
+            onChange={async (e) => {
+              await bridge.settings.set('auto_sync_enabled', e.target.checked ? 'true' : 'false');
+              await qc.invalidateQueries({ queryKey: ['settings'] });
+              onStatus(
+                e.target.checked
+                  ? 'Automatic background sync enabled (every 25s & after edits).'
+                  : 'Automatic background sync paused.',
+              );
+            }}
+          />
+          Auto-sync in background (on launch, focus, edits, and every 25s)
+        </label>
+
         <div className="rounded-lg border border-line-subtle bg-raised p-3 text-xs text-ink-2">
           <strong>Local Encrypted Vault:</strong> Ledger SQLite data stays encrypted on this machine
           via OS keychain sealing; enable periodic backups above before upgrading OS hardware.

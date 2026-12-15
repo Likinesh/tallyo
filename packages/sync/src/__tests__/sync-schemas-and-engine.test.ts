@@ -22,6 +22,7 @@ import {
   processPull,
   processPushBatch,
   processSnapshot,
+  shouldSkipAutoSync,
 } from '../index.js';
 
 let sharedPglite: PGlite;
@@ -557,5 +558,70 @@ describe('sync schemas, push/pull server, and two-device convergence', () => {
     });
     expect(pushUser2.rejected).toEqual([]);
     expect(pushUser2.accepted).toEqual([sharedCatId]);
+  });
+
+  it('coalesces overlapping syncNow calls into one in-flight transport pass and checks auto-sync backoff', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const deviceId = '0192f0c4-0000-7000-8000-0000000000c1';
+      const nowMs = 1765200000000;
+      let pullCalls = 0;
+      let resolvePull!: () => void;
+      const pullGate = new Promise<void>((resolve) => {
+        resolvePull = resolve;
+      });
+
+      const sync = new SyncClient({
+        db: conn.db,
+        deviceId,
+        now: () => nowMs,
+        transport: {
+          async push() {
+            return { accepted: [], rejected: [], serverSeq: 0, conflictsResolved: 0 };
+          },
+          async pull() {
+            pullCalls++;
+            await pullGate;
+            return { changes: [], nextCursor: 1, hasMore: false };
+          },
+          async snapshot() {
+            return { changes: [], snapshotSeq: 0 };
+          },
+        },
+      });
+
+      const first = sync.syncNow();
+      const second = sync.syncNow();
+      resolvePull();
+      const [res1, res2] = await Promise.all([first, second]);
+      expect(pullCalls).toBe(1);
+      expect(res1).toEqual(res2);
+
+      // Should also skip background auto-sync while nextRetryAt is in the future
+      const failingSync = new SyncClient({
+        db: conn.db,
+        deviceId,
+        now: () => nowMs,
+        transport: {
+          async push() {
+            return { accepted: [], rejected: [], serverSeq: 0, conflictsResolved: 0 };
+          },
+          async pull() {
+            throw new Error('Network offline');
+          },
+          async snapshot() {
+            return { changes: [], snapshotSeq: 0 };
+          },
+        },
+      });
+      await expect(failingSync.syncNow()).rejects.toThrow('Network offline');
+      const snap = failingSync.getStatus();
+      expect(snap.status).toBe('error');
+      expect(snap.nextRetryAt).toBe(nowMs + 2000);
+      expect(shouldSkipAutoSync(snap, nowMs)).toBe(true);
+      expect(shouldSkipAutoSync(snap, nowMs + 2001)).toBe(false);
+    } finally {
+      await conn.close();
+    }
   });
 });

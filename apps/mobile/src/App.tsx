@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
+  AppState,
   FlatList,
   Image,
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -89,6 +90,7 @@ import {
   sanitizeErrorForReporting,
   useAccounts,
   useAuthState,
+  useAutoSync,
   useBudgetsProgress,
   useCategories,
   useCreateAccount,
@@ -511,6 +513,24 @@ function MobileShell() {
   const settingsQuery = useSettings();
   const syncStatusQuery = useSyncStatus();
   const authStateQuery = useAuthState();
+  const [syncTriggerTick, setSyncTriggerTick] = useState(0);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        setSyncTriggerTick((n) => n + 1);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  useAutoSync({
+    enabled: settingsQuery.data?.auto_sync_enabled !== 'false',
+    signedIn: Boolean(authStateQuery.data?.signedIn),
+    pendingCount: syncStatusQuery.data?.pendingCount ?? 0,
+    syncStatus: syncStatusQuery.data,
+    triggerTick: syncTriggerTick,
+  });
   const [accessReady, setAccessReady] = useState(false);
   const [accessRequired, setAccessRequired] = useState(false);
   const trashQuery = useTrashTransactions(100);
@@ -4418,6 +4438,36 @@ function MobileShell() {
                   <Text style={{ color: palette.textMuted, marginBottom: 8 }}>
                     Signed in as {authStateQuery.data.email ?? 'User'}
                   </Text>
+                  <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+                    <View style={styles.flex1}>
+                      <Text style={{ color: palette.text, fontWeight: '600' }}>
+                        Auto-sync in background
+                      </Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                        Syncs automatically on launch, foreground, edits, and every 25s
+                      </Text>
+                    </View>
+                    <Switch
+                      accessibilityLabel="Auto-sync in background"
+                      value={settingsQuery.data?.auto_sync_enabled !== 'false'}
+                      onValueChange={async (nextVal) => {
+                        try {
+                          await bridge.settings.set(
+                            'auto_sync_enabled',
+                            nextVal ? 'true' : 'false',
+                          );
+                          await qc.invalidateQueries({ queryKey: ['settings'] });
+                          setStatusMessage(
+                            nextVal
+                              ? 'Automatic background sync enabled.'
+                              : 'Automatic background sync paused.',
+                          );
+                        } catch (err) {
+                          reportError(err);
+                        }
+                      }}
+                    />
+                  </View>
                   <View style={styles.inlineRow}>
                     <Pressable
                       accessibilityRole="button"
