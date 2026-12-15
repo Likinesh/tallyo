@@ -7,9 +7,13 @@ import {
 } from '../command-screens.js';
 import {
   LEGACY_CATEGORY_MAP,
+  addDismissedHousingReconciliationId,
   buildHistoricalHousingReconciliationCandidates,
   buildHousingAgreementImportPresets,
   classifyLegacyTransactionCandidate,
+  filterActiveHousingReconciliation,
+  parseDismissedHousingReconciliationJson,
+  serializeDismissedHousingReconciliationJson,
 } from '../migration-rules.js';
 
 describe('legacy migration rules & housing reconciliation presets', () => {
@@ -64,6 +68,17 @@ describe('legacy migration rules & housing reconciliation presets', () => {
     expect(reconciliation.every((r) => r.reviewStatus !== 'ALLOCATED')).toBe(true);
     expect(reconciliation[2]?.calculatedUtilityMinor).toBe(17_050);
     expect(reconciliation[2]?.recordedUtilityMinor).toBe(17_000);
+
+    expect(parseDismissedHousingReconciliationJson(null)).toEqual([]);
+    expect(parseDismissedHousingReconciliationJson('not-json')).toEqual([]);
+    const dismissed = addDismissedHousingReconciliationId([], 'ggn-rec-2026-09-21');
+    const deduped = addDismissedHousingReconciliationId(dismissed, 'ggn-rec-2026-09-21');
+    expect(deduped).toEqual(['ggn-rec-2026-09-21']);
+    const serialized = serializeDismissedHousingReconciliationJson(deduped);
+    expect(parseDismissedHousingReconciliationJson(serialized)).toEqual(['ggn-rec-2026-09-21']);
+    const remaining = filterActiveHousingReconciliation(reconciliation, deduped);
+    expect(remaining).toHaveLength(4);
+    expect(remaining.some((r) => r.id === 'ggn-rec-2026-09-21')).toBe(false);
   });
 });
 

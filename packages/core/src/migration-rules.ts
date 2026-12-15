@@ -708,3 +708,42 @@ export function buildHistoricalHousingReconciliationCandidates(): HousingReconci
     },
   ];
 }
+
+/** Parse persisted dismissed historical housing reconciliation IDs JSON from settings. */
+export function parseDismissedHousingReconciliationJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item === 'string' && item.trim().length > 0 && item.length <= 160) {
+        seen.add(item);
+      }
+    }
+    return [...seen];
+  } catch {
+    return [];
+  }
+}
+
+/** Serialize dismissed historical housing reconciliation IDs for settings persistence. */
+export function serializeDismissedHousingReconciliationJson(ids: readonly string[]): string {
+  return JSON.stringify([...new Set(ids)].slice(0, 200));
+}
+
+/** Idempotently add a historical housing reconciliation ID to the dismissed list. */
+export function addDismissedHousingReconciliationId(ids: readonly string[], id: string): string[] {
+  if (!id || ids.includes(id)) return [...ids];
+  return [...ids, id];
+}
+
+/** Filter out historical housing reconciliation rows that have been dismissed or resolved. */
+export function filterActiveHousingReconciliation(
+  rows: readonly HousingReconciliationCandidate[],
+  dismissedIds: readonly string[],
+): HousingReconciliationCandidate[] {
+  if (dismissedIds.length === 0) return [...rows];
+  const dismissed = new Set(dismissedIds);
+  return rows.filter((row) => !dismissed.has(row.id));
+}

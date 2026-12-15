@@ -2,18 +2,24 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  addDismissedHousingReconciliationId,
+  filterActiveHousingReconciliation,
   formatDate,
   formatMoney,
+  parseDismissedHousingReconciliationJson,
   parseMoney,
+  serializeDismissedHousingReconciliationJson,
   toLocalDateString,
   toMonthKey,
   type Account,
   type Category,
   type FinancialCalendarEvent,
+  type HousingReconciliationCandidate,
   type RecurringFrequency,
 } from '@tallyo/core';
 import {
   toHousingAgreementWriteInput,
+  useSettings,
   type HousingAgreement,
   type HousingChargeDefinition,
   type TallyoClientBridge,
@@ -43,7 +49,19 @@ export function MobileHousingScreen(props: {
   const { palette, fontScale } = props;
   const qc = useQueryClient();
   const housing = props.bridge.housing;
+  const settingsQuery = useSettings();
   const [selectedAgreementId, setSelectedAgreementId] = useState('');
+  const [editingRecRowId, setEditingRecRowId] = useState<string | null>(null);
+  const [recDepositType, setRecDepositType] = useState<
+    'prepaid_rent' | 'security' | 'utility' | 'other'
+  >('prepaid_rent');
+  const [recBillingMonth, setRecBillingMonth] = useState('');
+  const [recRentRupees, setRecRentRupees] = useState('');
+  const [recUtilityRupees, setRecUtilityRupees] = useState('');
+  const [recPaidRupees, setRecPaidRupees] = useState('');
+  const [recPaidOn, setRecPaidOn] = useState('');
+  const [recPaidBy, setRecPaidBy] = useState('');
+  const [recNotes, setRecNotes] = useState('');
   const [newPropertyName, setNewPropertyName] = useState('');
   const [newRentRupees, setNewRentRupees] = useState('');
   const [billMonth, setBillMonth] = useState(
@@ -1040,20 +1058,494 @@ export function MobileHousingScreen(props: {
       ) : null}
 
       <View style={[s.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-        <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 6 }}>
-          Historical Reconciliation ({(reconciliationQuery.data ?? []).length})
-        </Text>
-        {(reconciliationQuery.data ?? []).map((row) => (
-          <View
-            key={row.id}
-            style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette.border }}
-          >
-            <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
-              {row.paymentDate} · {formatMoney(row.amountPaidMinor)} ({row.paidBy})
-            </Text>
-            <Text style={{ color: palette.textMuted, fontSize: 11 }}>{row.reviewStatus}</Text>
-          </View>
-        ))}
+        {(() => {
+          const allRows = reconciliationQuery.data ?? [];
+          const dismissedIds = parseDismissedHousingReconciliationJson(
+            settingsQuery.data?.dismissed_housing_reconciliation_ids,
+          );
+          const visibleRows = filterActiveHousingReconciliation(allRows, dismissedIds);
+
+          const dismissIds = async (idsToDismiss: readonly string[], msg: string) => {
+            try {
+              let next = dismissedIds;
+              for (const id of idsToDismiss) {
+                next = addDismissedHousingReconciliationId(next, id);
+              }
+              await props.bridge.settings.set(
+                'dismissed_housing_reconciliation_ids',
+                serializeDismissedHousingReconciliationJson(next),
+              );
+              if (editingRecRowId && idsToDismiss.includes(editingRecRowId)) {
+                setEditingRecRowId(null);
+              }
+              await qc.invalidateQueries({ queryKey: ['settings'] });
+              props.onStatus(msg);
+            } catch (err) {
+              props.onError(err);
+            }
+          };
+
+          const restoreDismissed = async () => {
+            try {
+              await props.bridge.settings.set('dismissed_housing_reconciliation_ids', '[]');
+              await qc.invalidateQueries({ queryKey: ['settings'] });
+              props.onStatus('Restored dismissed reconciliation rows.');
+            } catch (err) {
+              props.onError(err);
+            }
+          };
+
+          const beginDetail = (row: HousingReconciliationCandidate) => {
+            if (editingRecRowId === row.id) {
+              setEditingRecRowId(null);
+              return;
+            }
+            setEditingRecRowId(row.id);
+            setRecDepositType(row.sourceType === 'Advance' ? 'prepaid_rent' : 'security');
+            setRecBillingMonth(row.paymentDate.slice(0, 7));
+            setRecRentRupees(String(row.rentAmountMinor / 100));
+            setRecUtilityRupees(String(row.recordedUtilityMinor / 100));
+            setRecPaidRupees(String(row.amountPaidMinor / 100));
+            setRecPaidOn(row.paymentDate);
+            setRecPaidBy(row.paidBy);
+            setRecNotes(row.note);
+          };
+
+          const saveDetail = async (row: HousingReconciliationCandidate) => {
+            try {
+              let list = await housing.listAgreements();
+              let target = list.find((a) => a.propertyName === row.propertyName) ?? list[0];
+              if (!target && housing.importRecommendedAgreements) {
+                await housing.importRecommendedAgreements();
+                list = await housing.listAgreements();
+                target = list.find((a) => a.propertyName === row.propertyName) ?? list[0];
+              }
+              if (!target) {
+                throw new Error(`Create "${row.propertyName}" housing agreement first.`);
+              }
+
+              if (row.sourceType === 'Advance') {
+                const paidMinor = Math.abs(parseMoney(recPaidRupees));
+                await housing.createDeposit({
+                  agreementId: target.id,
+                  depositType: recDepositType,
+                  dueMinor: paidMinor,
+                  paidMinor,
+                  paidOn: recPaidOn || row.paymentDate,
+                  notes: recNotes.trim() || `Paid by ${recPaidBy || row.paidBy}`,
+                });
+              } else {
+                if (!target.billingCycleConfirmed) {
+                  target = await housing.updateAgreement(
+                    target.id,
+                    toHousingAgreementWriteInput(target, {
+                      billingCycleMode:
+                        target.billingCycleMode === 'unconfigured'
+                          ? 'month_start_previous_utilities'
+                          : target.billingCycleMode,
+                      billingCycleConfirmed: true,
+                    }),
+                  );
+                }
+                const monthKey = recBillingMonth.trim() || row.paymentDate.slice(0, 7);
+                const existingBills = await housing.listBills(target.id);
+                let bill =
+                  existingBills.find((b) => b.billingMonth === monthKey) ??
+                  (await housing.createDraftBill({
+                    agreementId: target.id,
+                    billingMonth: monthKey,
+                  }));
+
+                if (bill.status === 'draft') {
+                  const rentMinor = recRentRupees.trim() ? Math.abs(parseMoney(recRentRupees)) : 0;
+                  const utilMinor = recUtilityRupees.trim()
+                    ? Math.abs(parseMoney(recUtilityRupees))
+                    : 0;
+                  const lines = [];
+                  if (rentMinor > 0) {
+                    lines.push({
+                      chargeDefinitionId: null,
+                      name: 'Rent',
+                      pricingMode: 'fixed' as const,
+                      unitCode: 'flat' as const,
+                      rateMinor: rentMinor,
+                      calculatedAmountMinor: rentMinor,
+                      manualAmountMinor: null,
+                      amountMinor: rentMinor,
+                      isManualOverride: false,
+                      overrideReason: null,
+                      categoryId: null,
+                      servicePeriodStart: bill.rentPeriodStart,
+                      servicePeriodEnd: bill.rentPeriodEnd,
+                      servicePeriodOffsetMonths: 0,
+                      previousReadingMilli: null,
+                      currentReadingMilli: null,
+                      quantityMilli: 1000,
+                      calculationSnapshotJson: '{}',
+                    });
+                  }
+                  if (utilMinor > 0) {
+                    lines.push({
+                      chargeDefinitionId: null,
+                      name:
+                        row.sourceType === 'Rent+Deposit' ? 'Deposit / Adjustment' : 'Utilities',
+                      pricingMode: 'fixed' as const,
+                      unitCode: 'flat' as const,
+                      rateMinor: utilMinor,
+                      calculatedAmountMinor: utilMinor,
+                      manualAmountMinor: null,
+                      amountMinor: utilMinor,
+                      isManualOverride: false,
+                      overrideReason: null,
+                      categoryId: null,
+                      servicePeriodStart: bill.utilityPeriodStart,
+                      servicePeriodEnd: bill.utilityPeriodEnd,
+                      servicePeriodOffsetMonths: -1,
+                      previousReadingMilli: row.meterStartMilli,
+                      currentReadingMilli: row.meterEndMilli,
+                      quantityMilli: 1000,
+                      calculationSnapshotJson: '{}',
+                    });
+                  }
+                  if (lines.length > 0) {
+                    await housing.replaceDraftBillItems(bill.id, lines);
+                  }
+                  bill = await housing.issueBill(bill.id);
+                }
+
+                const paidMinor = Math.abs(parseMoney(recPaidRupees));
+                if (paidMinor > 0) {
+                  await housing.recordPayment({
+                    billId: bill.id,
+                    paidOn: recPaidOn || row.paymentDate,
+                    amountMinor: paidMinor,
+                    paidBy: recPaidBy.trim() || row.paidBy,
+                    notes: recNotes.trim() || null,
+                  });
+                }
+              }
+
+              await refreshHousing();
+              await dismissIds(
+                [row.id],
+                `Saved details for ${row.paymentDate} and marked row reconciled.`,
+              );
+            } catch (err) {
+              props.onError(err);
+            }
+          };
+
+          return (
+            <>
+              <View style={[s.rowBetween, { marginBottom: 8, gap: 8 }]}>
+                <Text style={[s.flex1, { color: palette.text, fontWeight: '700' }]}>
+                  Historical Reconciliation ({visibleRows.length})
+                </Text>
+                <View style={s.row}>
+                  {dismissedIds.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void restoreDismissed()}
+                      style={[
+                        s.touchBtn,
+                        { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                      ]}
+                    >
+                      <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                        Restore ({dismissedIds.length})
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {visibleRows.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() =>
+                        void dismissIds(
+                          visibleRows.map((r) => r.id),
+                          'Dismissed all historical reconciliation rows.',
+                        )
+                      }
+                      style={[
+                        s.touchBtn,
+                        { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                      ]}
+                    >
+                      <Text style={{ color: palette.text, fontSize: 12, fontWeight: '600' }}>
+                        Dismiss All
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+
+              {visibleRows.length === 0 ? (
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                  All historical reconciliation items have been reviewed or dismissed.
+                </Text>
+              ) : (
+                visibleRows.map((row) => {
+                  const isEntering = editingRecRowId === row.id;
+                  return (
+                    <View
+                      key={row.id}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: palette.border,
+                        backgroundColor: palette.surfaceMuted,
+                        borderRadius: 10,
+                        padding: 12,
+                        marginBottom: 8,
+                        gap: 8,
+                      }}
+                    >
+                      <View>
+                        <Text style={{ color: palette.text, fontWeight: '700', fontSize: 13 }}>
+                          {row.paymentDate} · {formatMoney(row.amountPaidMinor)} ({row.paidBy})
+                        </Text>
+                        <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 2 }}>
+                          {row.note}
+                        </Text>
+                        <Text style={{ color: palette.textMuted, fontSize: 11, marginTop: 2 }}>
+                          {row.reviewStatus}
+                        </Text>
+                      </View>
+                      <View style={[s.row, { flexWrap: 'wrap' }]}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => beginDetail(row)}
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.primary, borderColor: palette.primary },
+                          ]}
+                        >
+                          <Text
+                            style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
+                          >
+                            {isEntering ? 'Close Form' : 'Enter Details'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            void dismissIds(
+                              [row.id],
+                              `Dismissed reconciliation row (${row.paymentDate}).`,
+                            )
+                          }
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.surface, borderColor: palette.border },
+                          ]}
+                        >
+                          <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
+                            Dismiss
+                          </Text>
+                        </Pressable>
+                      </View>
+
+                      {isEntering ? (
+                        <View
+                          style={{
+                            gap: 8,
+                            borderTopWidth: 1,
+                            borderTopColor: palette.border,
+                            paddingTop: 8,
+                          }}
+                        >
+                          {row.sourceType === 'Advance' ? (
+                            <View style={[s.row, { flexWrap: 'wrap' }]}>
+                              {(
+                                [
+                                  ['prepaid_rent', 'Prepaid Rent'],
+                                  ['security', 'Security Deposit'],
+                                  ['utility', 'Utility Deposit'],
+                                ] as const
+                              ).map(([kind, label]) => (
+                                <Pressable
+                                  key={kind}
+                                  accessibilityRole="button"
+                                  accessibilityState={{ selected: recDepositType === kind }}
+                                  onPress={() => setRecDepositType(kind)}
+                                  style={[
+                                    s.touchBtn,
+                                    {
+                                      backgroundColor:
+                                        recDepositType === kind ? palette.primary : palette.surface,
+                                      borderColor: palette.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={{
+                                      color:
+                                        recDepositType === kind
+                                          ? palette.primaryText
+                                          : palette.text,
+                                      fontSize: 12,
+                                      fontWeight: '600',
+                                    }}
+                                  >
+                                    {label}
+                                  </Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          ) : (
+                            <>
+                              <View style={s.row}>
+                                <TextInput
+                                  placeholder="Billing Month YYYY-MM"
+                                  placeholderTextColor={palette.textMuted}
+                                  value={recBillingMonth}
+                                  onChangeText={setRecBillingMonth}
+                                  style={[
+                                    s.input,
+                                    s.flex1,
+                                    {
+                                      backgroundColor: palette.surface,
+                                      borderColor: palette.border,
+                                      color: palette.text,
+                                    },
+                                  ]}
+                                />
+                                <TextInput
+                                  placeholder="Rent ₹"
+                                  keyboardType="numeric"
+                                  placeholderTextColor={palette.textMuted}
+                                  value={recRentRupees}
+                                  onChangeText={setRecRentRupees}
+                                  style={[
+                                    s.input,
+                                    s.flex1,
+                                    {
+                                      backgroundColor: palette.surface,
+                                      borderColor: palette.border,
+                                      color: palette.text,
+                                    },
+                                  ]}
+                                />
+                              </View>
+                              <View style={s.row}>
+                                <TextInput
+                                  placeholder="Utility / Extra ₹"
+                                  keyboardType="numeric"
+                                  placeholderTextColor={palette.textMuted}
+                                  value={recUtilityRupees}
+                                  onChangeText={setRecUtilityRupees}
+                                  style={[
+                                    s.input,
+                                    s.flex1,
+                                    {
+                                      backgroundColor: palette.surface,
+                                      borderColor: palette.border,
+                                      color: palette.text,
+                                    },
+                                  ]}
+                                />
+                                <TextInput
+                                  placeholder="Paid By"
+                                  placeholderTextColor={palette.textMuted}
+                                  value={recPaidBy}
+                                  onChangeText={setRecPaidBy}
+                                  style={[
+                                    s.input,
+                                    s.flex1,
+                                    {
+                                      backgroundColor: palette.surface,
+                                      borderColor: palette.border,
+                                      color: palette.text,
+                                    },
+                                  ]}
+                                />
+                              </View>
+                            </>
+                          )}
+                          <View style={s.row}>
+                            <TextInput
+                              placeholder="Total Paid ₹"
+                              keyboardType="numeric"
+                              placeholderTextColor={palette.textMuted}
+                              value={recPaidRupees}
+                              onChangeText={setRecPaidRupees}
+                              style={[
+                                s.input,
+                                s.flex1,
+                                {
+                                  backgroundColor: palette.surface,
+                                  borderColor: palette.border,
+                                  color: palette.text,
+                                },
+                              ]}
+                            />
+                            <TextInput
+                              placeholder="Paid Date YYYY-MM-DD"
+                              placeholderTextColor={palette.textMuted}
+                              value={recPaidOn}
+                              onChangeText={setRecPaidOn}
+                              style={[
+                                s.input,
+                                s.flex1,
+                                {
+                                  backgroundColor: palette.surface,
+                                  borderColor: palette.border,
+                                  color: palette.text,
+                                },
+                              ]}
+                            />
+                          </View>
+                          <TextInput
+                            placeholder="Notes"
+                            placeholderTextColor={palette.textMuted}
+                            value={recNotes}
+                            onChangeText={setRecNotes}
+                            style={[
+                              s.input,
+                              {
+                                backgroundColor: palette.surface,
+                                borderColor: palette.border,
+                                color: palette.text,
+                              },
+                            ]}
+                          />
+                          <View style={s.row}>
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => void saveDetail(row)}
+                              style={[
+                                s.touchBtn,
+                                { backgroundColor: palette.primary, borderColor: palette.primary },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: palette.primaryText,
+                                  fontWeight: '700',
+                                  fontSize: 12,
+                                }}
+                              >
+                                Save &amp; Mark Reconciled
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => setEditingRecRowId(null)}
+                              style={[
+                                s.touchBtn,
+                                { backgroundColor: palette.surface, borderColor: palette.border },
+                              ]}
+                            >
+                              <Text style={{ color: palette.text, fontSize: 12 }}>Cancel</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+            </>
+          );
+        })()}
       </View>
     </ScrollView>
   );

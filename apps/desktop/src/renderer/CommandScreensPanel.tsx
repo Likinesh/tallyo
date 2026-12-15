@@ -1,16 +1,21 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  addDismissedHousingReconciliationId,
+  filterActiveHousingReconciliation,
   formatDate,
   formatMoney,
+  parseDismissedHousingReconciliationJson,
   parseMoney,
+  serializeDismissedHousingReconciliationJson,
   toLocalDateString,
   type Account,
   type Category,
   type FinancialCalendarEvent,
+  type HousingReconciliationCandidate,
   type RecurringFrequency,
 } from '@tallyo/core';
-import type { TallyoClientBridge } from '@tallyo/ui';
+import { toHousingAgreementWriteInput, useSettings, type TallyoClientBridge } from '@tallyo/ui';
 
 /** Modal composer for exact-balanced split transactions across multiple categories (Phase 3/4 parity). */
 export function SplitTransactionModal(props: {
@@ -736,6 +741,19 @@ export function LegacyMigrationPanel(props: {
 }) {
   const qc = useQueryClient();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const settingsQuery = useSettings();
+  const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [detailDepositType, setDetailDepositType] = useState<
+    'prepaid_rent' | 'security' | 'utility' | 'other'
+  >('prepaid_rent');
+  const [detailBillingMonth, setDetailBillingMonth] = useState('');
+  const [detailRentRupees, setDetailRentRupees] = useState('');
+  const [detailUtilityRupees, setDetailUtilityRupees] = useState('');
+  const [detailPaidRupees, setDetailPaidRupees] = useState('');
+  const [detailPaidOn, setDetailPaidOn] = useState('');
+  const [detailPaidBy, setDetailPaidBy] = useState('');
+  const [detailNotes, setDetailNotes] = useState('');
+  const [savingDetail, setSavingDetail] = useState(false);
 
   const previewQuery = useQuery({
     queryKey: ['legacy-migration-preview'],
@@ -757,7 +775,196 @@ export function LegacyMigrationPanel(props: {
   });
 
   const items = previewQuery.data?.items ?? [];
-  const reconciliationRows = reconciliationQuery.data ?? [];
+  const allReconciliationRows = reconciliationQuery.data ?? [];
+  const dismissedRecIds = parseDismissedHousingReconciliationJson(
+    settingsQuery.data?.dismissed_housing_reconciliation_ids,
+  );
+  const reconciliationRows = filterActiveHousingReconciliation(
+    allReconciliationRows,
+    dismissedRecIds,
+  );
+
+  async function dismissReconciliationIds(idsToDismiss: readonly string[], message: string) {
+    try {
+      let next = dismissedRecIds;
+      for (const id of idsToDismiss) {
+        next = addDismissedHousingReconciliationId(next, id);
+      }
+      await props.bridge.settings.set(
+        'dismissed_housing_reconciliation_ids',
+        serializeDismissedHousingReconciliationJson(next),
+      );
+      if (editingRowId && idsToDismiss.includes(editingRowId)) {
+        setEditingRowId(null);
+      }
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      props.onStatus(message);
+    } catch (err) {
+      props.onError(err);
+    }
+  }
+
+  async function restoreDismissedReconciliation() {
+    try {
+      await props.bridge.settings.set('dismissed_housing_reconciliation_ids', '[]');
+      await qc.invalidateQueries({ queryKey: ['settings'] });
+      props.onStatus('Restored dismissed historical reconciliation rows.');
+    } catch (err) {
+      props.onError(err);
+    }
+  }
+
+  function beginEnterDetail(row: HousingReconciliationCandidate) {
+    if (editingRowId === row.id) {
+      setEditingRowId(null);
+      return;
+    }
+    setEditingRowId(row.id);
+    setDetailDepositType(row.sourceType === 'Advance' ? 'prepaid_rent' : 'security');
+    setDetailBillingMonth(row.paymentDate.slice(0, 7));
+    setDetailRentRupees(String(row.rentAmountMinor / 100));
+    setDetailUtilityRupees(String(row.recordedUtilityMinor / 100));
+    setDetailPaidRupees(String(row.amountPaidMinor / 100));
+    setDetailPaidOn(row.paymentDate);
+    setDetailPaidBy(row.paidBy);
+    setDetailNotes(row.note);
+  }
+
+  async function saveDetailForRow(e: FormEvent, row: HousingReconciliationCandidate) {
+    e.preventDefault();
+    const housing = props.bridge.housing;
+    if (!housing) {
+      props.onError(new Error('Housing bridge is unavailable.'));
+      return;
+    }
+    setSavingDetail(true);
+    try {
+      let agreements = await housing.listAgreements();
+      let target = agreements.find((a) => a.propertyName === row.propertyName) ?? agreements[0];
+      if (!target && housing.importRecommendedAgreements) {
+        await housing.importRecommendedAgreements();
+        agreements = await housing.listAgreements();
+        target = agreements.find((a) => a.propertyName === row.propertyName) ?? agreements[0];
+      }
+      if (!target) {
+        throw new Error(`Create or import the "${row.propertyName}" housing agreement first.`);
+      }
+
+      if (row.sourceType === 'Advance') {
+        const paidMinor = Math.abs(parseMoney(detailPaidRupees));
+        await housing.createDeposit({
+          agreementId: target.id,
+          depositType: detailDepositType,
+          dueMinor: paidMinor,
+          paidMinor,
+          paidOn: detailPaidOn || row.paymentDate,
+          notes: detailNotes.trim() || `Paid by ${detailPaidBy || row.paidBy}`,
+        });
+      } else {
+        if (!target.billingCycleConfirmed) {
+          target = await housing.updateAgreement(
+            target.id,
+            toHousingAgreementWriteInput(target, {
+              billingCycleMode:
+                target.billingCycleMode === 'unconfigured'
+                  ? 'month_start_previous_utilities'
+                  : target.billingCycleMode,
+              billingCycleConfirmed: true,
+            }),
+          );
+        }
+        const monthKey = detailBillingMonth.trim() || row.paymentDate.slice(0, 7);
+        const existingBills = await housing.listBills(target.id);
+        let bill =
+          existingBills.find((b) => b.billingMonth === monthKey) ??
+          (await housing.createDraftBill({ agreementId: target.id, billingMonth: monthKey }));
+
+        if (bill.status === 'draft') {
+          const rentMinor = detailRentRupees.trim() ? Math.abs(parseMoney(detailRentRupees)) : 0;
+          const utilityMinor = detailUtilityRupees.trim()
+            ? Math.abs(parseMoney(detailUtilityRupees))
+            : 0;
+          const lines = [];
+          if (rentMinor > 0) {
+            lines.push({
+              chargeDefinitionId: null,
+              name: 'Rent',
+              pricingMode: 'fixed' as const,
+              unitCode: 'flat' as const,
+              rateMinor: rentMinor,
+              calculatedAmountMinor: rentMinor,
+              manualAmountMinor: null,
+              amountMinor: rentMinor,
+              isManualOverride: false,
+              overrideReason: null,
+              categoryId: null,
+              servicePeriodStart: bill.rentPeriodStart,
+              servicePeriodEnd: bill.rentPeriodEnd,
+              servicePeriodOffsetMonths: 0,
+              previousReadingMilli: null,
+              currentReadingMilli: null,
+              quantityMilli: 1000,
+              calculationSnapshotJson: '{}',
+            });
+          }
+          if (utilityMinor > 0) {
+            lines.push({
+              chargeDefinitionId: null,
+              name: row.sourceType === 'Rent+Deposit' ? 'Deposit / Adjustment' : 'Utilities',
+              pricingMode: 'fixed' as const,
+              unitCode: 'flat' as const,
+              rateMinor: utilityMinor,
+              calculatedAmountMinor: utilityMinor,
+              manualAmountMinor: null,
+              amountMinor: utilityMinor,
+              isManualOverride: false,
+              overrideReason: null,
+              categoryId: null,
+              servicePeriodStart: bill.utilityPeriodStart,
+              servicePeriodEnd: bill.utilityPeriodEnd,
+              servicePeriodOffsetMonths: -1,
+              previousReadingMilli: row.meterStartMilli,
+              currentReadingMilli: row.meterEndMilli,
+              quantityMilli: 1000,
+              calculationSnapshotJson: '{}',
+            });
+          }
+          if (lines.length > 0) {
+            await housing.replaceDraftBillItems(bill.id, lines);
+          }
+          bill = await housing.issueBill(bill.id);
+        }
+
+        const totalPaidMinor = Math.abs(parseMoney(detailPaidRupees));
+        if (totalPaidMinor > 0) {
+          await housing.recordPayment({
+            billId: bill.id,
+            paidOn: detailPaidOn || row.paymentDate,
+            amountMinor: totalPaidMinor,
+            paidBy: detailPaidBy.trim() || row.paidBy,
+            notes: detailNotes.trim() || null,
+          });
+        }
+      }
+
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['housing'] }),
+        qc.invalidateQueries({ queryKey: ['housing-agreements'] }),
+        qc.invalidateQueries({ queryKey: ['housing-bills'] }),
+        qc.invalidateQueries({ queryKey: ['housing-deposits'] }),
+        qc.invalidateQueries({ queryKey: ['calendar'] }),
+        qc.invalidateQueries({ queryKey: ['dashboard'] }),
+      ]);
+      await dismissReconciliationIds(
+        [row.id],
+        `Saved details for ${row.paymentDate} (${row.propertyName}) and dismissed from queue.`,
+      );
+    } catch (err) {
+      props.onError(err);
+    } finally {
+      setSavingDetail(false);
+    }
+  }
 
   const applySafeMappings = async () => {
     if (!props.bridge.migration) return;
@@ -853,31 +1060,237 @@ export function LegacyMigrationPanel(props: {
         )}
       </div>
 
-      <div className="card space-y-2" aria-label="Historical Housing Reconciliation Queue">
-        <h3 className="font-semibold text-ink">Gurugram 1RK Historical Reconciliation Queue</h3>
-        <p className="text-xs text-ink-muted">
-          Combined historical rent + utility payments preserved for explicit line allocation after
-          billing confirmation.
-        </p>
-        <div className="space-y-2">
-          {reconciliationRows.map((row) => (
-            <div
-              key={row.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs"
-            >
-              <div>
-                <div className="font-semibold text-ink">
-                  {row.paymentDate} · {row.propertyName} ({row.paidBy})
-                </div>
-                <div className="text-ink-muted">{row.note}</div>
-              </div>
-              <div className="text-right">
-                <div className="num font-semibold">{formatMoney(row.amountPaidMinor)}</div>
-                <div className="pill pill-amber mt-1">{row.reviewStatus}</div>
-              </div>
-            </div>
-          ))}
+      <div className="card space-y-3" aria-label="Historical Housing Reconciliation Queue">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold text-ink">
+              Gurugram 1RK Historical Reconciliation Queue ({reconciliationRows.length})
+            </h3>
+            <p className="text-xs text-ink-muted">
+              Combined historical rent + utility payments preserved for explicit line allocation
+              after billing confirmation.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {dismissedRecIds.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => void restoreDismissedReconciliation()}
+                className="btn btn-secondary px-3 py-1.5 text-xs"
+              >
+                Restore Dismissed ({dismissedRecIds.length})
+              </button>
+            ) : null}
+            {reconciliationRows.length > 0 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  void dismissReconciliationIds(
+                    reconciliationRows.map((r) => r.id),
+                    'Dismissed all historical reconciliation rows.',
+                  )
+                }
+                className="btn btn-secondary px-3 py-1.5 text-xs"
+              >
+                Dismiss All
+              </button>
+            ) : null}
+          </div>
         </div>
+
+        {reconciliationRows.length === 0 ? (
+          <p className="text-xs text-ink-muted">
+            All historical housing reconciliation items have been reviewed or dismissed.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {reconciliationRows.map((row) => {
+              const isEntering = editingRowId === row.id;
+              return (
+                <div
+                  key={row.id}
+                  className="space-y-2 rounded-lg border border-line-subtle bg-raised px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-ink">
+                        {row.paymentDate} · {row.propertyName} ({row.paidBy})
+                      </div>
+                      <div className="text-ink-muted">{row.note}</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="text-right">
+                        <div className="num font-semibold">{formatMoney(row.amountPaidMinor)}</div>
+                        <div className="pill pill-amber mt-1">{row.reviewStatus}</div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-expanded={isEntering}
+                        onClick={() => beginEnterDetail(row)}
+                        className="btn btn-primary px-3 py-1.5 text-xs"
+                      >
+                        {isEntering ? 'Close Form' : 'Enter Details'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Dismiss ${row.paymentDate} ${row.propertyName}`}
+                        onClick={() =>
+                          void dismissReconciliationIds(
+                            [row.id],
+                            `Dismissed reconciliation row (${row.paymentDate}).`,
+                          )
+                        }
+                        className="btn btn-secondary px-3 py-1.5 text-xs"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+
+                  {isEntering ? (
+                    <form
+                      onSubmit={(e) => void saveDetailForRow(e, row)}
+                      className="grid gap-2.5 border-t border-line-subtle pt-3 sm:grid-cols-3"
+                    >
+                      {row.sourceType === 'Advance' ? (
+                        <>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Advance Type</span>
+                            <select
+                              value={detailDepositType}
+                              onChange={(e) =>
+                                setDetailDepositType(
+                                  e.target.value as
+                                    'prepaid_rent' | 'security' | 'utility' | 'other',
+                                )
+                              }
+                              className="input text-xs"
+                            >
+                              <option value="prepaid_rent">Prepaid Rent Credit</option>
+                              <option value="security">Refundable Security Deposit</option>
+                              <option value="utility">Utility Deposit</option>
+                              <option value="other">Other Advance</option>
+                            </select>
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Amount (₹)</span>
+                            <input
+                              type="text"
+                              required
+                              value={detailPaidRupees}
+                              onChange={(e) => setDetailPaidRupees(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Paid Date</span>
+                            <input
+                              type="date"
+                              required
+                              value={detailPaidOn}
+                              onChange={(e) => setDetailPaidOn(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                        </>
+                      ) : (
+                        <>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Billing Month (YYYY-MM)</span>
+                            <input
+                              type="text"
+                              required
+                              value={detailBillingMonth}
+                              onChange={(e) => setDetailBillingMonth(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Rent Amount (₹)</span>
+                            <input
+                              type="text"
+                              required
+                              value={detailRentRupees}
+                              onChange={(e) => setDetailRentRupees(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">
+                              {row.sourceType === 'Rent+Deposit'
+                                ? 'Deposit / Extra (₹)'
+                                : 'Utility Amount (₹)'}
+                            </span>
+                            <input
+                              type="text"
+                              value={detailUtilityRupees}
+                              onChange={(e) => setDetailUtilityRupees(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Total Paid (₹)</span>
+                            <input
+                              type="text"
+                              required
+                              value={detailPaidRupees}
+                              onChange={(e) => setDetailPaidRupees(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Paid Date</span>
+                            <input
+                              type="date"
+                              required
+                              value={detailPaidOn}
+                              onChange={(e) => setDetailPaidOn(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-ink-muted">Paid By</span>
+                            <input
+                              type="text"
+                              value={detailPaidBy}
+                              onChange={(e) => setDetailPaidBy(e.target.value)}
+                              className="input text-xs"
+                            />
+                          </label>
+                        </>
+                      )}
+                      <label className="space-y-1 sm:col-span-2">
+                        <span className="block text-ink-muted">Notes</span>
+                        <input
+                          type="text"
+                          value={detailNotes}
+                          onChange={(e) => setDetailNotes(e.target.value)}
+                          className="input text-xs"
+                        />
+                      </label>
+                      <div className="flex items-end gap-2">
+                        <button
+                          type="submit"
+                          disabled={savingDetail}
+                          className="btn btn-primary px-3 py-1.5 text-xs"
+                        >
+                          {savingDetail ? 'Saving…' : 'Save & Mark Reconciled'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingRowId(null)}
+                          className="btn btn-secondary px-3 py-1.5 text-xs"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
