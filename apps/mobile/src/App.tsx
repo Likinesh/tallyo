@@ -121,7 +121,11 @@ import {
   MobileUnderstandActSection,
 } from './SprintBcdPanels.js';
 import { SwipeableTxRow } from './SwipeableTxRow.js';
-import { createExpoSqliteExecutor, mobileSecureKeychain } from './db/expo-sqlite-executor.js';
+import {
+  createExpoSqliteExecutor,
+  mobileSecureKeychain,
+  resetMobileDatabase,
+} from './db/expo-sqlite-executor.js';
 import { createMobileBridge } from './services/mobile-bridge.js';
 
 const queryClient = new QueryClient();
@@ -5613,30 +5617,135 @@ function MobileShell() {
 /** Root Expo React Native application component. */
 export function MobileApp() {
   const [bridge, setBridge] = useState<TallyoClientBridge | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initStage, setInitStage] = useState('Opening local storage');
+  const [initAttempt, setInitAttempt] = useState(0);
+  const [resettingDb, setResettingDb] = useState(false);
 
   useEffect(() => {
     let active = true;
+    let currentStage = 'Opening local storage';
+    setInitError(null);
+    setInitStage(currentStage);
+
     (async () => {
       const executor = await createExpoSqliteExecutor('tallyo.db');
+      if (!active) {
+        await executor.close().catch(() => undefined);
+        return;
+      }
+      currentStage = 'Applying database updates';
+      if (active) setInitStage(currentStage);
       const connection = createSqliteConnection(executor);
+
+      currentStage = 'Starting local ledger';
+      if (active) setInitStage(currentStage);
       const b = await createMobileBridge({
         connection,
         apiBaseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://tallyo-livid.vercel.app',
         keyStorage: mobileSecureKeychain,
       });
-      if (active) setBridge(b);
+      if (active) {
+        setBridge(b);
+      } else {
+        await connection.close().catch(() => undefined);
+      }
     })().catch((err) => {
-      console.error('Mobile init failed:', sanitizeErrorForReporting(err));
+      const safe = sanitizeErrorForReporting(err);
+      console.error('Mobile init failed:', safe);
+      if (active) {
+        setInitError(`${currentStage}: ${safe.message || 'Unexpected startup failure.'}`);
+      }
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [initAttempt]);
+
+  if (initError) {
+    return (
+      <SafeAreaView style={[styles.loading, { backgroundColor: '#1a120e', paddingHorizontal: 24 }]}>
+        <View
+          style={{
+            width: '100%',
+            maxWidth: 420,
+            backgroundColor: '#241812',
+            borderColor: '#4a362a',
+            borderWidth: 1,
+            borderRadius: 16,
+            padding: 20,
+            gap: 12,
+          }}
+        >
+          <Text style={{ color: '#e4c98a', fontSize: 20, fontWeight: '700' }}>
+            Could not start Tallyo
+          </Text>
+          <Text style={{ color: '#f4eadb', fontSize: 14, lineHeight: 20 }}>{initError}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry initialization"
+            onPress={() => setInitAttempt((n) => n + 1)}
+            style={{
+              minHeight: 48,
+              borderRadius: 10,
+              backgroundColor: '#d4af6a',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: 16,
+            }}
+          >
+            <Text style={{ color: '#1a120e', fontWeight: '700', fontSize: 15 }}>Retry</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Reset local database and re-sync"
+            disabled={resettingDb}
+            onPress={() => {
+              Alert.alert(
+                'Reset local database?',
+                'This clears un-synced local data on this device so Tallyo can re-initialize cleanly and re-sync from your account.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Reset & Retry',
+                    style: 'destructive',
+                    onPress: () => {
+                      setResettingDb(true);
+                      void resetMobileDatabase('tallyo.db').finally(() => {
+                        setResettingDb(false);
+                        setInitAttempt((n) => n + 1);
+                      });
+                    },
+                  },
+                ],
+              );
+            }}
+            style={{
+              minHeight: 48,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: '#d0584b',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: 16,
+            }}
+          >
+            <Text style={{ color: '#d0584b', fontWeight: '700', fontSize: 14 }}>
+              {resettingDb ? 'Resetting…' : 'Reset Local Database'}
+            </Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (!bridge) {
     return (
-      <SafeAreaView style={[styles.loading, { backgroundColor: '#1a120e' }]}>
-        <Text style={{ color: '#f4eadb' }}>Initializing Tallyo...</Text>
+      <SafeAreaView style={[styles.loading, { backgroundColor: '#1a120e', paddingHorizontal: 24 }]}>
+        <Text style={{ color: '#f4eadb', fontSize: 16, fontWeight: '600' }}>
+          Initializing Tallyo...
+        </Text>
+        <Text style={{ color: '#9c8872', fontSize: 13, marginTop: 6 }}>{initStage}</Text>
       </SafeAreaView>
     );
   }

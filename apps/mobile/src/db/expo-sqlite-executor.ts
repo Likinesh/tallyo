@@ -34,9 +34,20 @@ export async function createExpoSqliteExecutor(dbName = 'tallyo.db'): Promise<Sq
     await mobileSecureKeychain.set(DB_KEY_ALIAS, keyHex);
   }
   const db = await SQLite.openDatabaseAsync(dbName);
-  await db.execAsync(`PRAGMA key = "x'${keyHex}'";`);
-  await db.execAsync('PRAGMA foreign_keys = ON;');
-  await db.execAsync('PRAGMA journal_mode = WAL;');
+  try {
+    await db.execAsync(`PRAGMA key = "x'${keyHex}'";`);
+    await db.execAsync('PRAGMA foreign_keys = ON;');
+    await db.execAsync('PRAGMA journal_mode = WAL;');
+  } catch (err) {
+    await db.closeAsync().catch(() => undefined);
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('not a database') || msg.includes('hmac') || msg.includes('decrypt')) {
+      throw new Error(
+        'Local database could not be unlocked with the device key. Reset local storage to re-sync from your account.',
+      );
+    }
+    throw err;
+  }
 
   return {
     async execute(sql, params, method) {
@@ -64,6 +75,12 @@ export async function createExpoSqliteExecutor(dbName = 'tallyo.db'): Promise<Sq
       await db.closeAsync();
     },
   };
+}
+
+/** Delete the local mobile SQLite database and key so the app can re-initialize cleanly. */
+export async function resetMobileDatabase(dbName = 'tallyo.db'): Promise<void> {
+  await SQLite.deleteDatabaseAsync(dbName).catch(() => undefined);
+  await mobileSecureKeychain.remove(DB_KEY_ALIAS).catch(() => undefined);
 }
 
 /** SecureStore-backed keychain/Keystore helper for auth tokens and database secrets on mobile. */
