@@ -141,13 +141,16 @@ describe('SQLite migrations and encrypted vault', () => {
           `INSERT INTO accounts (id,name,type,updated_at,device_id) VALUES ('acc-1','Cash','cash',1000,'dev-1')`,
         )
         .run();
-      // Insert retired built-in categories that v4 previously seeded
+      // Insert retired built-in categories that v4/sync previously seeded (including is_system=1 children under retired parents)
       conn.raw
         .prepare(
           `INSERT OR IGNORE INTO categories (id,name,parent_id,kind,is_system,updated_at,device_id) VALUES
             ('0192f0c4-0000-7000-8000-000000000309','Breakfast','0192f0c4-0000-7000-8000-000000000101','expense',1,1000,'dev-1'),
             ('0192f0c4-0000-7000-8000-000000000310','Lunch','0192f0c4-0000-7000-8000-000000000101','expense',1,1000,'dev-1'),
             ('0192f0c4-0000-7000-8000-000000000110','Education & Learning',NULL,'expense',1,1000,'dev-1'),
+            ('0192f0c4-0000-7000-8000-000000000372','Tuition & Fees','0192f0c4-0000-7000-8000-000000000110','expense',1,1000,'dev-1'),
+            ('0192f0c4-0000-7000-8000-000000000205','Gifts Received',NULL,'income',1,1000,'dev-1'),
+            ('custom-gift-sub','Wedding Gift','0192f0c4-0000-7000-8000-000000000205','income',0,1000,'dev-1'),
             ('custom-edu-sub','AI Workshops','0192f0c4-0000-7000-8000-000000000110','expense',0,1000,'dev-1')`,
         )
         .run();
@@ -182,6 +185,11 @@ describe('SQLite migrations and encrypted vault', () => {
         .prepare('SELECT parent_id FROM categories WHERE id = ?')
         .get('custom-edu-sub') as { parent_id: string };
       expect(customSub.parent_id).toBe('0192f0c4-0000-7000-8000-000000000111');
+
+      const customGiftSub = conn.raw
+        .prepare('SELECT parent_id FROM categories WHERE id = ?')
+        .get('custom-gift-sub') as { parent_id: string };
+      expect(customGiftSub.parent_id).toBe('0192f0c4-0000-7000-8000-000000000204');
     } finally {
       await conn.close();
     }

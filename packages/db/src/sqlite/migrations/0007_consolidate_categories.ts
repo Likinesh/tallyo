@@ -20,10 +20,23 @@ const upsertCatalogSql = orderedCatalog
   )
   .join('\n');
 
-const reparentCustomSubcatsSql = CONSOLIDATED_PARENT_REMAP.map(
+const masterById = new Map(CATEGORY_MASTER.map((c) => [c.id, c]));
+const parentRemapIds = new Set(CONSOLIDATED_PARENT_REMAP.map(([oldParentId]) => oldParentId));
+
+const reparentExplicitSql = CONSOLIDATED_PARENT_REMAP.map(
   ([oldParentId, newParentId]) =>
-    `UPDATE categories SET parent_id=${sqlLit(newParentId)},updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000,version=version+1 WHERE parent_id=${sqlLit(oldParentId)} AND is_system=0;`,
+    `UPDATE categories SET parent_id=${sqlLit(newParentId)},updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000,version=version+1 WHERE parent_id=${sqlLit(oldParentId)};`,
 ).join('\n');
+
+const reparentRetiredSql = CONSOLIDATED_CATEGORY_REMAP.filter(
+  ([oldId]) => !parentRemapIds.has(oldId),
+)
+  .map(([oldId, newId]) => {
+    const target = masterById.get(newId);
+    const survivingParentId = target?.parentId ?? newId;
+    return `UPDATE categories SET parent_id=${sqlLit(survivingParentId)},updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000,version=version+1 WHERE parent_id=${sqlLit(oldId)};`;
+  })
+  .join('\n');
 
 const remapForeignKeysSql = CONSOLIDATED_CATEGORY_REMAP.map(
   ([oldId, newId]) => `
@@ -48,8 +61,10 @@ export const SQLITE_MIGRATION_0007: SqliteMigration = {
   name: '0007_consolidate_categories',
   sql: `
 ${upsertCatalogSql}
-${reparentCustomSubcatsSql}
+${reparentExplicitSql}
+${reparentRetiredSql}
 ${remapForeignKeysSql}
+DELETE FROM categories WHERE parent_id IS NOT NULL AND id IN (${retiredIdsList});
 DELETE FROM categories WHERE id IN (${retiredIdsList});
 `,
 };

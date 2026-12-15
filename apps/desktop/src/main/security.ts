@@ -36,6 +36,7 @@ export function describeStartupFailure(error: unknown): {
     text.includes('authentication tag') ||
     text.includes('corrupt') ||
     text.includes('migration') ||
+    text.includes('foreign key') ||
     text.includes('sqlite')
   ) {
     return {
