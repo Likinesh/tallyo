@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   buildWeeklyDigest,
   buildSpendingTrends,
@@ -80,6 +81,7 @@ export function MobileLockOverlay(props: {
   palette: MobilePalette;
   onUnlocked: () => void;
 }) {
+  const insets = useSafeAreaInsets();
   const [passphrase, setPassphrase] = useState('');
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
@@ -111,7 +113,16 @@ export function MobileLockOverlay(props: {
 
   return (
     <Modal visible={props.visible} animationType="fade" transparent={false}>
-      <View style={[styles.lockScreen, { backgroundColor: props.palette.bg }]}>
+      <View
+        style={[
+          styles.lockScreen,
+          {
+            backgroundColor: props.palette.bg,
+            paddingTop: Math.max(insets.top, 20),
+            paddingBottom: Math.max(insets.bottom, 20),
+          },
+        ]}
+      >
         <View
           style={[
             styles.card,

@@ -7,8 +7,8 @@ import {
   Platform,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -17,6 +17,7 @@ import {
   View,
   useColorScheme,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import * as Updates from 'expo-updates';
 import * as Notifications from 'expo-notifications';
@@ -149,6 +150,12 @@ const ACCOUNT_TYPES: readonly AccountType[] = [
   'investment',
 ];
 
+function useSystemInsets() {
+  const insets = useSafeAreaInsets();
+  const top = Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0);
+  return { ...insets, top };
+}
+
 function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -175,8 +182,10 @@ function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =>
   };
   return (
     <SafeAreaView
+      edges={['top', 'bottom', 'left', 'right']}
       style={{ flex: 1, backgroundColor: '#1a120e', padding: 24, justifyContent: 'center' }}
     >
+      <StatusBar barStyle="light-content" />
       <Text style={{ color: '#d4af6a', fontSize: 34, fontWeight: '800' }}>Tallyo</Text>
       <Text style={{ color: '#f4eadb', fontSize: 22, fontWeight: '700', marginTop: 12 }}>
         A calmer way to understand your money.
@@ -426,6 +435,7 @@ function MonthSwitcher(props: {
 }
 
 function MobileShell() {
+  const insets = useSystemInsets();
   const bridge = useTallyoBridge();
   const qc = useQueryClient();
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
@@ -1786,7 +1796,11 @@ function MobileShell() {
 
   if (!accessReady) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
+      <SafeAreaView
+        edges={['top', 'bottom', 'left', 'right']}
+        style={[styles.container, { backgroundColor: palette.bg }]}
+      >
+        <StatusBar barStyle={effectiveThemeName === 'latte' ? 'dark-content' : 'light-content'} />
         <View style={styles.loading}>
           <Text style={{ color: palette.text }}>Loading Tallyo…</Text>
         </View>
@@ -1834,8 +1848,14 @@ function MobileShell() {
   const nextFontScale = (): FontScale => (fontScale === 1 ? 1.15 : fontScale === 1.15 ? 1.3 : 1);
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
-      <View style={[styles.header, { borderBottomColor: palette.border }]}>
+    <SafeAreaView
+      edges={['left', 'right']}
+      style={[styles.container, { backgroundColor: palette.bg }]}
+    >
+      <StatusBar barStyle={effectiveThemeName === 'latte' ? 'dark-content' : 'light-content'} />
+      <View
+        style={[styles.header, { borderBottomColor: palette.border, paddingTop: insets.top + 10 }]}
+      >
         <View style={styles.flex1}>
           <Text
             accessibilityRole="header"
@@ -2353,37 +2373,6 @@ function MobileShell() {
 
         {activeTab === 'transactions' && (
           <View style={styles.flex1}>
-            <View style={[styles.chipRow, { flexDirection: 'row', gap: 6, marginBottom: 8 }]}>
-              <Chip
-                label="Ledger"
-                selected={txSubView === 'ledger'}
-                onPress={() => setTxSubView('ledger')}
-                palette={palette}
-                fontScale={fontScale}
-              />
-              <Chip
-                label={`Trash (${(trashQuery.data ?? []).length})`}
-                selected={txSubView === 'trash'}
-                onPress={() => setTxSubView('trash')}
-                palette={palette}
-                fontScale={fontScale}
-              />
-              <Chip
-                label="Activity (30d)"
-                selected={txSubView === 'activity'}
-                onPress={() => setTxSubView('activity')}
-                palette={palette}
-                fontScale={fontScale}
-              />
-              <Chip
-                label="Split"
-                selected={false}
-                onPress={() => setSplitModalOpen(true)}
-                palette={palette}
-                fontScale={fontScale}
-              />
-            </View>
-
             {txSubView === 'trash' ? (
               <ScrollView contentContainerStyle={styles.scrollContent}>
                 {(trashQuery.data ?? []).length === 0 ? (
@@ -2568,12 +2557,28 @@ function MobileShell() {
                   />
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="Split transaction"
+                    onPress={() => setSplitModalOpen(true)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: palette.surfaceMuted,
+                        borderColor: palette.border,
+                        marginRight: 0,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: palette.text, fontWeight: '600' }}>Split</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
                     onPress={() => setFiltersOpen((prev) => !prev)}
                     style={[
                       styles.chip,
                       {
                         backgroundColor: filtersOpen ? palette.primary : palette.surfaceMuted,
                         borderColor: palette.border,
+                        marginRight: 0,
                       },
                     ]}
                   >
@@ -4879,7 +4884,11 @@ function MobileShell() {
         accessibilityLabel="Primary navigation"
         style={[
           styles.bottomNav,
-          { backgroundColor: palette.surface, borderTopColor: palette.border },
+          {
+            backgroundColor: palette.surface,
+            borderTopColor: palette.border,
+            paddingBottom: Math.max(insets.bottom, 8) + 6,
+          },
         ]}
       >
         {PRIMARY_TABS.map((tab) => {
@@ -4909,10 +4918,12 @@ function MobileShell() {
               ]}
             >
               <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
                 style={{
                   color: active ? palette.primary : palette.textMuted,
                   fontWeight: active ? '800' : '600',
-                  fontSize: 12 * fontScale,
+                  fontSize: 11 * Math.min(fontScale, 1.15),
                 }}
                 numberOfLines={1}
               >
@@ -4928,7 +4939,13 @@ function MobileShell() {
       <Modal visible={quickAddOpen} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <ScrollView
-            contentContainerStyle={[styles.sheet, { backgroundColor: palette.surface }]}
+            contentContainerStyle={[
+              styles.sheet,
+              {
+                backgroundColor: palette.surface,
+                paddingBottom: Math.max(insets.bottom, 20) + 14,
+              },
+            ]}
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.rowBetween}>
@@ -5510,23 +5527,18 @@ function MobileShell() {
         </View>
       </Modal>
 
-      {/* One-handed thumb-zone Quick Add FAB (E-11) */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Thumb Quick Add"
-        onPress={() => {
-          triggerHaptic();
-          openAddModal();
-        }}
-        style={[styles.fab, { backgroundColor: palette.primary }]}
-      >
-        <Text style={{ color: palette.primaryText, fontSize: 24, fontWeight: '700' }}>+</Text>
-      </Pressable>
-
       {/* Mobile Quick Actions & Shortcuts Cheat Sheet Modal (E-10) */}
       <Modal visible={helpModalOpen} animationType="fade" transparent>
         <View style={styles.modalBackdrop}>
-          <View style={[styles.sheet, { backgroundColor: palette.surface }]}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: palette.surface,
+                paddingBottom: Math.max(insets.bottom, 20) + 14,
+              },
+            ]}
+          >
             <View style={styles.rowBetween}>
               <Text style={[styles.title, { color: palette.text }]}>Quick Actions & Gestures</Text>
               <Pressable accessibilityRole="button" onPress={() => setHelpModalOpen(false)}>
@@ -5543,7 +5555,7 @@ function MobileShell() {
               • Pull Down on Home or Transactions → Sync Now
             </Text>
             <Text style={{ color: palette.textMuted, fontSize: 13 }}>
-              • Bottom-right + button → One-handed Quick Add
+              • Top-right + Add button → Quick Add
             </Text>
             <View style={[styles.inlineRow, { marginTop: 10, flexWrap: 'wrap' }]}>
               <Pressable
@@ -5615,7 +5627,7 @@ function MobileShell() {
 }
 
 /** Root Expo React Native application component. */
-export function MobileApp() {
+function MobileAppInner() {
   const [bridge, setBridge] = useState<TallyoClientBridge | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [initStage, setInitStage] = useState('Opening local storage');
@@ -5664,7 +5676,11 @@ export function MobileApp() {
 
   if (initError) {
     return (
-      <SafeAreaView style={[styles.loading, { backgroundColor: '#1a120e', paddingHorizontal: 24 }]}>
+      <SafeAreaView
+        edges={['top', 'bottom', 'left', 'right']}
+        style={[styles.loading, { backgroundColor: '#1a120e', paddingHorizontal: 24 }]}
+      >
+        <StatusBar barStyle="light-content" />
         <View
           style={{
             width: '100%',
@@ -5741,7 +5757,11 @@ export function MobileApp() {
 
   if (!bridge) {
     return (
-      <SafeAreaView style={[styles.loading, { backgroundColor: '#1a120e', paddingHorizontal: 24 }]}>
+      <SafeAreaView
+        edges={['top', 'bottom', 'left', 'right']}
+        style={[styles.loading, { backgroundColor: '#1a120e', paddingHorizontal: 24 }]}
+      >
+        <StatusBar barStyle="light-content" />
         <Text style={{ color: '#f4eadb', fontSize: 16, fontWeight: '600' }}>
           Initializing Tallyo...
         </Text>
@@ -5758,6 +5778,15 @@ export function MobileApp() {
         </TallyoBridgeProvider>
       </QueryClientProvider>
     </ShareIntentProvider>
+  );
+}
+
+/** Root Expo React Native application component. */
+export function MobileApp() {
+  return (
+    <SafeAreaProvider>
+      <MobileAppInner />
+    </SafeAreaProvider>
   );
 }
 
@@ -5805,12 +5834,12 @@ const styles = StyleSheet.create({
   },
   bottomTabBtn: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 50,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
   touchChipBtn: {
     minHeight: 44,
@@ -5839,7 +5868,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   body: { flex: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 0 },
-  scrollContent: { paddingBottom: 96 },
+  scrollContent: { paddingBottom: 32 },
   card: { padding: 16, borderRadius: 14, borderWidth: 1, marginBottom: 14 },
   rowCard: {
     flexDirection: 'row',
@@ -5901,16 +5930,5 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     gap: 10,
-  },
-  fab: {
-    position: 'absolute',
-    right: 18,
-    bottom: 82,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
   },
 });

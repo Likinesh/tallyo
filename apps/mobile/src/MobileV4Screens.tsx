@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addDismissedHousingReconciliationId,
@@ -1563,6 +1564,7 @@ export function MobileSplitModal(props: {
   onError: (err: unknown) => void;
 }) {
   const { palette } = props;
+  const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const [merchant, setMerchant] = useState('');
   const [totalRupees, setTotalRupees] = useState('');
@@ -1579,7 +1581,12 @@ export function MobileSplitModal(props: {
   return (
     <Modal visible={props.visible} animationType="slide" transparent onRequestClose={props.onClose}>
       <View style={s.backdrop}>
-        <View style={[s.sheet, { backgroundColor: palette.surface }]}>
+        <View
+          style={[
+            s.sheet,
+            { backgroundColor: palette.surface, paddingBottom: Math.max(insets.bottom, 20) + 14 },
+          ]}
+        >
           <View style={s.rowBetween}>
             <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 }}>
               Split Transaction
