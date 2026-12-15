@@ -965,7 +965,15 @@ function MobileShell() {
   const effectiveCsvAccountId = csvAccountId || accounts[0]?.id || '';
 
   function reportError(err: unknown) {
-    setStatusMessage(sanitizeErrorForReporting(err).message);
+    const safeMsg = sanitizeErrorForReporting(err).message;
+    if (safeMsg.startsWith('Failed query:')) {
+      console.warn('Database operation failed:', safeMsg);
+      setStatusMessage(
+        'A local database write failed while saving a synced record. Please tap Sync Now or check Diagnostics.',
+      );
+      return;
+    }
+    setStatusMessage(safeMsg);
   }
 
   function openAddModal() {
@@ -2085,16 +2093,26 @@ function MobileShell() {
           style={[
             styles.card,
             styles.rowBetween,
-            { backgroundColor: palette.surface, borderColor: palette.border, margin: 12 },
+            {
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              marginHorizontal: 12,
+              marginTop: 10,
+              marginBottom: 4,
+              maxHeight: 120,
+              alignItems: 'flex-start',
+            },
           ]}
         >
-          <Text style={[styles.flex1, { color: palette.text, fontSize: 13 * fontScale }]}>
-            {statusMessage}
-          </Text>
-          <Pressable accessibilityRole="button" onPress={() => setStatusMessage(null)}>
-            <Text style={{ color: palette.primary, fontWeight: '600', marginLeft: 8 }}>
-              Dismiss
-            </Text>
+          <ScrollView style={styles.flex1} nestedScrollEnabled>
+            <Text style={{ color: palette.text, fontSize: 13 * fontScale }}>{statusMessage}</Text>
+          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setStatusMessage(null)}
+            style={{ paddingVertical: 4, paddingLeft: 10 }}
+          >
+            <Text style={{ color: palette.primary, fontWeight: '600' }}>Dismiss</Text>
           </Pressable>
         </View>
       ) : null}

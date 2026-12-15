@@ -774,4 +774,111 @@ describe('SQLite repositories and change_log invariants', () => {
       await conn.close();
     }
   });
+
+  it('remaps retired categories and handles out-of-order/dangling FKs during applyRemoteChanges', async () => {
+    const conn = await openNodeSqliteConnection(':memory:');
+    try {
+      const repos = makeContext(conn);
+      const retiredCatId = '0192f0c4-0000-7000-8000-000000000314'; // retired Food -> 0315
+      const survivingCatId = '0192f0c4-0000-7000-8000-000000000315';
+      const remoteAccId = '0192f0c4-0000-7000-8000-000000008881';
+      const missingAccId = '0192f0c4-0000-7000-8000-000000008882';
+      const deviceId = '0192f0c4-0000-7000-8000-000000000002';
+
+      const res = await applyRemoteChanges(conn.db, [
+        // 1. Transaction arrives BEFORE account and references a retired pre-0007 category
+        {
+          table: 'transactions',
+          rowId: '0192f0c4-0000-7000-8000-000000009001',
+          op: 'upsert',
+          version: 4,
+          updatedAt: 1765999000000,
+          deviceId,
+          data: {
+            accountId: remoteAccId,
+            categoryId: retiredCatId,
+            amountMinor: -126000,
+            currency: 'INR',
+            occurredOn: '2026-11-18',
+            merchant: 'Cyber Hub Hotel',
+            note: 'Office Party',
+            source: 'import',
+            recurringRuleId: '0192f0c4-0000-7000-8000-000000007777',
+          },
+        },
+        // 2. Transaction references an account not present in this batch & missing category
+        {
+          table: 'transactions',
+          rowId: '0192f0c4-0000-7000-8000-000000009002',
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765999001000,
+          deviceId,
+          data: {
+            accountId: missingAccId,
+            categoryId: '0192f0c4-0000-7000-8000-000000009991',
+            amountMinor: -5000,
+            currency: 'INR',
+            occurredOn: '2026-11-19',
+            merchant: 'Orphan Cat Shop',
+            source: 'manual',
+          },
+        },
+        // 3. Account arrives AFTER transactions in the batch
+        {
+          table: 'accounts',
+          rowId: remoteAccId,
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765998000000,
+          deviceId,
+          data: { name: 'Remote Primary', type: 'bank', currency: 'INR', openingBalanceMinor: 0 },
+        },
+        // 4. Legacy retired category upsert should be skipped (never resurrect)
+        {
+          table: 'categories',
+          rowId: retiredCatId,
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765998000000,
+          deviceId,
+          data: {
+            name: 'Old Lunch',
+            parentId: '0192f0c4-0000-7000-8000-000000000101',
+            kind: 'expense',
+          },
+        },
+        // 5. Budget referencing retired category should remap cleanly
+        {
+          table: 'budgets',
+          rowId: '0192f0c4-0000-7000-8000-000000009003',
+          op: 'upsert',
+          version: 1,
+          updatedAt: 1765999002000,
+          deviceId,
+          data: { categoryId: retiredCatId, month: '2026-11', limitMinor: 500000, rollover: false },
+        },
+      ]);
+
+      expect(res.applied).toBe(4);
+      expect(res.skipped).toBe(1);
+
+      const tx1 = await repos.transactions.getById('0192f0c4-0000-7000-8000-000000009001');
+      expect(tx1?.categoryId).toBe(survivingCatId);
+      expect(tx1?.recurringRuleId).toBeNull();
+      expect((await repos.accounts.getById(remoteAccId))?.name).toBe('Remote Primary');
+
+      const tx2 = await repos.transactions.getById('0192f0c4-0000-7000-8000-000000009002');
+      expect(tx2?.categoryId).toBeNull();
+      expect((await repos.accounts.getById(missingAccId))?.name).toBe('Synced Account');
+
+      const retiredCat = (await repos.categories.list()).find((c) => c.id === retiredCatId);
+      expect(retiredCat).toBeUndefined();
+
+      const novBudgets = await repos.budgets.listProgressByMonth('2026-11');
+      expect(novBudgets[0]?.categoryId).toBe(survivingCatId);
+    } finally {
+      await conn.close();
+    }
+  });
 });
