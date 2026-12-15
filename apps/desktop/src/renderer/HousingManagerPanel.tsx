@@ -14,11 +14,12 @@ import {
   toMonthKey,
 } from '@tallyo/core';
 import type { HousingChargeCalculation } from '@tallyo/core';
-import type {
-  HousingAgreement,
-  HousingBillItem,
-  HousingChargeDefinition,
-  TallyoClientBridge,
+import {
+  toHousingAgreementWriteInput,
+  type HousingAgreement,
+  type HousingBillItem,
+  type HousingChargeDefinition,
+  type TallyoClientBridge,
 } from '@tallyo/ui';
 
 type Section = 'overview' | 'bills' | 'deposits';
@@ -297,14 +298,16 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
     setError('');
     setNotice('');
     try {
-      await api.updateAgreement(agreement.id, {
-        ...agreement,
-        propertyName: editPropName.trim(),
-        occupancyType: editOccupancyType,
-        status: editAgreementStatus,
-        monthlyRentMinor: moneyInputToMinor(editAgreementRent),
-        notes: editAgreementNotes.trim() || null,
-      });
+      await api.updateAgreement(
+        agreement.id,
+        toHousingAgreementWriteInput(agreement, {
+          propertyName: editPropName.trim(),
+          occupancyType: editOccupancyType,
+          status: editAgreementStatus,
+          monthlyRentMinor: moneyInputToMinor(editAgreementRent),
+          notes: editAgreementNotes.trim() || null,
+        }),
+      );
       setEditingAgreement(false);
       setNotice('Agreement updated.');
       await refreshHousing();
@@ -636,23 +639,25 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
             : selectedMode === 'custom'
               ? 'custom_day'
               : 'month_end';
-      await api.updateAgreement(agreement.id, {
-        ...agreement,
-        billingCycleMode: selectedMode,
-        billingCycleConfirmed: selectedMode !== 'unconfigured',
-        billingIssueTiming: timing,
-        billingIssueDay:
-          selectedMode === 'custom'
-            ? Number(issue?.value ?? 0)
-            : selectedMode === 'month_start_previous_utilities'
-              ? 1
-              : null,
-        defaultDueAfterDays: dueAfter?.value ? Number(dueAfter.value) : null,
-        meteredPeriodOffsetMonths:
-          selectedMode === 'month_start_previous_utilities'
-            ? -1
-            : agreement.meteredPeriodOffsetMonths,
-      });
+      await api.updateAgreement(
+        agreement.id,
+        toHousingAgreementWriteInput(agreement, {
+          billingCycleMode: selectedMode,
+          billingCycleConfirmed: selectedMode !== 'unconfigured',
+          billingIssueTiming: timing,
+          billingIssueDay:
+            selectedMode === 'custom'
+              ? Number(issue?.value ?? 0)
+              : selectedMode === 'month_start_previous_utilities'
+                ? 1
+                : null,
+          defaultDueAfterDays: dueAfter?.value ? Number(dueAfter.value) : null,
+          meteredPeriodOffsetMonths:
+            selectedMode === 'month_start_previous_utilities'
+              ? -1
+              : agreement.meteredPeriodOffsetMonths,
+        }),
+      );
       setNotice('Billing convention updated. Existing issued bills are unchanged.');
       await refreshHousing();
     } catch (saveError) {

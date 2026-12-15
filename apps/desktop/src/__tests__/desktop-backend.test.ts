@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryKeychainProvider } from '@tallyo/db/node';
+import { toHousingAgreementWriteInput } from '@tallyo/ui';
 import { createDesktopBackendService, resolveUserVaultTarget } from '../main/bridge-service.js';
 import {
   PACKAGED_RENDERER_URL,
@@ -258,6 +259,24 @@ describe('DesktopBackendService', () => {
 
       const presetRes = await service.housing.importRecommendedAgreements?.();
       expect(presetRes?.createdCount).toBe(2);
+      const agreements = await service.housing.listAgreements();
+      const firstAgreement = agreements[0];
+      expect(firstAgreement).toBeDefined();
+      if (firstAgreement) {
+        const writeInput = toHousingAgreementWriteInput(firstAgreement, {
+          propertyName: `${firstAgreement.propertyName} Updated`,
+          monthlyRentMinor: 1250000,
+        });
+        expect(() =>
+          parseIpcArguments(IPC_CHANNELS.HOUSING_AGREEMENT_UPDATE, [firstAgreement.id, writeInput]),
+        ).not.toThrow();
+        const updatedAgreement = await service.housing.updateAgreement(
+          firstAgreement.id,
+          writeInput,
+        );
+        expect(updatedAgreement.propertyName).toBe(`${firstAgreement.propertyName} Updated`);
+        expect(updatedAgreement.monthlyRentMinor).toBe(1250000);
+      }
 
       const cashflow = await service.reports.getCashflow?.('2026-12');
       expect(cashflow?.month).toBe('2026-12');

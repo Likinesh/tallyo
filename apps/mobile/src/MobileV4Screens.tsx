@@ -12,7 +12,12 @@ import {
   type FinancialCalendarEvent,
   type RecurringFrequency,
 } from '@tallyo/core';
-import type { HousingAgreement, HousingChargeDefinition, TallyoClientBridge } from '@tallyo/ui';
+import {
+  toHousingAgreementWriteInput,
+  type HousingAgreement,
+  type HousingChargeDefinition,
+  type TallyoClientBridge,
+} from '@tallyo/ui';
 
 type Palette = {
   bg: string;
@@ -365,14 +370,16 @@ export function MobileHousingScreen(props: {
                     onPress={async () => {
                       if (!editPropName.trim()) return;
                       try {
-                        await housing.updateAgreement(activeAgreement.id, {
-                          ...activeAgreement,
-                          propertyName: editPropName.trim(),
-                          occupancyType: editOccupancyType,
-                          monthlyRentMinor: editAgreementRent.trim()
-                            ? parseMoney(editAgreementRent)
-                            : 0,
-                        });
+                        await housing.updateAgreement(
+                          activeAgreement.id,
+                          toHousingAgreementWriteInput(activeAgreement, {
+                            propertyName: editPropName.trim(),
+                            occupancyType: editOccupancyType,
+                            monthlyRentMinor: editAgreementRent.trim()
+                              ? parseMoney(editAgreementRent)
+                              : 0,
+                          }),
+                        );
                         setEditingAgreement(false);
                         await refreshHousing();
                         props.onStatus('Agreement updated.');
@@ -397,14 +404,16 @@ export function MobileHousingScreen(props: {
                 accessibilityRole="button"
                 onPress={async () => {
                   try {
-                    await housing.updateAgreement(activeAgreement.id, {
-                      ...activeAgreement,
-                      billingCycleMode:
-                        activeAgreement.billingCycleMode === 'unconfigured'
-                          ? 'month_start_previous_utilities'
-                          : activeAgreement.billingCycleMode,
-                      billingCycleConfirmed: true,
-                    });
+                    await housing.updateAgreement(
+                      activeAgreement.id,
+                      toHousingAgreementWriteInput(activeAgreement, {
+                        billingCycleMode:
+                          activeAgreement.billingCycleMode === 'unconfigured'
+                            ? 'month_start_previous_utilities'
+                            : activeAgreement.billingCycleMode,
+                        billingCycleConfirmed: true,
+                      }),
+                    );
                     await qc.invalidateQueries({ queryKey: ['housing-agreements'] });
                     props.onStatus('Billing cycle confirmed for draft bill generation.');
                   } catch (err) {

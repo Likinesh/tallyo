@@ -78,6 +78,40 @@ export interface HousingAgreement {
   currency: string;
   notes: string | null;
 }
+
+/** Pick only writable agreement fields accepted by strict IPC create/update schemas. */
+export function toHousingAgreementWriteInput(
+  existing: HousingAgreement,
+  overrides: Partial<Omit<HousingAgreement, 'id'>> = {},
+): Omit<HousingAgreement, 'id'> {
+  return {
+    propertyName: overrides.propertyName ?? existing.propertyName,
+    address: overrides.address !== undefined ? overrides.address : existing.address,
+    occupancyType: overrides.occupancyType ?? existing.occupancyType,
+    status: overrides.status ?? existing.status,
+    startOn: overrides.startOn !== undefined ? overrides.startOn : existing.startOn,
+    endOn: overrides.endOn !== undefined ? overrides.endOn : existing.endOn,
+    rentDueDay: overrides.rentDueDay !== undefined ? overrides.rentDueDay : existing.rentDueDay,
+    billingCycleMode: overrides.billingCycleMode ?? existing.billingCycleMode,
+    billingCycleConfirmed: overrides.billingCycleConfirmed ?? existing.billingCycleConfirmed,
+    billingIssueTiming: overrides.billingIssueTiming ?? existing.billingIssueTiming,
+    billingIssueDay:
+      overrides.billingIssueDay !== undefined
+        ? overrides.billingIssueDay
+        : existing.billingIssueDay,
+    rentPeriodOffsetMonths: overrides.rentPeriodOffsetMonths ?? existing.rentPeriodOffsetMonths,
+    meteredPeriodOffsetMonths:
+      overrides.meteredPeriodOffsetMonths ?? existing.meteredPeriodOffsetMonths,
+    defaultDueAfterDays:
+      overrides.defaultDueAfterDays !== undefined
+        ? overrides.defaultDueAfterDays
+        : existing.defaultDueAfterDays,
+    monthlyRentMinor: overrides.monthlyRentMinor ?? existing.monthlyRentMinor,
+    securityDepositDueMinor: overrides.securityDepositDueMinor ?? existing.securityDepositDueMinor,
+    currency: overrides.currency ?? existing.currency,
+    notes: overrides.notes !== undefined ? overrides.notes : existing.notes,
+  };
+}
 export interface HousingChargeDefinition {
   id: string;
   agreementId: string;
