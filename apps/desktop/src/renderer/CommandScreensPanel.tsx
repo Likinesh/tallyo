@@ -854,9 +854,7 @@ export function LegacyMigrationPanel(props: {
       </div>
 
       <div className="card space-y-2" aria-label="Historical Housing Reconciliation Queue">
-        <h3 className="font-semibold text-ink">
-          Gurugram 1RK Historical Reconciliation Queue (06d)
-        </h3>
+        <h3 className="font-semibold text-ink">Gurugram 1RK Historical Reconciliation Queue</h3>
         <p className="text-xs text-ink-muted">
           Combined historical rent + utility payments preserved for explicit line allocation after
           billing confirmation.

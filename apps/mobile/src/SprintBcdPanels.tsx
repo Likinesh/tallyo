@@ -262,7 +262,7 @@ export function MobileInboxTab(props: {
   }
 
   return (
-    <ScrollView>
+    <ScrollView contentContainerStyle={styles.scrollContent}>
       <View
         style={[
           styles.card,
@@ -270,7 +270,7 @@ export function MobileInboxTab(props: {
         ]}
       >
         <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 4 }}>
-          SMS / UPI / Share Capture (F-02, F-03)
+          SMS / UPI / Share Capture
         </Text>
         <Text style={{ color: props.palette.textMuted, fontSize: 11, marginBottom: 8 }}>
           Parses locally on device. Raw message text is never stored.
@@ -537,7 +537,7 @@ export function MobileSubscriptionManager(props: {
       ]}
     >
       <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 8 }}>
-        Subscription Manager (F-16)
+        Subscription Manager
       </Text>
       {props.detections.length === 0 ? (
         <Text style={{ color: props.palette.textMuted, fontSize: 12 }}>
@@ -670,7 +670,7 @@ export function MobileUnderstandActSection(props: {
         ]}
       >
         <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 4 }}>
-          Spending Trends (F-14)
+          Spending Trends
         </Text>
         <Text style={{ color: props.palette.textMuted, fontSize: 12, marginBottom: 6 }}>
           No-spend streak: {trends.noSpendStreakDays} days
@@ -696,7 +696,7 @@ export function MobileUnderstandActSection(props: {
         ]}
       >
         <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 4 }}>
-          Weekly Digest (F-10)
+          Weekly Digest
         </Text>
         <Text style={{ color: props.palette.text, fontSize: 13 }}>
           Last 7d: {formatMoney(digest.thisWeekSpentMinor)} · Prior 7d:{' '}
@@ -751,7 +751,7 @@ export function MobileUnderstandActSection(props: {
         ]}
       >
         <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 6 }}>
-          Ask Tallyo Search (F-11)
+          Ask Tallyo Search
         </Text>
         <View style={styles.inlineRow}>
           <TextInput
@@ -810,7 +810,7 @@ export function MobileUnderstandActSection(props: {
           ]}
         >
           <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 6 }}>
-            Budget Suggestions (3m Median, F-12)
+            Budget Suggestions (3m Median)
           </Text>
           {suggestions.slice(0, 3).map((s) => (
             <View key={s.categoryId} style={[styles.rowBetween, { marginBottom: 6 }]}>
@@ -886,7 +886,7 @@ export function MobileTrustSettingsSection(props: {
         <View style={styles.rowBetween}>
           <View style={{ flex: 1, paddingRight: 12 }}>
             <Text style={{ color: props.palette.text, fontWeight: '700' }}>
-              Local Notifications (F-15)
+              Local Notifications
             </Text>
             <Text style={{ color: props.palette.textMuted, fontSize: 11 }}>
               Generic reminders only; no amounts or merchants.
@@ -930,7 +930,7 @@ export function MobileTrustSettingsSection(props: {
         ]}
       >
         <Text style={{ color: props.palette.text, fontWeight: '700' }}>
-          Backup Health &amp; Test Restore (F-18)
+          Backup Health &amp; Test Restore
         </Text>
         <Text
           style={{
@@ -974,7 +974,7 @@ export function MobileTrustSettingsSection(props: {
       >
         <View style={[styles.rowBetween, { marginBottom: 8 }]}>
           <Text style={{ color: props.palette.text, fontWeight: '700' }}>
-            App Lock &amp; Motion (F-19)
+            App Lock &amp; Motion
           </Text>
           <Switch
             accessibilityLabel="Enable UI animations"
@@ -1050,7 +1050,7 @@ export function MobileTrustSettingsSection(props: {
         ]}
       >
         <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 4 }}>
-          Devices &amp; Sync Health (F-20, F-21)
+          Devices &amp; Sync Health
         </Text>
         <Text style={{ color: props.palette.textMuted, fontSize: 12, marginBottom: 6 }}>
           Status: {syncStatus.data?.status ?? 'offline'} · Pending:{' '}
@@ -1109,10 +1109,25 @@ export function MobileTrustSettingsSection(props: {
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 14, borderRadius: 12, borderWidth: 1, marginBottom: 12 },
-  input: { borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 8 },
-  inlineRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 4 },
+  scrollContent: { paddingBottom: 96 },
+  card: { padding: 16, borderRadius: 14, borderWidth: 1, marginBottom: 14 },
+  input: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  inlineRow: { flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  primaryBtn: { borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  primaryBtn: {
+    minHeight: 44,
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   lockScreen: { flex: 1, justifyContent: 'center', padding: 20 },
 });

@@ -362,9 +362,7 @@ export function InboxAndDropPanel({
 
       <div className="card space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-ink">
-            Parse Bank / UPI Alert Locally (F-02 Privacy Filter)
-          </h3>
+          <h3 className="text-sm font-semibold text-ink">Parse Bank / UPI Alert Locally</h3>
           <span className="text-xs text-ink-muted">Raw alert text is never stored</span>
         </div>
         <div className="flex gap-2">

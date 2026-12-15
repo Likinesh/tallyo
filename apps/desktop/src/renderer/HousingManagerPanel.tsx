@@ -912,7 +912,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
               }
             }}
           >
-            Import 06 Presets
+            Import Sample Presets
           </button>
           <button
             type="button"

@@ -1356,7 +1356,7 @@ export function DesktopApp() {
         {/* Sidebar */}
         <aside
           aria-label="Primary Navigation"
-          className="tallyo-sidebar flex h-full w-60 shrink-0 flex-col overflow-hidden border-r border-line-subtle bg-surface p-4"
+          className="tallyo-sidebar flex h-full w-64 shrink-0 flex-col overflow-hidden border-r border-line-subtle bg-surface p-5"
         >
           <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
             <div>
@@ -1381,7 +1381,7 @@ export function DesktopApp() {
             + Add Transaction
           </button>
 
-          <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+          <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
             {PRIMARY_TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -1465,11 +1465,11 @@ export function DesktopApp() {
 
         {/* Main content */}
         <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1200px] p-6">
+          <div className="mx-auto w-full max-w-[1240px] px-8 py-7">
             {statusBanner ? (
               <div
                 role="status"
-                className="mb-4 flex items-center justify-between rounded-lg border border-accent/40 bg-raised px-4 py-2 text-sm text-ink"
+                className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-accent/40 bg-raised px-5 py-3 text-sm text-ink"
               >
                 <span>{statusBanner}</span>
                 <button
@@ -1798,18 +1798,18 @@ export function DesktopApp() {
             )}
 
             {currentPrimaryTab === 'transactions' && (
-              <section className="space-y-4" aria-label="Transactions">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-3">
+              <section className="space-y-6" aria-label="Transactions">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
+                  <div className="flex flex-wrap items-center gap-4">
                     <h2 className="text-2xl font-bold">Activity</h2>
-                    <div className="flex flex-wrap rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                    <div className="flex flex-wrap gap-1 rounded-xl border border-line-subtle bg-raised p-1 text-xs">
                       <button
                         type="button"
                         onClick={() => setTxSubView('ledger')}
-                        className={`rounded-md px-2.5 py-1 font-medium ${
+                        className={`rounded-lg px-3.5 py-2 font-medium ${
                           txSubView === 'ledger'
                             ? 'bg-accent text-base font-semibold'
-                            : 'text-ink-2'
+                            : 'text-ink-2 hover:text-ink'
                         }`}
                       >
                         Ledger
@@ -1817,8 +1817,10 @@ export function DesktopApp() {
                       <button
                         type="button"
                         onClick={() => setTxSubView('inbox')}
-                        className={`rounded-md px-2.5 py-1 font-medium ${
-                          txSubView === 'inbox' ? 'bg-accent text-base font-semibold' : 'text-ink-2'
+                        className={`rounded-lg px-3.5 py-2 font-medium ${
+                          txSubView === 'inbox'
+                            ? 'bg-accent text-base font-semibold'
+                            : 'text-ink-2 hover:text-ink'
                         }`}
                       >
                         Inbox{inboxItems.length > 0 ? ` (${inboxItems.length})` : ''}
@@ -1826,10 +1828,10 @@ export function DesktopApp() {
                       <button
                         type="button"
                         onClick={() => setTxSubView('breakdown')}
-                        className={`rounded-md px-2.5 py-1 font-medium ${
+                        className={`rounded-lg px-3.5 py-2 font-medium ${
                           txSubView === 'breakdown'
                             ? 'bg-accent text-base font-semibold'
-                            : 'text-ink-2'
+                            : 'text-ink-2 hover:text-ink'
                         }`}
                       >
                         Monthly Breakdown
@@ -1837,8 +1839,10 @@ export function DesktopApp() {
                       <button
                         type="button"
                         onClick={() => setTxSubView('trash')}
-                        className={`rounded-md px-2.5 py-1 font-medium ${
-                          txSubView === 'trash' ? 'bg-accent text-base font-semibold' : 'text-ink-2'
+                        className={`rounded-lg px-3.5 py-2 font-medium ${
+                          txSubView === 'trash'
+                            ? 'bg-accent text-base font-semibold'
+                            : 'text-ink-2 hover:text-ink'
                         }`}
                       >
                         Trash ({(trashQuery.data ?? []).length})
@@ -1846,10 +1850,10 @@ export function DesktopApp() {
                       <button
                         type="button"
                         onClick={() => setTxSubView('activity')}
-                        className={`rounded-md px-2.5 py-1 font-medium ${
+                        className={`rounded-lg px-3.5 py-2 font-medium ${
                           txSubView === 'activity'
                             ? 'bg-accent text-base font-semibold'
-                            : 'text-ink-2'
+                            : 'text-ink-2 hover:text-ink'
                         }`}
                       >
                         Activity (30d)
@@ -2007,7 +2011,7 @@ export function DesktopApp() {
                         {(activityQuery.data ?? []).map((entry) => (
                           <div
                             key={entry.seq}
-                            className="grid min-h-10 grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 border-b border-line-subtle px-1 py-2"
+                            className="grid min-h-11 grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 border-b border-line-subtle px-3 py-2.5"
                           >
                             <span className="min-w-0 truncate">
                               <span className="mr-2 rounded bg-raised px-1.5 py-0.5 font-mono uppercase text-accent-text">
@@ -2028,12 +2032,12 @@ export function DesktopApp() {
 
                 {txSubView === 'ledger' ? (
                   <>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-ink-muted">Saved Views:</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-ink-muted">Saved Views:</span>
                       <button
                         type="button"
                         onClick={() => applySavedFilterView(null)}
-                        className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
                           activeSavedViewId === 'all'
                             ? 'border-accent bg-accent-muted text-accent-text'
                             : 'border-line-subtle bg-raised text-ink-2'
@@ -2048,7 +2052,7 @@ export function DesktopApp() {
                             <button
                               type="button"
                               onClick={() => applySavedFilterView(v)}
-                              className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                              className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
                                 activeSavedViewId === v.id
                                   ? 'border-accent bg-accent-muted text-accent-text'
                                   : 'border-line-subtle bg-raised text-ink-2'
@@ -2625,9 +2629,9 @@ export function DesktopApp() {
 
             {currentPrimaryTab === 'budgets' && (
               <section className="space-y-6" aria-label="Plan">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
                   <h2 className="text-2xl font-bold text-ink">Plan</h2>
-                  <div className="flex flex-wrap rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                  <div className="flex flex-wrap gap-1 rounded-xl border border-line-subtle bg-raised p-1 text-xs">
                     {(
                       [
                         ['budgets', 'Budgets & Recurring'],
@@ -2641,8 +2645,10 @@ export function DesktopApp() {
                         key={id}
                         type="button"
                         onClick={() => setPlanSubView(id)}
-                        className={`rounded-md px-2.5 py-1 font-medium ${
-                          planSubView === id ? 'bg-accent text-base font-semibold' : 'text-ink-2'
+                        className={`rounded-lg px-3.5 py-2 font-medium ${
+                          planSubView === id
+                            ? 'bg-accent text-base font-semibold'
+                            : 'text-ink-2 hover:text-ink'
                         }`}
                       >
                         {label}
@@ -3275,16 +3281,16 @@ export function DesktopApp() {
 
             {currentPrimaryTab === 'insights' && (
               <section className="space-y-6" aria-label="Insights and Chat">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
                   <h2 className="text-2xl font-bold text-ink">Insights</h2>
-                  <div className="flex rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                  <div className="flex flex-wrap gap-1 rounded-xl border border-line-subtle bg-raised p-1 text-xs">
                     <button
                       type="button"
                       onClick={() => setInsightsSubView('overview')}
-                      className={`rounded-md px-2.5 py-1 font-medium ${
+                      className={`rounded-lg px-3.5 py-2 font-medium ${
                         insightsSubView === 'overview'
                           ? 'bg-accent text-base font-semibold'
-                          : 'text-ink-2'
+                          : 'text-ink-2 hover:text-ink'
                       }`}
                     >
                       Summary &amp; Chat
@@ -3292,10 +3298,10 @@ export function DesktopApp() {
                     <button
                       type="button"
                       onClick={() => setInsightsSubView('alerts')}
-                      className={`rounded-md px-2.5 py-1 font-medium ${
+                      className={`rounded-lg px-3.5 py-2 font-medium ${
                         insightsSubView === 'alerts'
                           ? 'bg-accent text-base font-semibold'
-                          : 'text-ink-2'
+                          : 'text-ink-2 hover:text-ink'
                       }`}
                     >
                       Subscriptions &amp; Alerts
@@ -3562,9 +3568,9 @@ export function DesktopApp() {
 
             {currentPrimaryTab === 'settings' && (
               <section className="space-y-6" aria-label="Settings">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
                   <h2 className="text-2xl font-bold text-ink">Settings</h2>
-                  <div className="flex flex-wrap rounded-lg border border-line-subtle bg-raised p-0.5 text-xs">
+                  <div className="flex flex-wrap gap-1 rounded-xl border border-line-subtle bg-raised p-1 text-xs">
                     {(
                       [
                         ['accounts', 'Accounts & Categories'],
@@ -3576,10 +3582,10 @@ export function DesktopApp() {
                         key={id}
                         type="button"
                         onClick={() => setSettingsSubView(id)}
-                        className={`rounded-md px-2.5 py-1 font-medium ${
+                        className={`rounded-lg px-3.5 py-2 font-medium ${
                           settingsSubView === id
                             ? 'bg-accent text-base font-semibold'
-                            : 'text-ink-2'
+                            : 'text-ink-2 hover:text-ink'
                         }`}
                       >
                         {label}
@@ -3893,13 +3899,13 @@ export function DesktopApp() {
                           </p>
                         ) : null}
                       </div>
-                      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                         {categories
                           .filter((c) => !c.parentId)
                           .map((mainCat) => {
                             const subs = categories.filter((s) => s.parentId === mainCat.id);
                             return (
-                              <div key={mainCat.id} className="card space-y-2 p-4">
+                              <div key={mainCat.id} className="card space-y-3 p-5">
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-semibold text-ink">
                                     {mainCat.name}{' '}
@@ -4262,7 +4268,7 @@ export function DesktopApp() {
         >
           <form
             onSubmit={handleSaveTransaction}
-            className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-ink shadow-pop"
+            className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-ink shadow-pop sm:p-7"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-ink">

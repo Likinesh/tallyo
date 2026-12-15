@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Category, MerchantRule } from '@tallyo/core';
 import { useMerchantRules, useTallyoBridge } from '@tallyo/ui';
 import { useQueryClient } from '@tanstack/react-query';
+import { MobileCategoryPicker } from './MobileCategoryPicker';
 
 interface MobilePalette {
   surface: string;
@@ -72,31 +73,13 @@ export function MerchantRulesSection({
         onChangeText={setNewPattern}
         style={[styles.input, { borderColor: palette.border, color: palette.text }]}
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-        {categories.map((c) => (
-          <Pressable
-            key={c.id}
-            accessibilityRole="button"
-            onPress={() => setNewCategoryId(c.id)}
-            style={[
-              styles.chip,
-              {
-                backgroundColor: targetCatId === c.id ? palette.primary : palette.surfaceMuted,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={{
-                color: targetCatId === c.id ? palette.primaryText : palette.text,
-                fontSize: 12,
-              }}
-            >
-              {c.parentId ? `↳ ${c.name}` : c.name}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <MobileCategoryPicker
+        categories={categories}
+        value={targetCatId}
+        onChange={setNewCategoryId}
+        palette={palette}
+        label="Assign category"
+      />
       <Pressable
         accessibilityRole="button"
         onPress={async () => {
@@ -176,32 +159,13 @@ export function MerchantRulesSection({
                 onChangeText={setEditPattern}
                 style={[styles.input, { borderColor: palette.border, color: palette.text }]}
               />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                {categories.map((c) => (
-                  <Pressable
-                    key={c.id}
-                    accessibilityRole="button"
-                    onPress={() => setEditCategoryId(c.id)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor:
-                          editCategoryId === c.id ? palette.primary : palette.surface,
-                        borderColor: palette.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: editCategoryId === c.id ? palette.primaryText : palette.text,
-                        fontSize: 11,
-                      }}
-                    >
-                      {c.name}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <MobileCategoryPicker
+                categories={categories}
+                value={editCategoryId}
+                onChange={setEditCategoryId}
+                palette={palette}
+                label="Category"
+              />
               <View style={styles.inlineRow}>
                 <Pressable
                   accessibilityRole="button"
@@ -308,19 +272,35 @@ export function MerchantRulesSection({
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 16, borderRadius: 12, borderWidth: 1, marginBottom: 12 },
-  input: { borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 8 },
+  card: { padding: 16, borderRadius: 14, borderWidth: 1, marginBottom: 14 },
+  input: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
   flex1: { flex: 1 },
-  inlineRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 8 },
+  inlineRow: { flexDirection: 'row', gap: 10, alignItems: 'center', marginBottom: 10 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   chipRow: { flexDirection: 'row', marginVertical: 6 },
   chip: {
+    minHeight: 44,
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginRight: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginRight: 8,
+    justifyContent: 'center',
   },
-  primaryBtn: { borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10 },
-  ruleRow: { padding: 10, borderRadius: 8, borderWidth: 1, marginTop: 6 },
+  primaryBtn: {
+    minHeight: 44,
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ruleRow: { padding: 12, borderRadius: 10, borderWidth: 1, marginTop: 8 },
 });

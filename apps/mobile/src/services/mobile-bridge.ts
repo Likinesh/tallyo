@@ -458,6 +458,7 @@ export async function createMobileBridge(options: {
             const bills = await repos.housing.listBills(a.id);
             return bills.map((b) => ({
               id: b.id,
+              agreementId: a.id,
               propertyName: a.propertyName,
               billingMonth: b.billingMonth,
               invoiceOn: b.invoiceOn,

@@ -116,7 +116,7 @@ export function TrustSettingsPanel({
         aria-label="Local Notifications"
       >
         <div>
-          <h3 className="font-semibold text-ink">Local Notifications (F-15)</h3>
+          <h3 className="font-semibold text-ink">Local Notifications</h3>
           <p className="text-xs text-ink-muted">Generic reminders; no amounts or merchant names.</p>
         </div>
         <input
@@ -135,7 +135,7 @@ export function TrustSettingsPanel({
 
       <div className="card space-y-3" aria-label="Backup Health and Scheduled Backups">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-ink">Backup Health &amp; Test Restore (F-18)</h3>
+          <h3 className="font-semibold text-ink">Backup Health &amp; Test Restore</h3>
           <span className={`pill ${backupHealth.status === 'good' ? 'pill-gold' : 'pill-amber'}`}>
             {backupHealth.label}
           </span>
@@ -262,7 +262,7 @@ export function TrustSettingsPanel({
       <div className="card space-y-3" aria-label="App Lock Security">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="font-semibold text-ink">App Lock &amp; Appearance Motion (F-19)</h3>
+            <h3 className="font-semibold text-ink">App Lock &amp; Appearance Motion</h3>
             <p className="text-xs text-ink-muted">
               Locks on launch, idle timeout, or OS lock/sleep. Animations can be disabled anytime.
             </p>
@@ -338,7 +338,7 @@ export function TrustSettingsPanel({
 
       <div className="card space-y-3" aria-label="Devices and Sync Health">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-ink">Devices &amp; Sync Health (F-20, F-21)</h3>
+          <h3 className="font-semibold text-ink">Devices &amp; Sync Health</h3>
           <button
             type="button"
             onClick={() => {

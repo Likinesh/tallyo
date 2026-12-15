@@ -199,7 +199,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-card);
     box-shadow: var(--elev-card);
-    padding: 20px;
+    padding: 24px;
   }
 
   .tallyo-sidebar {
@@ -273,11 +273,12 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 36px;
-    padding: 0 14px;
+    min-height: 40px;
+    padding: 8px 16px;
     border-radius: var(--radius-control);
     font-weight: 600;
     font-size: 14px;
+    line-height: 1.2;
     transition:
       background 140ms ease-out,
       border-color 140ms ease-out,
@@ -321,9 +322,9 @@
   }
 
   .input {
-    height: 36px;
+    min-height: 40px;
     width: 100%;
-    padding: 0 12px;
+    padding: 8px 14px;
     background: var(--bg-raised);
     color: var(--text);
     border: 1px solid var(--border);
@@ -342,8 +343,8 @@
   .pill {
     display: inline-flex;
     align-items: center;
-    height: 22px;
-    padding: 0 8px;
+    min-height: 26px;
+    padding: 2px 10px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
@@ -367,8 +368,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 40px;
-    padding: 0 12px;
+    min-height: 44px;
+    padding: 10px 14px 10px 16px;
     border-radius: var(--radius-control);
     color: var(--text-2);
     position: relative;
@@ -385,9 +386,9 @@
   .nav-item[aria-current='page']::before {
     content: '';
     position: absolute;
-    left: -8px;
-    top: 8px;
-    bottom: 8px;
+    left: 4px;
+    top: 10px;
+    bottom: 10px;
     width: 3px;
     border-radius: 3px;
     background: var(--accent);

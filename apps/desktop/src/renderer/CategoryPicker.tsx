@@ -73,7 +73,7 @@ export function CategoryPicker({
     <div
       role="group"
       aria-label={label}
-      className={`space-y-2 rounded-lg border border-line-subtle bg-raised p-2.5 ${className}`.trim()}
+      className={`space-y-3 rounded-xl border border-line-subtle bg-raised p-3.5 ${className}`.trim()}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-ink-2">
@@ -84,7 +84,7 @@ export function CategoryPicker({
         </span>
       </div>
 
-      <div className="relative flex items-center gap-1.5">
+      <div className="relative flex items-center gap-2">
         <input
           type="search"
           aria-label={searchLabel}
@@ -99,7 +99,7 @@ export function CategoryPicker({
             type="button"
             onClick={() => setSearchQuery('')}
             aria-label={`Clear ${searchLabel}`}
-            className="btn btn-secondary px-2 py-1 text-xs"
+            className="btn btn-secondary px-3 py-1.5 text-xs"
           >
             Clear
           </button>
@@ -110,10 +110,10 @@ export function CategoryPicker({
         <div
           role="listbox"
           aria-label={`${label} search results`}
-          className="max-h-36 overflow-y-auto rounded-md border border-line-subtle bg-surface p-1 space-y-0.5"
+          className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-line-subtle bg-surface p-1.5"
         >
           {matches.length === 0 ? (
-            <div className="px-2 py-1.5 text-xs text-ink-muted">No matching categories found.</div>
+            <div className="px-3 py-2 text-xs text-ink-muted">No matching categories found.</div>
           ) : (
             matches.map((m) => {
               const isSelected = m.category.id === value;
@@ -122,7 +122,7 @@ export function CategoryPicker({
                   key={m.category.id}
                   type="button"
                   onClick={() => handleSelectSearchMatch(m.category.id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs ${
                     isSelected
                       ? 'bg-accent-muted font-semibold text-accent-text'
                       : 'text-ink hover:bg-raised'
@@ -140,7 +140,7 @@ export function CategoryPicker({
         </div>
       ) : null}
 
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           {!compact ? (
             <div className="text-[11px] font-medium text-ink-muted">1. Primary category</div>

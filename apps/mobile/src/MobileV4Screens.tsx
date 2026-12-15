@@ -9,8 +9,10 @@ import {
   toMonthKey,
   type Account,
   type Category,
+  type FinancialCalendarEvent,
+  type RecurringFrequency,
 } from '@tallyo/core';
-import type { TallyoClientBridge } from '@tallyo/ui';
+import type { HousingAgreement, HousingChargeDefinition, TallyoClientBridge } from '@tallyo/ui';
 
 type Palette = {
   bg: string;
@@ -46,6 +48,37 @@ export function MobileHousingScreen(props: {
   const [paymentRupees, setPaymentRupees] = useState('');
   const [paymentBillId, setPaymentBillId] = useState('');
 
+  // Agreement edit & delete state
+  const [editingAgreement, setEditingAgreement] = useState(false);
+  const [editPropName, setEditPropName] = useState('');
+  const [editOccupancyType, setEditOccupancyType] =
+    useState<HousingAgreement['occupancyType']>('rental');
+  const [editAgreementRent, setEditAgreementRent] = useState('');
+  const [confirmDeleteAgreement, setConfirmDeleteAgreement] = useState(false);
+
+  // Charge rate edit state
+  const [editingChargeId, setEditingChargeId] = useState<string | null>(null);
+  const [editChargeName, setEditChargeName] = useState('');
+  const [editChargeRate, setEditChargeRate] = useState('');
+
+  // Bill edit & draft items state
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [editBillInvoiceOn, setEditBillInvoiceOn] = useState('');
+  const [editBillDueOn, setEditBillDueOn] = useState('');
+  const [expandedDraftBillId, setExpandedDraftBillId] = useState<string | null>(null);
+
+  async function refreshHousing() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['housing-agreements'] }),
+      qc.invalidateQueries({ queryKey: ['housing-charges'] }),
+      qc.invalidateQueries({ queryKey: ['housing-bills'] }),
+      qc.invalidateQueries({ queryKey: ['housing-bill-items'] }),
+      qc.invalidateQueries({ queryKey: ['housing-deposits'] }),
+      qc.invalidateQueries({ queryKey: ['calendar'] }),
+      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+    ]);
+  }
+
   const agreementsQuery = useQuery({
     queryKey: ['housing-agreements'],
     queryFn: () => housing?.listAgreements() ?? Promise.resolve([]),
@@ -74,6 +107,14 @@ export function MobileHousingScreen(props: {
       activeAgreement && housing ? housing.listDeposits(activeAgreement.id) : Promise.resolve([]),
     enabled: Boolean(activeAgreement),
   });
+  const expandedBillItemsQuery = useQuery({
+    queryKey: ['housing-bill-items', expandedDraftBillId],
+    queryFn: () =>
+      expandedDraftBillId && housing
+        ? housing.listBillItems(expandedDraftBillId)
+        : Promise.resolve([]),
+    enabled: Boolean(expandedDraftBillId && housing),
+  });
   const reconciliationQuery = useQuery({
     queryKey: ['housing-06d-reconciliation'],
     queryFn: () =>
@@ -89,7 +130,7 @@ export function MobileHousingScreen(props: {
   }
 
   return (
-    <ScrollView>
+    <ScrollView contentContainerStyle={s.scrollContent}>
       <View style={[s.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>
           Housing &amp; Billing Manager
@@ -104,7 +145,7 @@ export function MobileHousingScreen(props: {
                 props.onStatus(
                   res && res.createdCount > 0
                     ? `Imported ${res.createdCount} housing preset agreement(s). Confirm billing cycles below.`
-                    : 'Recommended 06 housing presets are already present.',
+                    : 'Sample housing presets are already present.',
                 );
               } catch (err) {
                 props.onError(err);
@@ -116,7 +157,7 @@ export function MobileHousingScreen(props: {
             ]}
           >
             <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
-              Import 06 Presets
+              Import Sample Presets
             </Text>
           </Pressable>
         </View>
@@ -197,17 +238,160 @@ export function MobileHousingScreen(props: {
       {activeAgreement ? (
         <>
           <View style={[s.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-            <Text style={{ color: palette.text, fontWeight: '700', fontSize: 15 * fontScale }}>
-              {activeAgreement.propertyName} ({activeAgreement.occupancyType.toUpperCase()})
-            </Text>
-            <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 4 }}>
-              Rent: {formatMoney(activeAgreement.monthlyRentMinor)} · Deposit due:{' '}
-              {formatMoney(activeAgreement.securityDepositDueMinor)}
-            </Text>
-            <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 2 }}>
-              Cycle: {activeAgreement.billingCycleMode} (
-              {activeAgreement.billingCycleConfirmed ? 'Confirmed' : 'Pending confirmation'})
-            </Text>
+            <View style={[s.rowBetween, { gap: 8 }]}>
+              <View style={s.flex1}>
+                <Text style={{ color: palette.text, fontWeight: '700', fontSize: 15 * fontScale }}>
+                  {activeAgreement.propertyName} ({activeAgreement.occupancyType.toUpperCase()})
+                </Text>
+                <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 4 }}>
+                  Rent: {formatMoney(activeAgreement.monthlyRentMinor)} · Deposit due:{' '}
+                  {formatMoney(activeAgreement.securityDepositDueMinor)}
+                </Text>
+                <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 2 }}>
+                  Cycle: {activeAgreement.billingCycleMode} (
+                  {activeAgreement.billingCycleConfirmed ? 'Confirmed' : 'Pending confirmation'})
+                </Text>
+              </View>
+              <View style={s.row}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${activeAgreement.propertyName}`}
+                  onPress={() => {
+                    setEditingAgreement((v) => !v);
+                    setEditPropName(activeAgreement.propertyName);
+                    setEditOccupancyType(activeAgreement.occupancyType);
+                    setEditAgreementRent(String(activeAgreement.monthlyRentMinor / 100));
+                    setConfirmDeleteAgreement(false);
+                  }}
+                  style={[
+                    s.touchBtn,
+                    { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                  ]}
+                >
+                  <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
+                    {editingAgreement ? 'Cancel' : 'Edit'}
+                  </Text>
+                </Pressable>
+                {housing.deleteAgreement ? (
+                  confirmDeleteAgreement ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Confirm remove ${activeAgreement.propertyName}`}
+                      onPress={async () => {
+                        try {
+                          const removed = activeAgreement.propertyName;
+                          await housing.deleteAgreement?.(activeAgreement.id);
+                          setSelectedAgreementId('');
+                          setEditingAgreement(false);
+                          setConfirmDeleteAgreement(false);
+                          await refreshHousing();
+                          props.onStatus(`Removed agreement "${removed}".`);
+                        } catch (err) {
+                          props.onError(err);
+                        }
+                      }}
+                      style={[
+                        s.touchBtn,
+                        { backgroundColor: palette.expense, borderColor: palette.expense },
+                      ]}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>
+                        Confirm
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${activeAgreement.propertyName}`}
+                      onPress={() => setConfirmDeleteAgreement(true)}
+                      style={[
+                        s.touchBtn,
+                        { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                      ]}
+                    >
+                      <Text style={{ color: palette.expense, fontWeight: '600', fontSize: 12 }}>
+                        Remove
+                      </Text>
+                    </Pressable>
+                  )
+                ) : null}
+              </View>
+            </View>
+
+            {editingAgreement ? (
+              <View style={{ marginTop: 10, gap: 8 }}>
+                <TextInput
+                  accessibilityLabel="Property name"
+                  placeholder="Property name"
+                  placeholderTextColor={palette.textMuted}
+                  value={editPropName}
+                  onChangeText={setEditPropName}
+                  style={[s.input, { borderColor: palette.border, color: palette.text }]}
+                />
+                <View style={s.row}>
+                  <TextInput
+                    accessibilityLabel="Monthly rent rupees"
+                    placeholder="Monthly Rent ₹"
+                    keyboardType="numeric"
+                    placeholderTextColor={palette.textMuted}
+                    value={editAgreementRent}
+                    onChangeText={setEditAgreementRent}
+                    style={[s.input, s.flex1, { borderColor: palette.border, color: palette.text }]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Occupancy type ${editOccupancyType}`}
+                    onPress={() =>
+                      setEditOccupancyType((t) =>
+                        t === 'rental' ? 'pg' : t === 'pg' ? 'other' : 'rental',
+                      )
+                    }
+                    style={[
+                      s.touchBtn,
+                      { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
+                      {editOccupancyType === 'pg'
+                        ? 'PG / Hostel'
+                        : editOccupancyType === 'other'
+                          ? 'Other'
+                          : 'Rental'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Save agreement changes"
+                    onPress={async () => {
+                      if (!editPropName.trim()) return;
+                      try {
+                        await housing.updateAgreement(activeAgreement.id, {
+                          ...activeAgreement,
+                          propertyName: editPropName.trim(),
+                          occupancyType: editOccupancyType,
+                          monthlyRentMinor: editAgreementRent.trim()
+                            ? parseMoney(editAgreementRent)
+                            : 0,
+                        });
+                        setEditingAgreement(false);
+                        await refreshHousing();
+                        props.onStatus('Agreement updated.');
+                      } catch (err) {
+                        props.onError(err);
+                      }
+                    }}
+                    style={[
+                      s.touchBtn,
+                      { backgroundColor: palette.primary, borderColor: palette.primary },
+                    ]}
+                  >
+                    <Text style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}>
+                      Save
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
             {!activeAgreement.billingCycleConfirmed ? (
               <Pressable
                 accessibilityRole="button"
@@ -303,59 +487,281 @@ export function MobileHousingScreen(props: {
             <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
               Bills &amp; Payments ({(billsQuery.data ?? []).length})
             </Text>
-            {(billsQuery.data ?? []).map((bill) => (
-              <View
-                key={bill.id}
-                style={[
-                  s.subRow,
-                  { borderColor: palette.border, backgroundColor: palette.surfaceMuted },
-                ]}
-              >
-                <View style={s.flex1}>
-                  <Text style={{ color: palette.text, fontWeight: '700' }}>
-                    {bill.billingMonth ?? bill.periodStart} · {bill.status}
-                  </Text>
-                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-                    Total {formatMoney(bill.totalMinor)} · Paid {formatMoney(bill.paidMinor)}
-                  </Text>
+            {(billsQuery.data ?? []).map((bill) => {
+              const isEditingThisBill = editingBillId === bill.id;
+              const isExpandedDraft = expandedDraftBillId === bill.id;
+              return (
+                <View
+                  key={bill.id}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surfaceMuted,
+                    borderRadius: 10,
+                    padding: 10,
+                    marginBottom: 8,
+                    gap: 8,
+                  }}
+                >
+                  <View style={s.rowBetween}>
+                    <View style={s.flex1}>
+                      <Text style={{ color: palette.text, fontWeight: '700' }}>
+                        {bill.billingMonth ?? bill.periodStart} · {bill.status}
+                      </Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                        Total {formatMoney(bill.totalMinor)} · Paid {formatMoney(bill.paidMinor)}
+                      </Text>
+                      {bill.invoiceOn || bill.dueOn ? (
+                        <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                          Invoice: {bill.invoiceOn ?? '—'} · Due: {bill.dueOn ?? '—'}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                  <View style={[s.row, { flexWrap: 'wrap' }]}>
+                    {bill.status === 'draft' ? (
+                      <>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={async () => {
+                            try {
+                              await housing.issueBill(bill.id);
+                              await refreshHousing();
+                              props.onStatus('Bill issued.');
+                            } catch (err) {
+                              props.onError(err);
+                            }
+                          }}
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.primary, borderColor: palette.primary },
+                          ]}
+                        >
+                          <Text
+                            style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
+                          >
+                            Issue
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            setExpandedDraftBillId((cur) => (cur === bill.id ? null : bill.id))
+                          }
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.surface, borderColor: palette.border },
+                          ]}
+                        >
+                          <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
+                            {isExpandedDraft ? 'Hide Items' : 'Items'}
+                          </Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setPaymentBillId(bill.id)}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.surface, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                          Pay
+                        </Text>
+                      </Pressable>
+                    )}
+                    {housing.updateBill ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit bill ${bill.billingMonth ?? bill.periodStart}`}
+                        onPress={() => {
+                          if (isEditingThisBill) {
+                            setEditingBillId(null);
+                          } else {
+                            setEditingBillId(bill.id);
+                            setEditBillInvoiceOn(bill.invoiceOn ?? '');
+                            setEditBillDueOn(bill.dueOn ?? '');
+                          }
+                        }}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.surface, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
+                          {isEditingThisBill ? 'Cancel' : 'Edit'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {housing.deleteBill ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove bill ${bill.billingMonth ?? bill.periodStart}`}
+                        onPress={async () => {
+                          try {
+                            await housing.deleteBill?.(bill.id);
+                            if (editingBillId === bill.id) setEditingBillId(null);
+                            if (paymentBillId === bill.id) setPaymentBillId('');
+                            await refreshHousing();
+                            props.onStatus(
+                              `Removed bill (${bill.billingMonth ?? bill.periodStart}).`,
+                            );
+                          } catch (err) {
+                            props.onError(err);
+                          }
+                        }}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.surface, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text style={{ color: palette.expense, fontWeight: '600', fontSize: 12 }}>
+                          Remove
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {isEditingThisBill ? (
+                    <View style={s.row}>
+                      <TextInput
+                        accessibilityLabel="Invoice date YYYY-MM-DD"
+                        placeholder="Invoice YYYY-MM-DD"
+                        placeholderTextColor={palette.textMuted}
+                        value={editBillInvoiceOn}
+                        onChangeText={setEditBillInvoiceOn}
+                        style={[
+                          s.input,
+                          s.flex1,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                            color: palette.text,
+                          },
+                        ]}
+                      />
+                      <TextInput
+                        accessibilityLabel="Due date YYYY-MM-DD"
+                        placeholder="Due YYYY-MM-DD"
+                        placeholderTextColor={palette.textMuted}
+                        value={editBillDueOn}
+                        onChangeText={setEditBillDueOn}
+                        style={[
+                          s.input,
+                          s.flex1,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                            color: palette.text,
+                          },
+                        ]}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={async () => {
+                          try {
+                            await housing.updateBill?.(bill.id, {
+                              invoiceOn: editBillInvoiceOn.trim() || null,
+                              dueOn: editBillDueOn.trim() || null,
+                            });
+                            setEditingBillId(null);
+                            await refreshHousing();
+                            props.onStatus('Bill dates updated.');
+                          } catch (err) {
+                            props.onError(err);
+                          }
+                        }}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.primary, borderColor: palette.primary },
+                        ]}
+                      >
+                        <Text
+                          style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
+                        >
+                          Save
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
+                  {isExpandedDraft ? (
+                    <View style={{ gap: 6, marginTop: 4 }}>
+                      {(expandedBillItemsQuery.data ?? []).length === 0 ? (
+                        <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                          No draft items yet.
+                        </Text>
+                      ) : (
+                        (expandedBillItemsQuery.data ?? []).map((item) => (
+                          <View
+                            key={item.id}
+                            style={[
+                              s.rowBetween,
+                              {
+                                paddingVertical: 4,
+                                borderTopWidth: 1,
+                                borderTopColor: palette.border,
+                              },
+                            ]}
+                          >
+                            <Text style={{ color: palette.text, fontSize: 12, flex: 1 }}>
+                              {item.name}: {formatMoney(item.amountMinor)}
+                            </Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Remove draft item ${item.name}`}
+                              onPress={async () => {
+                                try {
+                                  const remaining = (expandedBillItemsQuery.data ?? [])
+                                    .filter((row) => row.id !== item.id)
+                                    .map((row) => ({
+                                      chargeDefinitionId: row.chargeDefinitionId,
+                                      name: row.name,
+                                      pricingMode: row.pricingMode,
+                                      unitCode: row.unitCode,
+                                      servicePeriodStart: row.servicePeriodStart,
+                                      servicePeriodEnd: row.servicePeriodEnd,
+                                      servicePeriodOffsetMonths: row.servicePeriodOffsetMonths,
+                                      previousReadingMilli: row.previousReadingMilli,
+                                      currentReadingMilli: row.currentReadingMilli,
+                                      quantityMilli: row.quantityMilli,
+                                      rateMinor: row.rateMinor,
+                                      calculatedAmountMinor: row.calculatedAmountMinor,
+                                      manualAmountMinor: row.manualAmountMinor,
+                                      amountMinor: row.amountMinor,
+                                      isManualOverride: row.isManualOverride,
+                                      overrideReason: row.overrideReason,
+                                      categoryId: row.categoryId,
+                                      calculationSnapshotJson: row.calculationSnapshotJson,
+                                    }));
+                                  await housing.replaceDraftBillItems(bill.id, remaining);
+                                  await refreshHousing();
+                                  props.onStatus(`Removed "${item.name}" from draft.`);
+                                } catch (err) {
+                                  props.onError(err);
+                                }
+                              }}
+                              style={[
+                                s.touchBtn,
+                                { backgroundColor: palette.surface, borderColor: palette.border },
+                              ]}
+                            >
+                              <Text
+                                style={{ color: palette.expense, fontSize: 12, fontWeight: '600' }}
+                              >
+                                Remove
+                              </Text>
+                            </Pressable>
+                          </View>
+                        ))
+                      )}
+                    </View>
+                  ) : null}
                 </View>
-                {bill.status === 'draft' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={async () => {
-                      try {
-                        await housing.issueBill(bill.id);
-                        await qc.invalidateQueries({ queryKey: ['housing-bills'] });
-                        props.onStatus('Bill issued.');
-                      } catch (err) {
-                        props.onError(err);
-                      }
-                    }}
-                    style={[
-                      s.touchBtn,
-                      { backgroundColor: palette.primary, borderColor: palette.primary },
-                    ]}
-                  >
-                    <Text style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}>
-                      Issue
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setPaymentBillId(bill.id)}
-                    style={[
-                      s.touchBtn,
-                      { backgroundColor: palette.surface, borderColor: palette.border },
-                    ]}
-                  >
-                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
-                      Pay
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            ))}
+              );
+            })}
 
             {paymentBillId ? (
               <View style={[s.row, { marginTop: 10 }]}>
@@ -397,17 +803,188 @@ export function MobileHousingScreen(props: {
           </View>
 
           <View style={[s.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+            <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 8 }}>
+              Charge Rates ({(chargesQuery.data ?? []).length})
+            </Text>
+            {(chargesQuery.data ?? []).map((charge: HousingChargeDefinition) => {
+              const isEditingCharge = editingChargeId === charge.id;
+              return (
+                <View
+                  key={charge.id}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surfaceMuted,
+                    borderRadius: 10,
+                    padding: 10,
+                    marginBottom: 8,
+                    gap: 8,
+                  }}
+                >
+                  <View style={s.rowBetween}>
+                    <View style={s.flex1}>
+                      <Text style={{ color: palette.text, fontWeight: '600' }}>
+                        {charge.name} ({charge.pricingMode})
+                      </Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                        Rate: {formatMoney(charge.rateMinor)} / {charge.unitCode}
+                      </Text>
+                    </View>
+                    <View style={s.row}>
+                      {housing.updateChargeDefinition ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit charge ${charge.name}`}
+                          onPress={() => {
+                            if (isEditingCharge) {
+                              setEditingChargeId(null);
+                            } else {
+                              setEditingChargeId(charge.id);
+                              setEditChargeName(charge.name);
+                              setEditChargeRate(String(charge.rateMinor / 100));
+                            }
+                          }}
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.surface, borderColor: palette.border },
+                          ]}
+                        >
+                          <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
+                            {isEditingCharge ? 'Cancel' : 'Edit'}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                      {housing.deleteChargeDefinition ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove charge ${charge.name}`}
+                          onPress={async () => {
+                            try {
+                              await housing.deleteChargeDefinition?.(charge.id);
+                              if (editingChargeId === charge.id) setEditingChargeId(null);
+                              await refreshHousing();
+                              props.onStatus(`Removed charge "${charge.name}".`);
+                            } catch (err) {
+                              props.onError(err);
+                            }
+                          }}
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.surface, borderColor: palette.border },
+                          ]}
+                        >
+                          <Text style={{ color: palette.expense, fontWeight: '600', fontSize: 12 }}>
+                            Remove
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                  {isEditingCharge ? (
+                    <View style={s.row}>
+                      <TextInput
+                        accessibilityLabel="Charge name"
+                        value={editChargeName}
+                        onChangeText={setEditChargeName}
+                        style={[
+                          s.input,
+                          s.flex1,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                            color: palette.text,
+                          },
+                        ]}
+                      />
+                      <TextInput
+                        accessibilityLabel="Rate rupees"
+                        keyboardType="numeric"
+                        value={editChargeRate}
+                        onChangeText={setEditChargeRate}
+                        style={[
+                          s.input,
+                          {
+                            width: 96,
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                            color: palette.text,
+                          },
+                        ]}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={async () => {
+                          if (!editChargeName.trim()) return;
+                          try {
+                            await housing.updateChargeDefinition?.(charge.id, {
+                              name: editChargeName.trim(),
+                              rateMinor: editChargeRate.trim() ? parseMoney(editChargeRate) : 0,
+                            });
+                            setEditingChargeId(null);
+                            await refreshHousing();
+                            props.onStatus('Charge rate updated.');
+                          } catch (err) {
+                            props.onError(err);
+                          }
+                        }}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.primary, borderColor: palette.primary },
+                        ]}
+                      >
+                        <Text
+                          style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
+                        >
+                          Save
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+
+          <View style={[s.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
             <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 6 }}>
               Deposits &amp; Meter Readings
             </Text>
             {(depositsQuery.data ?? []).map((dep) => (
-              <Text
+              <View
                 key={dep.id}
-                style={{ color: palette.textMuted, fontSize: 12, marginBottom: 4 }}
+                style={[
+                  s.subRow,
+                  { borderColor: palette.border, backgroundColor: palette.surfaceMuted },
+                ]}
               >
-                {dep.depositType.replace('_', ' ')}: Paid {formatMoney(dep.paidMinor)} · Applied{' '}
-                {formatMoney(dep.appliedMinor)}
-              </Text>
+                <Text style={{ color: palette.textMuted, fontSize: 12, flex: 1 }}>
+                  {dep.depositType.replace('_', ' ')}: Paid {formatMoney(dep.paidMinor)} · Applied{' '}
+                  {formatMoney(dep.appliedMinor)}
+                </Text>
+                {housing.deleteDeposit ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove deposit ${dep.depositType}`}
+                    onPress={async () => {
+                      try {
+                        await housing.deleteDeposit?.(dep.id);
+                        await refreshHousing();
+                        props.onStatus('Deposit removed.');
+                      } catch (err) {
+                        props.onError(err);
+                      }
+                    }}
+                    style={[
+                      s.touchBtn,
+                      { backgroundColor: palette.surface, borderColor: palette.border },
+                    ]}
+                  >
+                    <Text style={{ color: palette.expense, fontSize: 12, fontWeight: '600' }}>
+                      Remove
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ))}
             {chargesQuery.data?.find((c) => c.pricingMode === 'metered') ? (
               <View style={[s.row, { marginTop: 8 }]}>
@@ -455,7 +1032,7 @@ export function MobileHousingScreen(props: {
 
       <View style={[s.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <Text style={{ color: palette.text, fontWeight: '700', marginBottom: 6 }}>
-          06d Historical Reconciliation ({(reconciliationQuery.data ?? []).length})
+          Historical Reconciliation ({(reconciliationQuery.data ?? []).length})
         </Text>
         {(reconciliationQuery.data ?? []).map((row) => (
           <View
@@ -642,11 +1219,30 @@ export function MobileCommandScreens(props: {
   bridge: TallyoClientBridge;
   palette: Palette;
   fontScale: number;
+  onStatus?: (msg: string) => void;
+  onError?: (err: unknown) => void;
+  onOpenHousing?: () => void;
 }) {
   const { palette, fontScale } = props;
+  const qc = useQueryClient();
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editKind, setEditKind] = useState<'recurring' | 'housing_bill' | null>(null);
+  const [editSourceId, setEditSourceId] = useState('');
+  const [editMerchant, setEditMerchant] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editFrequency, setEditFrequency] = useState<RecurringFrequency>('monthly');
+  const [editNextDueOn, setEditNextDueOn] = useState('');
+  const [editInvoiceOn, setEditInvoiceOn] = useState('');
+  const [editDueOn, setEditDueOn] = useState('');
+
   const calendarQuery = useQuery({
     queryKey: ['calendar', props.selectedMonth],
     queryFn: () => props.bridge.reports.getCalendar?.(props.selectedMonth) ?? Promise.resolve([]),
+    enabled: props.tab === 'calendar',
+  });
+  const recurringQuery = useQuery({
+    queryKey: ['recurring'],
+    queryFn: () => props.bridge.recurring.list(),
     enabled: props.tab === 'calendar',
   });
   const cashflowQuery = useQuery({
@@ -660,29 +1256,362 @@ export function MobileCommandScreens(props: {
     enabled: props.tab === 'vault',
   });
 
+  const rulesById = new Map((recurringQuery.data ?? []).map((r) => [r.id, r]));
+
+  async function refreshCalendar() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['calendar'] }),
+      qc.invalidateQueries({ queryKey: ['recurring'] }),
+      qc.invalidateQueries({ queryKey: ['housing-bills'] }),
+      qc.invalidateQueries({ queryKey: ['dashboard'] }),
+    ]);
+  }
+
+  async function beginEditEvent(evt: FinancialCalendarEvent) {
+    if (evt.sourceType === 'recurring_rule' && evt.sourceId) {
+      const rule = rulesById.get(evt.sourceId);
+      setEditingEventId(evt.id);
+      setEditKind('recurring');
+      setEditSourceId(evt.sourceId);
+      setEditMerchant(rule?.template.merchant ?? evt.title);
+      setEditAmount(String(Math.abs(rule?.template.amountMinor ?? evt.amountMinor) / 100));
+      setEditFrequency(rule?.frequency ?? 'monthly');
+      setEditNextDueOn(rule?.nextDueOn ?? evt.date);
+      return;
+    }
+    if (evt.sourceType === 'housing_bill' && evt.sourceId) {
+      let invoiceOn = evt.kind === 'housing_invoice' ? evt.date : '';
+      let dueOn = evt.kind === 'housing_due' ? evt.date : '';
+      if (evt.agreementId && props.bridge.housing?.listBills) {
+        const bills = await props.bridge.housing.listBills(evt.agreementId);
+        const matched = bills.find((b) => b.id === evt.sourceId);
+        if (matched) {
+          invoiceOn = matched.invoiceOn ?? '';
+          dueOn = matched.dueOn ?? '';
+        }
+      }
+      setEditingEventId(evt.id);
+      setEditKind('housing_bill');
+      setEditSourceId(evt.sourceId);
+      setEditInvoiceOn(invoiceOn);
+      setEditDueOn(dueOn);
+    }
+  }
+
+  async function saveEventEdit() {
+    try {
+      if (editKind === 'recurring') {
+        const existing = rulesById.get(editSourceId);
+        const isIncome = (existing?.template.amountMinor ?? -1) > 0;
+        const absMinor = Math.abs(parseMoney(editAmount));
+        await props.bridge.recurring.update?.(editSourceId, {
+          merchant: editMerchant.trim() || null,
+          amountMinor: isIncome ? absMinor : -absMinor,
+          frequency: editFrequency,
+          nextDueOn: editNextDueOn,
+        });
+        props.onStatus?.('Recurring schedule updated.');
+      } else if (editKind === 'housing_bill') {
+        await props.bridge.housing?.updateBill?.(editSourceId, {
+          invoiceOn: editInvoiceOn.trim() || null,
+          dueOn: editDueOn.trim() || null,
+        });
+        props.onStatus?.('Housing bill dates updated.');
+      }
+      setEditingEventId(null);
+      setEditKind(null);
+      await refreshCalendar();
+    } catch (err) {
+      props.onError?.(err);
+    }
+  }
+
+  async function removeEvent(evt: FinancialCalendarEvent) {
+    if (!evt.sourceId) return;
+    try {
+      if (evt.sourceType === 'recurring_rule') {
+        await props.bridge.recurring.softDelete(evt.sourceId);
+        props.onStatus?.(`Removed recurring schedule "${evt.title}".`);
+      } else if (evt.sourceType === 'housing_bill') {
+        await props.bridge.housing?.deleteBill?.(evt.sourceId);
+        props.onStatus?.(`Removed housing bill for "${evt.title}".`);
+      }
+      if (editingEventId === evt.id) {
+        setEditingEventId(null);
+        setEditKind(null);
+      }
+      await refreshCalendar();
+    } catch (err) {
+      props.onError?.(err);
+    }
+  }
+
   return (
-    <ScrollView>
+    <ScrollView contentContainerStyle={s.scrollContent}>
       {props.tab === 'calendar' ? (
         <View style={[s.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <Text style={{ color: palette.text, fontWeight: '700', fontSize: 18 * fontScale }}>
             Financial Calendar ({props.selectedMonth})
           </Text>
+          <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale, marginTop: 4 }}>
+            Upcoming recurring schedules, rent invoices, and due dates.
+          </Text>
           {(calendarQuery.data ?? []).length === 0 ? (
             <Text style={{ color: palette.textMuted, marginTop: 10 }}>No events this month.</Text>
           ) : (
-            (calendarQuery.data ?? []).map((evt) => (
-              <View key={evt.id} style={[s.subRow, { borderColor: palette.border, marginTop: 8 }]}>
-                <View style={s.flex1}>
-                  <Text style={{ color: palette.text, fontWeight: '600' }}>{evt.title}</Text>
-                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-                    {formatDate(evt.date)} · {evt.status}
-                  </Text>
+            (calendarQuery.data ?? []).map((evt) => {
+              const isEditing = editingEventId === evt.id;
+              const canEdit =
+                (evt.sourceType === 'recurring_rule' &&
+                  Boolean(evt.sourceId && props.bridge.recurring.update)) ||
+                (evt.sourceType === 'housing_bill' &&
+                  evt.kind !== 'housing_payment' &&
+                  Boolean(evt.sourceId && props.bridge.housing?.updateBill));
+              const canRemove =
+                (evt.sourceType === 'recurring_rule' && Boolean(evt.sourceId)) ||
+                (evt.sourceType === 'housing_bill' &&
+                  evt.kind !== 'housing_payment' &&
+                  Boolean(evt.sourceId && props.bridge.housing?.deleteBill));
+              return (
+                <View
+                  key={evt.id}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surfaceMuted,
+                    borderRadius: 10,
+                    padding: 12,
+                    marginTop: 8,
+                    gap: 8,
+                  }}
+                >
+                  <View style={s.rowBetween}>
+                    <View style={s.flex1}>
+                      <Text
+                        style={{ color: palette.text, fontWeight: '700', fontSize: 14 * fontScale }}
+                      >
+                        {evt.title}
+                      </Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>
+                        {formatDate(evt.date)} · {evt.detail} ({evt.status})
+                      </Text>
+                    </View>
+                    <Text
+                      style={{ color: palette.text, fontWeight: '700', fontSize: 14 * fontScale }}
+                    >
+                      {formatMoney(evt.amountMinor)}
+                    </Text>
+                  </View>
+
+                  <View style={[s.row, { flexWrap: 'wrap' }]}>
+                    {evt.sourceType === 'housing_bill' && props.onOpenHousing ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open Housing for ${evt.title}`}
+                        onPress={props.onOpenHousing}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.surface, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text style={{ color: palette.primary, fontWeight: '600', fontSize: 12 }}>
+                          Housing
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {canEdit ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${evt.title}`}
+                        onPress={() => void beginEditEvent(evt)}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.surface, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text style={{ color: palette.text, fontWeight: '600', fontSize: 12 }}>
+                          Edit
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {canRemove ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${evt.title}`}
+                        onPress={() => void removeEvent(evt)}
+                        style={[
+                          s.touchBtn,
+                          { backgroundColor: palette.surface, borderColor: palette.border },
+                        ]}
+                      >
+                        <Text style={{ color: palette.expense, fontWeight: '600', fontSize: 12 }}>
+                          Remove
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {isEditing ? (
+                    <View
+                      style={{
+                        gap: 8,
+                        borderTopWidth: 1,
+                        borderTopColor: palette.border,
+                        paddingTop: 8,
+                      }}
+                    >
+                      {editKind === 'recurring' ? (
+                        <>
+                          <TextInput
+                            accessibilityLabel="Edit recurring label"
+                            placeholder="Label"
+                            placeholderTextColor={palette.textMuted}
+                            value={editMerchant}
+                            onChangeText={setEditMerchant}
+                            style={[
+                              s.input,
+                              {
+                                backgroundColor: palette.surface,
+                                borderColor: palette.border,
+                                color: palette.text,
+                              },
+                            ]}
+                          />
+                          <View style={s.row}>
+                            <TextInput
+                              accessibilityLabel="Edit recurring amount rupees"
+                              placeholder="Amount ₹"
+                              keyboardType="numeric"
+                              placeholderTextColor={palette.textMuted}
+                              value={editAmount}
+                              onChangeText={setEditAmount}
+                              style={[
+                                s.input,
+                                s.flex1,
+                                {
+                                  backgroundColor: palette.surface,
+                                  borderColor: palette.border,
+                                  color: palette.text,
+                                },
+                              ]}
+                            />
+                            <TextInput
+                              accessibilityLabel="Edit next due date YYYY-MM-DD"
+                              placeholder="YYYY-MM-DD"
+                              placeholderTextColor={palette.textMuted}
+                              value={editNextDueOn}
+                              onChangeText={setEditNextDueOn}
+                              style={[
+                                s.input,
+                                s.flex1,
+                                {
+                                  backgroundColor: palette.surface,
+                                  borderColor: palette.border,
+                                  color: palette.text,
+                                },
+                              ]}
+                            />
+                          </View>
+                          <View style={[s.row, { flexWrap: 'wrap' }]}>
+                            {(['daily', 'weekly', 'monthly', 'yearly'] as const).map((freq) => (
+                              <Pressable
+                                key={freq}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: editFrequency === freq }}
+                                onPress={() => setEditFrequency(freq)}
+                                style={[
+                                  s.touchBtn,
+                                  {
+                                    backgroundColor:
+                                      editFrequency === freq ? palette.primary : palette.surface,
+                                    borderColor: palette.border,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={{
+                                    color:
+                                      editFrequency === freq ? palette.primaryText : palette.text,
+                                    fontSize: 12,
+                                    fontWeight: '600',
+                                  }}
+                                >
+                                  {freq}
+                                </Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                        </>
+                      ) : (
+                        <View style={s.row}>
+                          <TextInput
+                            accessibilityLabel="Edit invoice date YYYY-MM-DD"
+                            placeholder="Invoice YYYY-MM-DD"
+                            placeholderTextColor={palette.textMuted}
+                            value={editInvoiceOn}
+                            onChangeText={setEditInvoiceOn}
+                            style={[
+                              s.input,
+                              s.flex1,
+                              {
+                                backgroundColor: palette.surface,
+                                borderColor: palette.border,
+                                color: palette.text,
+                              },
+                            ]}
+                          />
+                          <TextInput
+                            accessibilityLabel="Edit due date YYYY-MM-DD"
+                            placeholder="Due YYYY-MM-DD"
+                            placeholderTextColor={palette.textMuted}
+                            value={editDueOn}
+                            onChangeText={setEditDueOn}
+                            style={[
+                              s.input,
+                              s.flex1,
+                              {
+                                backgroundColor: palette.surface,
+                                borderColor: palette.border,
+                                color: palette.text,
+                              },
+                            ]}
+                          />
+                        </View>
+                      )}
+                      <View style={s.row}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void saveEventEdit()}
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.primary, borderColor: palette.primary },
+                          ]}
+                        >
+                          <Text
+                            style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
+                          >
+                            Save
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setEditingEventId(null);
+                            setEditKind(null);
+                          }}
+                          style={[
+                            s.touchBtn,
+                            { backgroundColor: palette.surface, borderColor: palette.border },
+                          ]}
+                        >
+                          <Text style={{ color: palette.text, fontSize: 12 }}>Cancel</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
-                <Text style={{ color: palette.text, fontWeight: '700' }}>
-                  {formatMoney(evt.amountMinor)}
-                </Text>
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       ) : null}
@@ -957,16 +1886,17 @@ export function MobileSyncConflictAndPairingCard(props: {
 }
 
 const s = StyleSheet.create({
+  scrollContent: { paddingBottom: 96 },
   card: {
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 12,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 14,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -977,22 +1907,24 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 6,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+    gap: 10,
   },
   flex1: { flex: 1 },
   input: {
     minHeight: 44,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     fontSize: 14,
   },
   touchBtn: {
     minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1003,8 +1935,11 @@ const s = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    padding: 16,
+    maxHeight: '90%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 34,
   },
 });

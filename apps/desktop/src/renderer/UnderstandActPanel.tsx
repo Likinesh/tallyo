@@ -84,7 +84,7 @@ export function UnderstandActPanel({
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
         <div className="card space-y-2" aria-label="Weekly Digest">
-          <h3 className="font-semibold text-ink">Weekly Spend Digest (F-10)</h3>
+          <h3 className="font-semibold text-ink">Weekly Spend Digest</h3>
           <div className="flex items-baseline justify-between text-sm">
             <span className="text-ink-2">Last 7 days:</span>
             <span className="num font-bold text-ink">{formatMoney(digest.thisWeekSpentMinor)}</span>
@@ -157,7 +157,7 @@ export function UnderstandActPanel({
       </div>
 
       <div className="card space-y-3" aria-label="Ask Tallyo Search">
-        <h3 className="font-semibold text-ink">Ask Tallyo Search (F-11)</h3>
+        <h3 className="font-semibold text-ink">Ask Tallyo Search</h3>
         <form onSubmit={handleAskSubmit} className="flex gap-2">
           <input
             type="text"
@@ -188,7 +188,7 @@ export function UnderstandActPanel({
       </div>
 
       <div className="card space-y-3" aria-label="Spending Trends">
-        <h3 className="font-semibold text-ink">Spending Trends (F-14)</h3>
+        <h3 className="font-semibold text-ink">Spending Trends</h3>
         <div className="text-xs text-ink-2">
           Current no-spend streak: <strong>{trends.noSpendStreakDays} days</strong>
         </div>
@@ -220,7 +220,7 @@ export function UnderstandActPanel({
 
       {budgetSuggestions.length > 0 ? (
         <div className="card space-y-2" aria-label="Budget Suggestions">
-          <h3 className="font-semibold text-ink">Suggested Budgets (3-Month Median, F-12)</h3>
+          <h3 className="font-semibold text-ink">Suggested Budgets (3-Month Median)</h3>
           <div className="grid gap-2 md:grid-cols-2">
             {budgetSuggestions.slice(0, 4).map((s) => (
               <div

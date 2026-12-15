@@ -20,7 +20,7 @@ export function SubscriptionManagerPanel(props: {
 
   return (
     <section className="card space-y-3" aria-label="Subscription Manager">
-      <h3 className="font-semibold text-ink">Subscription Manager (F-16)</h3>
+      <h3 className="font-semibold text-ink">Subscription Manager</h3>
       {props.detections.length === 0 ? (
         <p className="text-xs text-ink-muted">No recurring subscriptions detected yet.</p>
       ) : (
