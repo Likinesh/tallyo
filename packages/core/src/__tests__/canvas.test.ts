@@ -150,4 +150,37 @@ describe('buildExpenseCanvasAnalytics', () => {
     expect(foodBudget?.varianceMinor).toBe(1552287);
     expect(foodBudget?.percentUsed).toBe(48);
   });
+
+  it('subtracts consolidated Rent & PG and Housing categories from Living Routine', () => {
+    const consolidatedCats: Category[] = [
+      makeCat('0192f0c4-0000-7000-8000-000000000105', 'Housing', '#8B5CF6'),
+      makeCat('0192f0c4-0000-7000-8000-000000000301', 'Rent & PG', '#8B5CF6'),
+      makeCat('0192f0c4-0000-7000-8000-000000000315', 'Dining Out & Delivery', '#EF4444'),
+    ];
+    const sampleTxs: Transaction[] = [
+      makeTx(
+        't-rent',
+        '2026-08-05',
+        -1200000,
+        '0192f0c4-0000-7000-8000-000000000301',
+        'Gurugram 1RK',
+        1,
+      ),
+      makeTx('t-food', '2026-08-10', -743645, '0192f0c4-0000-7000-8000-000000000315', 'Swiggy', 2),
+    ];
+
+    const res = buildExpenseCanvasAnalytics({
+      transactions: sampleTxs,
+      categories: consolidatedCats,
+      budgets: [],
+      scopeMonth: 'ALL',
+    });
+
+    expect(res.kpis.totalSpentMinor).toBe(1943645);
+    expect(res.kpis.housingSpentMinor).toBe(1200000);
+    expect(res.kpis.routineLivingSpentMinor).toBe(743645);
+    expect(res.monthlyComparison[0]?.housingSpentMinor).toBe(1200000);
+    expect(res.monthlyComparison[0]?.livingRoutineMinor).toBe(743645);
+    expect(res.housingPayments).toHaveLength(1);
+  });
 });

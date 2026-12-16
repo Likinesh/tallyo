@@ -2,7 +2,26 @@ import { addMoney, subtractMoney } from './money.js';
 import type { Budget, Category, Transaction } from './types.js';
 
 /** Default housing/rent category names excluded from routine daily burn rate. */
-export const DEFAULT_HOUSING_CATEGORY_NAMES: readonly string[] = ['1RK GGN', 'Noida PG', 'Rent'];
+export const DEFAULT_HOUSING_CATEGORY_NAMES: readonly string[] = [
+  '1RK GGN',
+  'Noida PG',
+  'Rent',
+  'Rent & PG',
+  'Housing',
+  'PG / Hostel',
+  'Rent & Maintenance',
+];
+
+const RENT_PG_CATEGORY_ID = '0192f0c4-0000-7000-8000-000000000301';
+
+function isHousingRentCategory(
+  cat: Category | undefined,
+  housingNamesLower: ReadonlySet<string>,
+): boolean {
+  if (!cat) return false;
+  if (cat.id === RENT_PG_CATEGORY_ID) return true;
+  return housingNamesLower.has(cat.name.trim().toLowerCase());
+}
 
 const DEFAULT_PALETTE = [
   '#4F46E5',
@@ -187,8 +206,7 @@ function computeScopeSummary(
     byDay.set(tx.occurredOn, addMoney(byDay.get(tx.occurredOn) ?? 0, absMinor));
 
     const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : undefined;
-    const catName = cat?.name ?? 'Uncategorized';
-    if (housingNamesLower.has(catName.trim().toLowerCase())) {
+    if (isHousingRentCategory(cat, housingNamesLower)) {
       housingSpentMinor = addMoney(housingSpentMinor, absMinor);
     }
 
@@ -371,8 +389,8 @@ export function buildExpenseCanvasAnalytics(params: {
 
   const housingPayments: CanvasHousingPayment[] = sortedLedger
     .filter((tx) => {
-      const catName = tx.categoryId ? (categoryMap.get(tx.categoryId)?.name ?? '') : '';
-      return housingSet.has(catName.trim().toLowerCase());
+      const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : undefined;
+      return isHousingRentCategory(cat, housingSet);
     })
     .map((tx) => ({
       transaction: tx,

@@ -5006,15 +5006,14 @@ function MobileShell() {
       {/* Fast Add / Edit / Transfer Transaction Bottom Sheet */}
       <Modal visible={quickAddOpen} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <ScrollView
-            contentContainerStyle={[
+          <View
+            style={[
               styles.sheet,
               {
                 backgroundColor: palette.surface,
-                paddingBottom: Math.max(insets.bottom, 20) + 14,
+                paddingBottom: Math.max(insets.bottom, 16) + 12,
               },
             ]}
-            keyboardShouldPersistTaps="handled"
           >
             <View style={styles.rowBetween}>
               <Text style={[styles.title, { color: palette.text }]}>
@@ -5030,526 +5029,541 @@ function MobileShell() {
                 <Text style={{ color: palette.textMuted }}>Close</Text>
               </Pressable>
             </View>
-
-            {editingTx && editingReceiptBase64 ? (
-              <View style={{ marginBottom: 8 }}>
-                <Image
-                  source={{ uri: `data:image/jpeg;base64,${editingReceiptBase64}` }}
-                  accessibilityLabel="Attached receipt"
-                  resizeMode="contain"
-                  style={{ width: '100%', height: 180 }}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={async () => {
-                    await bridge.receipts.removeByTransactionId(editingTx.id);
-                    setEditingReceiptBase64(null);
-                  }}
-                >
-                  <Text style={{ color: palette.expense, fontSize: 12 }}>Remove receipt</Text>
-                </Pressable>
-              </View>
-            ) : null}
-
-            {!editingTx ? (
-              <View>
-                <View style={styles.inlineRow}>
-                  <TextInput
-                    testID="mobile-nl-input"
-                    placeholder='e.g. "spent 450 on Swiggy today"'
-                    placeholderTextColor={palette.textMuted}
-                    value={nlPhrase}
-                    onChangeText={setNlPhrase}
-                    style={[
-                      styles.input,
-                      styles.flex1,
-                      { borderColor: palette.border, color: palette.text, marginBottom: 0 },
-                    ]}
+            <ScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetScrollContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {editingTx && editingReceiptBase64 ? (
+                <View style={{ marginBottom: 8 }}>
+                  <Image
+                    source={{ uri: `data:image/jpeg;base64,${editingReceiptBase64}` }}
+                    accessibilityLabel="Attached receipt"
+                    resizeMode="contain"
+                    style={{ width: '100%', height: 180 }}
                   />
                   <Pressable
                     accessibilityRole="button"
-                    onPress={handleQuickParse}
-                    style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
-                  >
-                    <Text style={{ color: palette.primaryText }}>Parse</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={voiceRecognizing ? 'Stop voice entry' : 'Start voice entry'}
                     onPress={async () => {
-                      try {
-                        if (voiceRecognizing) {
-                          ExpoSpeechRecognitionModule.stop();
-                          return;
-                        }
-                        const permission =
-                          await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-                        if (!permission.granted) {
-                          setStatusMessage('Microphone and speech permission are required.');
-                          return;
-                        }
-                        if (!ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
-                          setStatusMessage(
-                            'On-device speech recognition is unavailable on this device.',
-                          );
-                          return;
-                        }
-                        ExpoSpeechRecognitionModule.start({
-                          lang: 'en-IN',
-                          interimResults: true,
-                          continuous: false,
-                          requiresOnDeviceRecognition: true,
-                        });
-                      } catch (error) {
-                        reportError(error);
-                      }
+                      await bridge.receipts.removeByTransactionId(editingTx.id);
+                      setEditingReceiptBase64(null);
                     }}
-                    style={[styles.chip, { borderColor: palette.border }]}
                   >
-                    <Text style={{ color: palette.primary, fontWeight: '700' }}>
-                      {voiceRecognizing ? 'Stop' : 'Voice'}
-                    </Text>
+                    <Text style={{ color: palette.expense, fontSize: 12 }}>Remove receipt</Text>
                   </Pressable>
                 </View>
+              ) : null}
 
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setReceiptInputOpen((prev) => !prev)}
-                  style={{ marginBottom: 8 }}
-                >
-                  <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
-                    {receiptInputOpen
-                      ? 'Hide Receipt Text Extractor'
-                      : '+ Extract from Receipt Text'}
-                  </Text>
-                </Pressable>
-
-                {receiptInputOpen ? (
-                  <View style={{ marginBottom: 8 }}>
+              {!editingTx ? (
+                <View>
+                  <View style={styles.inlineRow}>
                     <TextInput
-                      multiline
-                      numberOfLines={3}
-                      accessibilityLabel="Receipt text"
-                      placeholder="Paste receipt text (merchant, date, total)..."
+                      testID="mobile-nl-input"
+                      placeholder='e.g. "spent 450 on Swiggy today"'
                       placeholderTextColor={palette.textMuted}
-                      value={receiptText}
-                      onChangeText={setReceiptText}
+                      value={nlPhrase}
+                      onChangeText={setNlPhrase}
                       style={[
                         styles.input,
-                        styles.multilineInput,
-                        { borderColor: palette.border, color: palette.text },
+                        styles.flex1,
+                        { borderColor: palette.border, color: palette.text, marginBottom: 0 },
                       ]}
                     />
                     <Pressable
                       accessibilityRole="button"
-                      onPress={handleParseReceipt}
+                      onPress={handleQuickParse}
+                      style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                    >
+                      <Text style={{ color: palette.primaryText }}>Parse</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        voiceRecognizing ? 'Stop voice entry' : 'Start voice entry'
+                      }
+                      onPress={async () => {
+                        try {
+                          if (voiceRecognizing) {
+                            ExpoSpeechRecognitionModule.stop();
+                            return;
+                          }
+                          const permission =
+                            await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+                          if (!permission.granted) {
+                            setStatusMessage('Microphone and speech permission are required.');
+                            return;
+                          }
+                          if (!ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
+                            setStatusMessage(
+                              'On-device speech recognition is unavailable on this device.',
+                            );
+                            return;
+                          }
+                          ExpoSpeechRecognitionModule.start({
+                            lang: 'en-IN',
+                            interimResults: true,
+                            continuous: false,
+                            requiresOnDeviceRecognition: true,
+                          });
+                        } catch (error) {
+                          reportError(error);
+                        }
+                      }}
+                      style={[styles.chip, { borderColor: palette.border }]}
+                    >
+                      <Text style={{ color: palette.primary, fontWeight: '700' }}>
+                        {voiceRecognizing ? 'Stop' : 'Voice'}
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setReceiptInputOpen((prev) => !prev)}
+                    style={{ marginBottom: 8 }}
+                  >
+                    <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                      {receiptInputOpen
+                        ? 'Hide Receipt Text Extractor'
+                        : '+ Extract from Receipt Text'}
+                    </Text>
+                  </Pressable>
+
+                  {receiptInputOpen ? (
+                    <View style={{ marginBottom: 8 }}>
+                      <TextInput
+                        multiline
+                        numberOfLines={3}
+                        accessibilityLabel="Receipt text"
+                        placeholder="Paste receipt text (merchant, date, total)..."
+                        placeholderTextColor={palette.textMuted}
+                        value={receiptText}
+                        onChangeText={setReceiptText}
+                        style={[
+                          styles.input,
+                          styles.multilineInput,
+                          { borderColor: palette.border, color: palette.text },
+                        ]}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={handleParseReceipt}
+                        style={[
+                          styles.chip,
+                          { backgroundColor: palette.surfaceMuted, borderColor: palette.primary },
+                        ]}
+                      >
+                        <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
+                          Extract Receipt Draft
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={[styles.chipRow, { marginBottom: 8 }]}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={handleRepeatLast}
                       style={[
                         styles.chip,
                         { backgroundColor: palette.surfaceMuted, borderColor: palette.primary },
                       ]}
                     >
                       <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
-                        Extract Receipt Draft
+                        Repeat Last
+                      </Text>
+                    </Pressable>
+                    {quickTemplates.map((tpl) => (
+                      <View
+                        key={tpl.id}
+                        style={[
+                          styles.chip,
+                          {
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            backgroundColor: palette.surfaceMuted,
+                            borderColor: palette.border,
+                          },
+                        ]}
+                      >
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => applyQuickTemplate(tpl)}
+                        >
+                          <Text style={{ color: palette.text, fontSize: 12 }}>{tpl.label}</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove template ${tpl.label}`}
+                          onPress={() => handleRemoveTemplate(tpl.id)}
+                        >
+                          <Text style={{ color: palette.textMuted, fontSize: 12 }}>×</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                <Chip
+                  label="Expense"
+                  selected={txType === 'expense'}
+                  onPress={() => {
+                    setTxType('expense');
+                    setTxCategoryId('');
+                  }}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+                <Chip
+                  label="Income"
+                  selected={txType === 'income'}
+                  onPress={() => {
+                    setTxType('income');
+                    setTxCategoryId('');
+                  }}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+                {!editingTx ? (
+                  <Chip
+                    label="Transfer"
+                    selected={txType === 'transfer'}
+                    onPress={() => setTxType('transfer')}
+                    palette={palette}
+                    fontScale={fontScale}
+                  />
+                ) : null}
+              </ScrollView>
+
+              <TextInput
+                placeholder="Amount (INR, e.g. 450 or 450+120)"
+                placeholderTextColor={palette.textMuted}
+                keyboardType="numbers-and-punctuation"
+                value={amountInput}
+                onChangeText={setAmountInput}
+                style={[styles.input, { borderColor: palette.border, color: palette.text }]}
+              />
+              {getCalculatorPreview(amountInput) ? (
+                <Text
+                  style={{
+                    color: palette.primary,
+                    fontSize: 12,
+                    fontWeight: '600',
+                    marginBottom: 6,
+                  }}
+                >
+                  = {getCalculatorPreview(amountInput)}
+                </Text>
+              ) : null}
+
+              {txType !== 'transfer' ? (
+                <>
+                  <View style={styles.inlineRow}>
+                    <TextInput
+                      placeholder="Merchant"
+                      placeholderTextColor={palette.textMuted}
+                      value={merchantInput}
+                      onChangeText={setMerchantInput}
+                      style={[
+                        styles.input,
+                        styles.flex1,
+                        { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                      ]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={handleSuggestCategory}
+                      style={[
+                        styles.chip,
+                        { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                      ]}
+                    >
+                      <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                        Suggest
                       </Text>
                     </Pressable>
                   </View>
-                ) : null}
+                  {merchantSuggestions.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={[styles.chipRow, { marginBottom: 6 }]}
+                    >
+                      {merchantSuggestions.map((s) => {
+                        const catLabel = s.lastCategoryId
+                          ? categoryNameById.get(s.lastCategoryId)
+                          : null;
+                        return (
+                          <Pressable
+                            key={s.value}
+                            accessibilityRole="button"
+                            onPress={() => applyMerchantSuggestion(s)}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: palette.surfaceMuted,
+                                borderColor: palette.border,
+                              },
+                            ]}
+                          >
+                            <Text style={{ color: palette.text, fontSize: 11 }}>
+                              {s.value} · {formatMoney(s.lastAmountMinor)}
+                              {catLabel ? ` · ${catLabel}` : ''}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : null}
+                </>
+              ) : null}
 
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={[styles.chipRow, { marginBottom: 8 }]}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={handleRepeatLast}
-                    style={[
-                      styles.chip,
-                      { backgroundColor: palette.surfaceMuted, borderColor: palette.primary },
-                    ]}
+              {accounts.length > 0 ? (
+                <>
+                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                    {txType === 'transfer' ? 'From Account' : 'Account'}
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.chipRow}
                   >
-                    <Text style={{ color: palette.primary, fontWeight: '700', fontSize: 12 }}>
-                      Repeat Last
+                    {accounts.map((a) => (
+                      <Chip
+                        key={a.id}
+                        label={a.name}
+                        selected={defaultAccountId === a.id}
+                        onPress={() => setTxAccountId(a.id)}
+                        palette={palette}
+                        fontScale={fontScale}
+                      />
+                    ))}
+                  </ScrollView>
+                </>
+              ) : null}
+
+              {txType === 'transfer' && !editingTx ? (
+                <>
+                  <Text style={{ color: palette.textMuted, fontSize: 12 }}>To Account</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.chipRow}
+                  >
+                    {accounts.map((a) => (
+                      <Chip
+                        key={a.id}
+                        label={a.name}
+                        selected={defaultToAccountId === a.id}
+                        onPress={() => setTxToAccountId(a.id)}
+                        palette={palette}
+                        fontScale={fontScale}
+                      />
+                    ))}
+                  </ScrollView>
+                </>
+              ) : (
+                <>
+                  <View style={styles.rowBetween}>
+                    <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>
+                      Step 1 Primary → Step 2 Sub-category
                     </Text>
-                  </Pressable>
-                  {quickTemplates.map((tpl) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setInlineSubCatOpen((prev) => !prev);
+                        if (!inlineSubCatParentId) {
+                          setInlineSubCatParentId(modalParentCategories[0]?.id ?? '');
+                        }
+                      }}
+                    >
+                      <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
+                        {inlineSubCatOpen ? 'Cancel Sub-category' : '+ New Sub-category'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <MobileCategoryPicker
+                    categories={categories}
+                    kind={effectiveModalKind}
+                    value={defaultCategoryId}
+                    onChange={(id) => {
+                      setTxCategoryId(id);
+                      setCategoryTouched(true);
+                      setSuggestedCategoryHint(null);
+                    }}
+                    palette={palette}
+                    fontScale={fontScale}
+                    label="Category"
+                    testIDPrefix="fast-add-cat"
+                  />
+
+                  {suggestedCategoryHint ? (
+                    <Text style={{ color: palette.primary, fontSize: 11, marginBottom: 6 }}>
+                      {suggestedCategoryHint}
+                    </Text>
+                  ) : null}
+
+                  {inlineSubCatOpen ? (
                     <View
-                      key={tpl.id}
                       style={[
-                        styles.chip,
+                        styles.card,
                         {
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 6,
+                          padding: 10,
+                          marginBottom: 8,
                           backgroundColor: palette.surfaceMuted,
                           borderColor: palette.border,
                         },
                       ]}
                     >
-                      <Pressable accessibilityRole="button" onPress={() => applyQuickTemplate(tpl)}>
-                        <Text style={{ color: palette.text, fontSize: 12 }}>{tpl.label}</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove template ${tpl.label}`}
-                        onPress={() => handleRemoveTemplate(tpl.id)}
+                      <Text style={{ color: palette.textMuted, fontSize: 11, marginBottom: 4 }}>
+                        Select Main Category
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={styles.chipRow}
                       >
-                        <Text style={{ color: palette.textMuted, fontSize: 12 }}>×</Text>
-                      </Pressable>
+                        {modalParentCategories.map((p) => (
+                          <Chip
+                            key={p.id}
+                            label={p.name}
+                            selected={
+                              (inlineSubCatParentId || modalParentCategories[0]?.id || '') === p.id
+                            }
+                            onPress={() => setInlineSubCatParentId(p.id)}
+                            palette={palette}
+                            fontScale={fontScale}
+                          />
+                        ))}
+                      </ScrollView>
+                      <View style={[styles.inlineRow, { marginBottom: 0, marginTop: 4 }]}>
+                        <TextInput
+                          placeholder="Sub-category name"
+                          placeholderTextColor={palette.textMuted}
+                          value={inlineSubCatName}
+                          onChangeText={setInlineSubCatName}
+                          style={[
+                            styles.input,
+                            styles.flex1,
+                            { borderColor: palette.border, color: palette.text, marginBottom: 0 },
+                          ]}
+                        />
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={async () => {
+                            const parentId = inlineSubCatParentId || modalParentCategories[0]?.id;
+                            if (!parentId || !inlineSubCatName.trim()) return;
+                            try {
+                              const created = await bridge.categories.create({
+                                name: inlineSubCatName.trim(),
+                                kind: effectiveModalKind,
+                                parentId,
+                              });
+                              await Promise.all([
+                                qc.invalidateQueries({ queryKey: ['categories'] }),
+                                qc.invalidateQueries({ queryKey: ['canvas'] }),
+                              ]);
+                              setTxCategoryId(created.id);
+                              setCategoryTouched(true);
+                              setSuggestedCategoryHint(null);
+                              setInlineSubCatName('');
+                              setInlineSubCatOpen(false);
+                              setStatusMessage(`Created sub-category "${created.name}".`);
+                            } catch (err) {
+                              reportError(err);
+                            }
+                          }}
+                          style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+                        >
+                          <Text
+                            style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
+                          >
+                            Add
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
+                  ) : null}
+                </>
+              )}
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-              <Chip
-                label="Expense"
-                selected={txType === 'expense'}
-                onPress={() => {
-                  setTxType('expense');
-                  setTxCategoryId('');
-                }}
-                palette={palette}
-                fontScale={fontScale}
-              />
-              <Chip
-                label="Income"
-                selected={txType === 'income'}
-                onPress={() => {
-                  setTxType('income');
-                  setTxCategoryId('');
-                }}
-                palette={palette}
-                fontScale={fontScale}
-              />
-              {!editingTx ? (
+              <View style={[styles.chipRow, { flexDirection: 'row', gap: 8, marginBottom: 6 }]}>
                 <Chip
-                  label="Transfer"
-                  selected={txType === 'transfer'}
-                  onPress={() => setTxType('transfer')}
+                  label="Today"
+                  selected={occurredOnInput === getLocalToday()}
+                  onPress={() => setOccurredOnInput(getLocalToday())}
                   palette={palette}
                   fontScale={fontScale}
                 />
+                <Chip
+                  label="Yesterday"
+                  selected={occurredOnInput === getLocalYesterday()}
+                  onPress={() => setOccurredOnInput(getLocalYesterday())}
+                  palette={palette}
+                  fontScale={fontScale}
+                />
+              </View>
+
+              <View style={styles.inlineRow}>
+                <TextInput
+                  placeholder="Date YYYY-MM-DD"
+                  placeholderTextColor={palette.textMuted}
+                  value={occurredOnInput}
+                  onChangeText={setOccurredOnInput}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+                <TextInput
+                  placeholder="Note (optional)"
+                  placeholderTextColor={palette.textMuted}
+                  value={txNote}
+                  onChangeText={setTxNote}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: palette.border, color: palette.text },
+                  ]}
+                />
+              </View>
+              {noteSuggestions.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={[styles.chipRow, { marginBottom: 8 }]}
+                >
+                  {noteSuggestions.map((s) => (
+                    <Pressable
+                      key={s.value}
+                      accessibilityRole="button"
+                      onPress={() => applyNoteSuggestion(s)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: palette.surfaceMuted,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: palette.text, fontSize: 11 }}>
+                        {s.value} · {formatMoney(s.lastAmountMinor)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
               ) : null}
             </ScrollView>
 
-            <TextInput
-              placeholder="Amount (INR, e.g. 450 or 450+120)"
-              placeholderTextColor={palette.textMuted}
-              keyboardType="numbers-and-punctuation"
-              value={amountInput}
-              onChangeText={setAmountInput}
-              style={[styles.input, { borderColor: palette.border, color: palette.text }]}
-            />
-            {getCalculatorPreview(amountInput) ? (
-              <Text
-                style={{ color: palette.primary, fontSize: 12, fontWeight: '600', marginBottom: 6 }}
-              >
-                = {getCalculatorPreview(amountInput)}
-              </Text>
-            ) : null}
-
-            {txType !== 'transfer' ? (
-              <>
-                <View style={styles.inlineRow}>
-                  <TextInput
-                    placeholder="Merchant"
-                    placeholderTextColor={palette.textMuted}
-                    value={merchantInput}
-                    onChangeText={setMerchantInput}
-                    style={[
-                      styles.input,
-                      styles.flex1,
-                      { borderColor: palette.border, color: palette.text, marginBottom: 0 },
-                    ]}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={handleSuggestCategory}
-                    style={[
-                      styles.chip,
-                      { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
-                    ]}
-                  >
-                    <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
-                      Suggest
-                    </Text>
-                  </Pressable>
-                </View>
-                {merchantSuggestions.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={[styles.chipRow, { marginBottom: 6 }]}
-                  >
-                    {merchantSuggestions.map((s) => {
-                      const catLabel = s.lastCategoryId
-                        ? categoryNameById.get(s.lastCategoryId)
-                        : null;
-                      return (
-                        <Pressable
-                          key={s.value}
-                          accessibilityRole="button"
-                          onPress={() => applyMerchantSuggestion(s)}
-                          style={[
-                            styles.chip,
-                            {
-                              backgroundColor: palette.surfaceMuted,
-                              borderColor: palette.border,
-                            },
-                          ]}
-                        >
-                          <Text style={{ color: palette.text, fontSize: 11 }}>
-                            {s.value} · {formatMoney(s.lastAmountMinor)}
-                            {catLabel ? ` · ${catLabel}` : ''}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
-              </>
-            ) : null}
-
-            {accounts.length > 0 ? (
-              <>
-                <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-                  {txType === 'transfer' ? 'From Account' : 'Account'}
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.chipRow}
-                >
-                  {accounts.map((a) => (
-                    <Chip
-                      key={a.id}
-                      label={a.name}
-                      selected={defaultAccountId === a.id}
-                      onPress={() => setTxAccountId(a.id)}
-                      palette={palette}
-                      fontScale={fontScale}
-                    />
-                  ))}
-                </ScrollView>
-              </>
-            ) : null}
-
-            {txType === 'transfer' && !editingTx ? (
-              <>
-                <Text style={{ color: palette.textMuted, fontSize: 12 }}>To Account</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.chipRow}
-                >
-                  {accounts.map((a) => (
-                    <Chip
-                      key={a.id}
-                      label={a.name}
-                      selected={defaultToAccountId === a.id}
-                      onPress={() => setTxToAccountId(a.id)}
-                      palette={palette}
-                      fontScale={fontScale}
-                    />
-                  ))}
-                </ScrollView>
-              </>
-            ) : (
-              <>
-                <View style={styles.rowBetween}>
-                  <Text style={{ color: palette.textMuted, fontSize: 12 * fontScale }}>
-                    Step 1 Primary → Step 2 Sub-category
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setInlineSubCatOpen((prev) => !prev);
-                      if (!inlineSubCatParentId) {
-                        setInlineSubCatParentId(modalParentCategories[0]?.id ?? '');
-                      }
-                    }}
-                  >
-                    <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
-                      {inlineSubCatOpen ? 'Cancel Sub-category' : '+ New Sub-category'}
-                    </Text>
-                  </Pressable>
-                </View>
-                <MobileCategoryPicker
-                  categories={categories}
-                  kind={effectiveModalKind}
-                  value={defaultCategoryId}
-                  onChange={(id) => {
-                    setTxCategoryId(id);
-                    setCategoryTouched(true);
-                    setSuggestedCategoryHint(null);
-                  }}
-                  palette={palette}
-                  fontScale={fontScale}
-                  label="Category"
-                  testIDPrefix="fast-add-cat"
-                />
-
-                {suggestedCategoryHint ? (
-                  <Text style={{ color: palette.primary, fontSize: 11, marginBottom: 6 }}>
-                    {suggestedCategoryHint}
-                  </Text>
-                ) : null}
-
-                {inlineSubCatOpen ? (
-                  <View
-                    style={[
-                      styles.card,
-                      {
-                        padding: 10,
-                        marginBottom: 8,
-                        backgroundColor: palette.surfaceMuted,
-                        borderColor: palette.border,
-                      },
-                    ]}
-                  >
-                    <Text style={{ color: palette.textMuted, fontSize: 11, marginBottom: 4 }}>
-                      Select Main Category
-                    </Text>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      style={styles.chipRow}
-                    >
-                      {modalParentCategories.map((p) => (
-                        <Chip
-                          key={p.id}
-                          label={p.name}
-                          selected={
-                            (inlineSubCatParentId || modalParentCategories[0]?.id || '') === p.id
-                          }
-                          onPress={() => setInlineSubCatParentId(p.id)}
-                          palette={palette}
-                          fontScale={fontScale}
-                        />
-                      ))}
-                    </ScrollView>
-                    <View style={[styles.inlineRow, { marginBottom: 0, marginTop: 4 }]}>
-                      <TextInput
-                        placeholder="Sub-category name"
-                        placeholderTextColor={palette.textMuted}
-                        value={inlineSubCatName}
-                        onChangeText={setInlineSubCatName}
-                        style={[
-                          styles.input,
-                          styles.flex1,
-                          { borderColor: palette.border, color: palette.text, marginBottom: 0 },
-                        ]}
-                      />
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={async () => {
-                          const parentId = inlineSubCatParentId || modalParentCategories[0]?.id;
-                          if (!parentId || !inlineSubCatName.trim()) return;
-                          try {
-                            const created = await bridge.categories.create({
-                              name: inlineSubCatName.trim(),
-                              kind: effectiveModalKind,
-                              parentId,
-                            });
-                            await Promise.all([
-                              qc.invalidateQueries({ queryKey: ['categories'] }),
-                              qc.invalidateQueries({ queryKey: ['canvas'] }),
-                            ]);
-                            setTxCategoryId(created.id);
-                            setCategoryTouched(true);
-                            setSuggestedCategoryHint(null);
-                            setInlineSubCatName('');
-                            setInlineSubCatOpen(false);
-                            setStatusMessage(`Created sub-category "${created.name}".`);
-                          } catch (err) {
-                            reportError(err);
-                          }
-                        }}
-                        style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
-                      >
-                        <Text
-                          style={{ color: palette.primaryText, fontWeight: '700', fontSize: 12 }}
-                        >
-                          Add
-                        </Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ) : null}
-              </>
-            )}
-
-            <View style={[styles.chipRow, { flexDirection: 'row', gap: 8, marginBottom: 6 }]}>
-              <Chip
-                label="Today"
-                selected={occurredOnInput === getLocalToday()}
-                onPress={() => setOccurredOnInput(getLocalToday())}
-                palette={palette}
-                fontScale={fontScale}
-              />
-              <Chip
-                label="Yesterday"
-                selected={occurredOnInput === getLocalYesterday()}
-                onPress={() => setOccurredOnInput(getLocalYesterday())}
-                palette={palette}
-                fontScale={fontScale}
-              />
-            </View>
-
-            <View style={styles.inlineRow}>
-              <TextInput
-                placeholder="Date YYYY-MM-DD"
-                placeholderTextColor={palette.textMuted}
-                value={occurredOnInput}
-                onChangeText={setOccurredOnInput}
-                style={[
-                  styles.input,
-                  styles.flex1,
-                  { borderColor: palette.border, color: palette.text },
-                ]}
-              />
-              <TextInput
-                placeholder="Note (optional)"
-                placeholderTextColor={palette.textMuted}
-                value={txNote}
-                onChangeText={setTxNote}
-                style={[
-                  styles.input,
-                  styles.flex1,
-                  { borderColor: palette.border, color: palette.text },
-                ]}
-              />
-            </View>
-            {noteSuggestions.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={[styles.chipRow, { marginBottom: 8 }]}
-              >
-                {noteSuggestions.map((s) => (
-                  <Pressable
-                    key={s.value}
-                    accessibilityRole="button"
-                    onPress={() => applyNoteSuggestion(s)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: palette.surfaceMuted,
-                        borderColor: palette.border,
-                      },
-                    ]}
-                  >
-                    <Text style={{ color: palette.text, fontSize: 11 }}>
-                      {s.value} · {formatMoney(s.lastAmountMinor)}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            ) : null}
-
-            <View style={styles.inlineRow}>
+            <View style={[styles.inlineRow, { marginBottom: 0, paddingTop: 6 }]}>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
@@ -5591,7 +5605,7 @@ function MobileShell() {
                 </Pressable>
               ) : null}
             </View>
-          </ScrollView>
+          </View>
         </View>
       </Modal>
 
@@ -5993,10 +6007,12 @@ const styles = StyleSheet.create({
   sheet: {
     maxHeight: '90%',
     paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 34,
+    paddingTop: 18,
+    paddingBottom: 24,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     gap: 10,
   },
+  sheetScroll: { flexShrink: 1 },
+  sheetScrollContent: { gap: 10, paddingBottom: 8 },
 });
