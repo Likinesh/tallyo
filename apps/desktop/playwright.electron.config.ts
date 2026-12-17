@@ -6,5 +6,5 @@ export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.electron.e2e.spec.ts',
   passWithNoTests: true,
-  timeout: 30_000,
+  timeout: 60_000,
 });

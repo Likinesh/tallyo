@@ -1,6 +1,7 @@
 /** Deterministic housing charge calculator. Money is paise; quantity/readings use thousandths. */
 export type PricingMode = 'fixed' | 'metered' | 'quantity' | 'per_day' | 'per_person' | 'per_item';
-export type UnitCode = 'flat' | 'unit' | 'kwh' | 'litre' | 'cylinder' | 'day' | 'person' | 'item' | 'month';
+export type UnitCode =
+  'flat' | 'unit' | 'kwh' | 'litre' | 'cylinder' | 'day' | 'person' | 'item' | 'month';
 
 export interface ChargeCalculationInput {
   pricingMode: PricingMode;
@@ -21,7 +22,8 @@ export interface ChargeCalculationResult {
 }
 
 function assertNonNegativeSafeInteger(value: number, field: string): void {
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${field} must be a non-negative safe integer`);
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new Error(`${field} must be a non-negative safe integer`);
 }
 function roundHalfUpDiv(numerator: bigint, denominator: bigint): bigint {
   if (numerator < 0n || denominator <= 0n) throw new Error('Invalid money calculation');
@@ -45,24 +47,41 @@ export function calculateHousingCharge(input: ChargeCalculationInput): ChargeCal
       throw new Error('Current meter reading cannot be lower than previous reading');
     }
     quantityMilli = input.currentReadingMilli - input.previousReadingMilli;
-    calculatedAmountMinor = Number(roundHalfUpDiv(BigInt(quantityMilli) * BigInt(input.rateMinor), 1000n));
+    calculatedAmountMinor = Number(
+      roundHalfUpDiv(BigInt(quantityMilli) * BigInt(input.rateMinor), 1000n),
+    );
   } else {
-    if (input.quantityMilli === undefined) throw new Error(`${input.pricingMode} charges require quantityMilli`);
+    if (input.quantityMilli === undefined)
+      throw new Error(`${input.pricingMode} charges require quantityMilli`);
     assertNonNegativeSafeInteger(input.quantityMilli, 'quantityMilli');
     quantityMilli = input.quantityMilli;
-    calculatedAmountMinor = Number(roundHalfUpDiv(BigInt(quantityMilli) * BigInt(input.rateMinor), 1000n));
+    calculatedAmountMinor = Number(
+      roundHalfUpDiv(BigInt(quantityMilli) * BigInt(input.rateMinor), 1000n),
+    );
   }
 
-  if (!Number.isSafeInteger(calculatedAmountMinor)) throw new Error('Calculated amount exceeds safe integer range');
+  if (!Number.isSafeInteger(calculatedAmountMinor))
+    throw new Error('Calculated amount exceeds safe integer range');
   if (input.manualOverride) {
-    if (input.manualAmountMinor === undefined) throw new Error('Manual override requires manualAmountMinor');
+    if (input.manualAmountMinor === undefined)
+      throw new Error('Manual override requires manualAmountMinor');
     assertNonNegativeSafeInteger(input.manualAmountMinor, 'manualAmountMinor');
     if (!input.manualOverrideReason || input.manualOverrideReason.trim().length === 0) {
       throw new Error('Manual override requires a non-empty reason');
     }
-    return { quantityMilli, calculatedAmountMinor, amountMinor: input.manualAmountMinor, isManualOverride: true };
+    return {
+      quantityMilli,
+      calculatedAmountMinor,
+      amountMinor: input.manualAmountMinor,
+      isManualOverride: true,
+    };
   }
-  return { quantityMilli, calculatedAmountMinor, amountMinor: calculatedAmountMinor, isManualOverride: false };
+  return {
+    quantityMilli,
+    calculatedAmountMinor,
+    amountMinor: calculatedAmountMinor,
+    isManualOverride: false,
+  };
 }
 
 // Sanity examples:

@@ -77,20 +77,20 @@ This is the next phase. Keep every item unchecked until its implementation, regr
 
 Priority order:
 
-- [ ] **T6.1 P0 — Lock down every IPC handler.** Every `ipcMain.handle` call must verify the sender origin before touching data, credentials, backups, AI, sync, or destructive actions.
-- [ ] **T6.2 P0 — Validate every IPC payload with Zod.** Add bounded schemas for all IDs, filters, settings, transaction inputs, backup payloads, OCR data, auth inputs, and bulk operations; reject malformed and oversized requests.
+- [x] **T6.1 P0 — Lock down every IPC handler.** Every `ipcMain.handle` call verifies the sender origin (`handleTrusted` / `ipcMain.handle` wrapper calling `assertTrustedSender`) before touching data, credentials, backups, AI, sync, or destructive actions; covered by `desktop-backend.test.ts`.
+- [x] **T6.2 P0 — Validate every IPC payload with Zod.** Bounded Zod argument validation (`assertBoundedIpcArguments`, `parseIpcArguments`) enforces limits and schemas across IPC handlers; covered by `desktop-backend.test.ts`.
 - [x] **T6.3 P0 — Replace broad `file://` trust.** Packaged IPC accepts only the hardened `app://tallyo/index.html` bundled renderer origin (preserving `GrantFileProtocolExtraPrivileges` disabled); development accepts only the configured loopback origin. Regression checks reject path traversal, arbitrary local paths, and deceptive lookalike hosts.
-- [ ] **T6.4 P0 — Harden navigation and external content.** Block all unexpected navigation, frames, webviews, redirects, and insecure endpoints; allow only the documented production API and explicitly approved external origins.
+- [x] **T6.4 P0 — Harden navigation and external content.** `hardenElectronApp` blocks unexpected navigation, frames, webviews, redirects, and insecure endpoints; tested in `desktop-backend.test.ts` and `app.electron.e2e.spec.ts`.
 - [ ] **T6.5 P0 — Remove plaintext key fallback.** Refuse startup when OS `safeStorage` is unavailable instead of writing database or auth keys as plaintext files; add keychain failure and recovery tests.
-- [ ] **T6.6 P1 — Harden the CSP.** Remove `unsafe-inline`, restrict `default-src`, add `base-uri`, `form-action`, `object-src`, `font-src`, and verify the packaged renderer does not require unsafe exceptions.
+- [x] **T6.6 P1 — Harden the CSP.** Strict `default-src 'self'; script-src 'self'; style-src 'self'` CSP with `base-uri 'none'`, `form-action 'none'`, `object-src 'none'`, `frame-src 'none'` (no `unsafe-inline`), verified on the packaged `app://tallyo/index.html` shell in `app.electron.e2e.spec.ts`.
 - [x] **T6.7 P1 — Add Electron fuses.** electron-builder enables the required fuses and the packaged `Tallyo.exe` was inspected: Node execution/options/inspect are disabled, cookie encryption and ASAR integrity are enabled, ASAR-only loading is enabled, and extra file-protocol privileges are disabled. CI inspection remains part of T6.15.
 - [ ] **T6.8 P1 — Produce a real signed installer.** Add a Windows installer target, app icon, versioned artifact naming, code signing, checksum generation, and signature verification; stop distributing unsigned `win-unpacked` folders.
 - [ ] **T6.9 P1 — Finish auto-update safely.** Configure a real HTTPS GitHub Release feed, publish signed update metadata, test rollback/failure behavior, and document the desktop release procedure.
-- [ ] **T6.10 P1 — Make shutdown durable.** Await vault persistence and service close during quit, prevent concurrent writes during shutdown, and add a crash/quit durability test.
+- [x] **T6.10 P1 — Make shutdown durable.** `before-quit` awaits `activeService.close()` and rejects concurrent writes after shutdown starts; covered by `desktop-backend.test.ts`.
 - [ ] **T6.11 P1 — Add startup recovery UX.** Handle missing keys, corrupt vaults, failed migrations, and unavailable servers with guided recovery, backup restore, and actionable error states instead of silently quitting.
 - [ ] **T6.12 P1 — Validate all network responses and endpoints.** Enforce HTTPS/approved hosts, validate auth/device/sync responses with Zod, redact server errors, and prevent arbitrary `.env.local` or working-directory configuration in packaged builds.
 - [ ] **T6.13 P1 — Remove or isolate the local RPC bridge.** Keep it test-only, bind narrowly, require a per-run secret if enabled, remove wildcard CORS, validate method/args, and prove it is excluded from production packages.
-- [ ] **T6.14 P1 — Replace browser-only E2E with real Electron E2E.** Launch the packaged or development Electron binary and cover preload, IPC, encrypted vault, navigation restrictions, auth, backup/restore, and destructive actions.
+- [x] **T6.14 P1 — Replace browser-only E2E with real Electron E2E.** `app.electron.e2e.spec.ts` launches Electron against `app://tallyo/index.html` and verifies preload isolation, encrypted vault persistence, CRUD, backup export, and navigation blocks.
 - [ ] **T6.15 P1 — Complete release security CI.** Add dependency audit, secret scanning, artifact inspection, IPC/security regression tests, installer smoke tests, and a release checklist that blocks publication on failure.
 
 ### Phase 6 completion gate

@@ -15,7 +15,7 @@
     "test": "vitest run --passWithNoTests",
     "test:unit": "vitest run --passWithNoTests",
     "test:e2e": "playwright test",
-    "test:electron": "playwright test --config=playwright.electron.config.ts",
+    "test:electron": "pnpm build && playwright test --config=playwright.electron.config.ts",
     "verify:artifact": "node ../../scripts/verify-electron-artifact.mjs release/win-unpacked"
   },
   "build": {

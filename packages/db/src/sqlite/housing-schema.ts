@@ -14,13 +14,30 @@ export const housingAgreementsTable = sqliteTable(
     propertyName: text('property_name').notNull(),
     address: text('address'),
     occupancyType: text('occupancy_type', { enum: ['rental', 'pg', 'other'] }).notNull(),
-    status: text('status', { enum: ['draft', 'active', 'notice_given', 'vacated', 'closed'] }).notNull().default('active'),
+    status: text('status', { enum: ['draft', 'active', 'notice_given', 'vacated', 'closed'] })
+      .notNull()
+      .default('active'),
     startOn: text('start_on'),
     endOn: text('end_on'),
     rentDueDay: integer('rent_due_day'),
-    billingCycleMode: text('billing_cycle_mode', { enum: ['month_end_current_period', 'month_start_previous_utilities', 'custom', 'unconfigured'] }).notNull().default('unconfigured'),
-    billingCycleConfirmed: integer('billing_cycle_confirmed', { mode: 'boolean' }).notNull().default(false),
-    billingIssueTiming: text('billing_issue_timing', { enum: ['month_end', 'month_start', 'custom_day'] }).notNull().default('month_end'),
+    billingCycleMode: text('billing_cycle_mode', {
+      enum: [
+        'month_end_current_period',
+        'month_start_previous_utilities',
+        'custom',
+        'unconfigured',
+      ],
+    })
+      .notNull()
+      .default('unconfigured'),
+    billingCycleConfirmed: integer('billing_cycle_confirmed', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    billingIssueTiming: text('billing_issue_timing', {
+      enum: ['month_end', 'month_start', 'custom_day'],
+    })
+      .notNull()
+      .default('month_end'),
     billingIssueDay: integer('billing_issue_day'),
     rentPeriodOffsetMonths: integer('rent_period_offset_months').notNull().default(0),
     meteredPeriodOffsetMonths: integer('metered_period_offset_months').notNull().default(0),
@@ -44,8 +61,12 @@ export const housingChargeDefinitionsTable = sqliteTable(
     agreementId: text('agreement_id').notNull(),
     code: text('code').notNull(),
     name: text('name').notNull(),
-    pricingMode: text('pricing_mode', { enum: ['fixed', 'metered', 'quantity', 'per_day', 'per_person', 'per_item'] }).notNull(),
-    unitCode: text('unit_code', { enum: ['flat', 'unit', 'kwh', 'litre', 'cylinder', 'day', 'person', 'item', 'month'] }).notNull(),
+    pricingMode: text('pricing_mode', {
+      enum: ['fixed', 'metered', 'quantity', 'per_day', 'per_person', 'per_item'],
+    }).notNull(),
+    unitCode: text('unit_code', {
+      enum: ['flat', 'unit', 'kwh', 'litre', 'cylinder', 'day', 'person', 'item', 'month'],
+    }).notNull(),
     rateMinor: integer('rate_minor').notNull(),
     categoryId: text('category_id'),
     isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
@@ -93,7 +114,9 @@ export const housingBillsTable = sqliteTable(
     utilityPeriodStart: text('utility_period_start'),
     utilityPeriodEnd: text('utility_period_end'),
     dueOn: text('due_on'),
-    status: text('status', { enum: ['draft', 'issued', 'part_paid', 'paid', 'overdue', 'void'] }).notNull().default('draft'),
+    status: text('status', { enum: ['draft', 'issued', 'part_paid', 'paid', 'overdue', 'void'] })
+      .notNull()
+      .default('draft'),
     currency: text('currency').notNull().default('INR'),
     totalMinor: integer('total_minor').notNull().default(0),
     paidMinor: integer('paid_minor').notNull().default(0),
@@ -110,8 +133,12 @@ export const housingBillItemsTable = sqliteTable(
     billId: text('bill_id').notNull(),
     chargeDefinitionId: text('charge_definition_id'),
     name: text('name').notNull(),
-    pricingMode: text('pricing_mode', { enum: ['fixed', 'metered', 'quantity', 'per_day', 'per_person', 'per_item'] }).notNull(),
-    unitCode: text('unit_code', { enum: ['flat', 'unit', 'kwh', 'litre', 'cylinder', 'day', 'person', 'item', 'month'] }).notNull(),
+    pricingMode: text('pricing_mode', {
+      enum: ['fixed', 'metered', 'quantity', 'per_day', 'per_person', 'per_item'],
+    }).notNull(),
+    unitCode: text('unit_code', {
+      enum: ['flat', 'unit', 'kwh', 'litre', 'cylinder', 'day', 'person', 'item', 'month'],
+    }).notNull(),
     servicePeriodStart: text('service_period_start'),
     servicePeriodEnd: text('service_period_end'),
     servicePeriodOffsetMonths: integer('service_period_offset_months'),
@@ -164,7 +191,11 @@ export const housingDepositsTable = sqliteTable(
   {
     id: text('id').primaryKey(),
     agreementId: text('agreement_id').notNull(),
-    depositType: text('deposit_type', { enum: ['security', 'key', 'utility', 'prepaid_rent', 'other'] }).notNull().default('security'),
+    depositType: text('deposit_type', {
+      enum: ['security', 'key', 'utility', 'prepaid_rent', 'other'],
+    })
+      .notNull()
+      .default('security'),
     dueMinor: integer('due_minor').notNull().default(0),
     paidMinor: integer('paid_minor').notNull().default(0),
     refundedMinor: integer('refunded_minor').notNull().default(0),

@@ -3,10 +3,7 @@
  * Date strings use YYYY-MM-DD; calculations are calendar-based and timezone-independent.
  */
 export type BillingCycleMode =
-  | 'month_end_current_period'
-  | 'month_start_previous_utilities'
-  | 'custom'
-  | 'unconfigured';
+  'month_end_current_period' | 'month_start_previous_utilities' | 'custom' | 'unconfigured';
 
 export interface BillingPeriodInput {
   billingMonth: string; // YYYY-MM; identifies the month whose rent is being billed
@@ -50,13 +47,16 @@ function addDays(dateText: string, days: number): string {
 }
 
 export function resolveHousingBillingPeriods(input: BillingPeriodInput): BillingPeriodResult {
-  if (input.mode === 'unconfigured') throw new Error('Choose a billing cycle before generating a bill');
+  if (input.mode === 'unconfigured')
+    throw new Error('Choose a billing cycle before generating a bill');
   const base = parseMonth(input.billingMonth);
   const rentOffset = input.rentPeriodOffsetMonths ?? 0;
-  const utilityOffset = input.meteredPeriodOffsetMonths ??
-    (input.mode === 'month_start_previous_utilities' ? -1 : 0);
-  if (!Number.isInteger(rentOffset) || rentOffset > 0 || rentOffset < -12) throw new Error('Invalid rent period offset');
-  if (!Number.isInteger(utilityOffset) || utilityOffset > 0 || utilityOffset < -12) throw new Error('Invalid metered period offset');
+  const utilityOffset =
+    input.meteredPeriodOffsetMonths ?? (input.mode === 'month_start_previous_utilities' ? -1 : 0);
+  if (!Number.isInteger(rentOffset) || rentOffset > 0 || rentOffset < -12)
+    throw new Error('Invalid rent period offset');
+  if (!Number.isInteger(utilityOffset) || utilityOffset > 0 || utilityOffset < -12)
+    throw new Error('Invalid metered period offset');
   const rentMonth = shiftMonth(base.year, base.monthIndex, rentOffset);
   const utilityMonth = shiftMonth(base.year, base.monthIndex, utilityOffset);
   const rent = monthBounds(rentMonth.year, rentMonth.monthIndex);
@@ -69,14 +69,20 @@ export function resolveHousingBillingPeriods(input: BillingPeriodInput): Billing
     invoiceOn = monthBounds(base.year, base.monthIndex).start;
   } else {
     const day = input.customIssueDay;
-    if (!Number.isInteger(day) || day! < 1 || day! > 28) throw new Error('Custom issue day must be between 1 and 28');
+    if (!Number.isInteger(day) || day! < 1 || day! > 28)
+      throw new Error('Custom issue day must be between 1 and 28');
     invoiceOn = `${input.billingMonth}-${String(day).padStart(2, '0')}`;
   }
   const dueOn = input.dueAfterDays == null ? null : addDays(invoiceOn, input.dueAfterDays);
   return {
-    billingMonth: input.billingMonth, invoiceOn, dueOn,
-    rentPeriodStart: rent.start, rentPeriodEnd: rent.end,
-    utilityPeriodStart: utility.start, utilityPeriodEnd: utility.end,
-    rentPeriodOffsetMonths: rentOffset, meteredPeriodOffsetMonths: utilityOffset,
+    billingMonth: input.billingMonth,
+    invoiceOn,
+    dueOn,
+    rentPeriodStart: rent.start,
+    rentPeriodEnd: rent.end,
+    utilityPeriodStart: utility.start,
+    utilityPeriodEnd: utility.end,
+    rentPeriodOffsetMonths: rentOffset,
+    meteredPeriodOffsetMonths: utilityOffset,
   };
 }

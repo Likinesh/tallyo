@@ -9,6 +9,8 @@ out/
 coverage/
 playwright-report/
 test-results/
+release/
+apps/desktop/release/
 next-env.d.ts
 pnpm-lock.yaml
 *.md

@@ -55,12 +55,7 @@
           "billing_linkage": "candidate_previous_period_charge_for_next_rent_payment"
         }
       ],
-      "planned_due_dates": [
-        "2027-01-01",
-        "2027-02-01",
-        "2027-03-01",
-        "2027-04-01"
-      ],
+      "planned_due_dates": ["2027-01-01", "2027-02-01", "2027-03-01", "2027-04-01"],
       "planned_due_dates_note": "These are schedule dates from the supplied sheet, not a confirmed contractual due-day rule.",
       "deposit_paid_confirmed_inr": null,
       "notes": "Agreement start date is not explicitly supplied. Planned rent due dates Jan-Apr 2027 are stored separately in import JSON. Starting meter 950.2 has no date and must be verified. Billing convention is suggested as month-start current rent + previous-month metered utilities; user confirmation required.",
@@ -230,19 +225,10 @@
         }
       ],
       "unresolved_source_sheet_summary": {
-        "source_context_labels": [
-          "Start meter",
-          "Current bill",
-          "Month total"
-        ],
+        "source_context_labels": ["Start meter", "Current bill", "Month total"],
         "start_meter_value_raw": "950.2",
         "summary_row_label_raw": "Month 1",
-        "summary_values_raw": [
-          "1117.5",
-          "167.3",
-          "2007.6",
-          "9003.8"
-        ],
+        "summary_values_raw": ["1117.5", "167.3", "2007.6", "9003.8"],
         "status": "needs_user_clarification",
         "note": "The pasted spreadsheet layout does not preserve enough column alignment to determine what each summary value represents. Preserve the raw values only; do not use them for meter opening/closing readings, bill calculation or payment allocation until the user identifies the headers and period."
       }
