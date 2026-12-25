@@ -1,5 +1,5 @@
 import type { App, IpcMainInvokeEvent, Session } from 'electron';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -86,13 +86,15 @@ export function buildDesktopCspHeader(packaged: boolean): string {
   return `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://tallyo-livid.vercel.app${devConnectSource}; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';`;
 }
 
-export type StartupFailureKind = 'protected-storage' | 'vault-recovery' | 'unknown';
+export type StartupFailureKind =
+  'protected-storage' | 'missing-key' | 'migration' | 'vault-recovery' | 'unknown';
 
 /** Convert startup failures into safe, actionable messages without exposing raw vault errors. */
 export function describeStartupFailure(error: unknown): {
   kind: StartupFailureKind;
   message: string;
   detail: string;
+  canStartFreshVault: boolean;
 } {
   const text = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
   if (text.includes('secure os storage') || text.includes('safestorage')) {
@@ -100,30 +102,66 @@ export function describeStartupFailure(error: unknown): {
       kind: 'protected-storage',
       message: 'Secure OS storage is unavailable.',
       detail:
-        'Tallyo did not write or clear your local vault. Restore OS credential storage, then restart Tallyo.',
+        'Tallyo did not write or clear your local vault. Restore OS credential storage, then click Retry.',
+      canStartFreshVault: false,
+    };
+  }
+  if (text.includes('not found in the os keychain') || text.includes('keychain')) {
+    return {
+      kind: 'missing-key',
+      message: 'Vault encryption key is missing.',
+      detail:
+        'Your encrypted vault exists on disk, but its key is missing from OS credential storage. Retry after restoring your keychain, or preserve this vault and start fresh to restore from an encrypted backup.',
+      canStartFreshVault: true,
+    };
+  }
+  if (text.includes('migration') || text.includes('foreign key') || text.includes('sqlite')) {
+    return {
+      kind: 'migration',
+      message: 'Local database upgrade could not finish.',
+      detail:
+        'Tallyo kept your original vault untouched. Retry or preserve it as a recovery backup and restore from your latest .tallyobak file.',
+      canStartFreshVault: true,
     };
   }
   if (
     text.includes('auth tag') ||
     text.includes('authentication tag') ||
-    text.includes('corrupt') ||
-    text.includes('migration') ||
-    text.includes('foreign key') ||
-    text.includes('sqlite')
+    text.includes('corrupt')
   ) {
     return {
       kind: 'vault-recovery',
       message: 'Your local vault could not be opened safely.',
       detail:
-        'Tallyo did not overwrite it. Restore from an encrypted backup or keep the vault file for recovery.',
+        'Tallyo did not overwrite it. Open the vault folder to keep a copy, or preserve it and start a clean vault to restore an encrypted backup.',
+      canStartFreshVault: true,
     };
   }
   return {
     kind: 'unknown',
     message: 'Tallyo could not start safely.',
     detail:
-      'Your local vault was not cleared. Restart Tallyo and try again or restore an encrypted backup.',
+      'Your local vault was not cleared. Click Retry or start fresh while preserving your old vault for recovery.',
+    canStartFreshVault: true,
   };
+}
+
+/** Preserve an unopenable vault file as a timestamped .bak copy and reset its alias for clean recovery (T6.11). */
+export async function archiveVaultForRecovery(params: {
+  vaultPath: string;
+  keyAlias?: string;
+  keychain: KeychainProvider;
+  nowMs?: number;
+}): Promise<{ archivedPath: string | null }> {
+  const keyAlias = params.keyAlias ?? 'tallyo.local_db.master_key';
+  let archivedPath: string | null = null;
+  if (existsSync(params.vaultPath)) {
+    const stamp = Math.max(0, Math.floor(params.nowMs ?? Date.now()));
+    archivedPath = `${params.vaultPath}.recovery-${stamp}.bak`;
+    renameSync(params.vaultPath, archivedPath);
+  }
+  await params.keychain.deleteKey(keyAlias);
+  return { archivedPath };
 }
 
 /** Reject all data IPC while the renderer lock is active; only lock-state changes remain available. */
@@ -310,4 +348,44 @@ export function hardenElectronApp(
   });
 
   return true;
+}
+
+/** Validate desktop auto-update HTTPS GitHub feed and run update check safely without crashing (T6.9). */
+export async function checkDesktopUpdatesSafely(
+  autoUpdater: {
+    autoDownload?: boolean;
+    checkForUpdatesAndNotify: () => Promise<unknown>;
+  },
+  options?: { feedUrl?: string; onError?: (err: unknown) => void },
+): Promise<{ checked: boolean; errorMessage: string | null }> {
+  if (options?.feedUrl) {
+    let parsed: URL;
+    try {
+      parsed = new URL(options.feedUrl);
+    } catch {
+      const err = new Error('Auto-update feed URL is invalid.');
+      options.onError?.(err);
+      return { checked: false, errorMessage: err.message };
+    }
+    if (
+      parsed.protocol !== 'https:' ||
+      (parsed.hostname !== 'github.com' && !parsed.hostname.endsWith('.githubusercontent.com'))
+    ) {
+      const err = new Error('Auto-update feed must use HTTPS on github.com.');
+      options.onError?.(err);
+      return { checked: false, errorMessage: err.message };
+    }
+  }
+
+  autoUpdater.autoDownload = false;
+  try {
+    await autoUpdater.checkForUpdatesAndNotify();
+    return { checked: true, errorMessage: null };
+  } catch (err) {
+    options?.onError?.(err);
+    return {
+      checked: false,
+      errorMessage: err instanceof Error ? err.message : 'Auto-update check failed.',
+    };
+  }
 }

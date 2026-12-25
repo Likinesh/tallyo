@@ -56,6 +56,7 @@ import {
   verifyEncryptedBackup,
   type SyncStatusSnapshot,
 } from '@tallyo/sync';
+import { resolveDesktopApiUrl } from './security.js';
 import type { TallyoClientBridge } from '@tallyo/ui';
 
 const AuthResponseSchema = z.object({
@@ -170,6 +171,8 @@ type DesktopBackendServiceOptions = {
   keyAlias?: string;
   keychain: KeychainProvider;
   serverBaseUrl?: string;
+  packaged?: boolean;
+  fetchImpl?: typeof fetch;
   getAuthToken?: () => Promise<string | null>;
   onSwitchVault?: (target: UserVaultTarget) => Promise<void>;
 };
@@ -216,7 +219,11 @@ async function createDesktopBackendServiceInstance(
   await vault.persist();
 
   const classifier = new OnDeviceClassifier();
-  const baseUrl = (options.serverBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, '');
+  const baseUrl = resolveDesktopApiUrl(options.serverBaseUrl, options.packaged ?? false).replace(
+    /\/+$/,
+    '',
+  );
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
   const baseVaultPath = options.baseVaultPath ?? options.vaultPath;
 
   const getToken = options.getAuthToken ?? (() => options.keychain.getKey(AUTH_TOKEN_KEY));
@@ -228,6 +235,7 @@ async function createDesktopBackendServiceInstance(
       baseUrl,
       deviceId,
       getAuthToken: getToken,
+      fetchImpl: fetchFn,
     }),
   });
 
@@ -747,7 +755,7 @@ async function createDesktopBackendServiceInstance(
       listDevices: async () => {
         const token = await getToken();
         if (!token) return [];
-        const res = await fetch(`${baseUrl}/api/devices`, {
+        const res = await fetchFn(`${baseUrl}/api/devices`, {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (!res.ok) throw new Error(`Failed to fetch devices (${res.status})`);
@@ -757,7 +765,7 @@ async function createDesktopBackendServiceInstance(
       renameDevice: async (targetDeviceId, name) => {
         const token = await getToken();
         if (!token) throw new Error('Sign in required to rename a device');
-        const res = await fetch(`${baseUrl}/api/devices`, {
+        const res = await fetchFn(`${baseUrl}/api/devices`, {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -770,7 +778,7 @@ async function createDesktopBackendServiceInstance(
       revokeDevice: async (targetDeviceId) => {
         const token = await getToken();
         if (!token) throw new Error('Sign in required to revoke a device');
-        const res = await fetch(
+        const res = await fetchFn(
           `${baseUrl}/api/devices?deviceId=${encodeURIComponent(targetDeviceId)}`,
           {
             method: 'DELETE',
@@ -782,7 +790,7 @@ async function createDesktopBackendServiceInstance(
       signOutEverywhere: async () => {
         const token = await getToken();
         if (token) {
-          await fetch(`${baseUrl}/api/devices?all=true`, {
+          await fetchFn(`${baseUrl}/api/devices?all=true`, {
             method: 'DELETE',
             headers: { Authorization: `Bearer ${token}` },
           }).catch(() => undefined);
@@ -794,7 +802,7 @@ async function createDesktopBackendServiceInstance(
         }
       },
       signUp: async (email, password, name) => {
-        const res = await fetch(`${baseUrl}/api/auth/sign-up`, {
+        const res = await fetchFn(`${baseUrl}/api/auth/sign-up`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password, name }),
@@ -808,7 +816,7 @@ async function createDesktopBackendServiceInstance(
         if (options.onSwitchVault) {
           await options.onSwitchVault(resolveUserVaultTarget(baseVaultPath, data.user.email));
         }
-        await fetch(`${baseUrl}/api/devices`, {
+        await fetchFn(`${baseUrl}/api/devices`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -819,7 +827,7 @@ async function createDesktopBackendServiceInstance(
         return { email: data.user.email };
       },
       signIn: async (email, password) => {
-        const res = await fetch(`${baseUrl}/api/auth/sign-in`, {
+        const res = await fetchFn(`${baseUrl}/api/auth/sign-in`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password }),
@@ -833,7 +841,7 @@ async function createDesktopBackendServiceInstance(
         if (options.onSwitchVault) {
           await options.onSwitchVault(resolveUserVaultTarget(baseVaultPath, data.user.email));
         }
-        await fetch(`${baseUrl}/api/devices`, {
+        await fetchFn(`${baseUrl}/api/devices`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -846,7 +854,7 @@ async function createDesktopBackendServiceInstance(
       signOut: async () => {
         const token = await getToken();
         if (token) {
-          await fetch(`${baseUrl}/api/auth/sign-out`, {
+          await fetchFn(`${baseUrl}/api/auth/sign-out`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}` },
           }).catch(() => undefined);

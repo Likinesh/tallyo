@@ -349,7 +349,12 @@ export class ServerProxyAiProvider implements CloudAiProvider {
     if (!res.ok) {
       throw new Error(`Server AI proxy failed (${res.status}).`);
     }
-    return (await res.json()) as T;
+    const maxBytes = 256 * 1024;
+    const rawText = await res.text();
+    if (new TextEncoder().encode(rawText).byteLength > maxBytes) {
+      throw new ValidationError('Server AI proxy response exceeded permitted size.');
+    }
+    return JSON.parse(rawText) as T;
   }
 
   /** Categorize a redacted merchant through POST /api/ai/categorize. */

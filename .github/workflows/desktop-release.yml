@@ -1,0 +1,64 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-release:
+    name: Verify, Package & Publish Desktop Release
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.10.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck, Lint, Test & Security Scan
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+          pnpm security:scan
+
+      - name: Run Browser & Native Electron E2E
+        run: |
+          pnpm --filter @tallyo/desktop exec playwright install chromium
+          pnpm test:desktop-browser
+          pnpm test:electron
+
+      - name: Package Windows NSIS Installer & Latest Metadata
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: pnpm package:win
+
+      - name: Verify Electron Artifact Security & SHA256SUMS
+        run: pnpm verify:electron-artifact
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            apps/desktop/release/Tallyo Setup *.exe
+            apps/desktop/release/Tallyo Setup *.exe.blockmap
+            apps/desktop/release/latest.yml
+            apps/desktop/release/SHA256SUMS.txt
+          generate_release_notes: true

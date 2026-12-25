@@ -40,9 +40,11 @@ import { createDesktopBackendService, type DesktopBackendService } from './bridg
 import { DailyBackupScheduler } from './daily-backup-scheduler.js';
 import {
   PACKAGED_RENDERER_URL,
+  archiveVaultForRecovery,
   assertRendererVaultUnlocked,
   assertTrustedSender,
   buildDesktopCspHeader,
+  checkDesktopUpdatesSafely,
   createProtectedKeychainProvider,
   describeStartupFailure,
   getStaticMimeType,
@@ -587,11 +589,50 @@ app
       safeStorage,
     );
 
-    activeService = await createDesktopBackendService({
-      vaultPath,
-      keychain,
-      serverBaseUrl: resolveDesktopApiUrl(process.env.TALLYO_API_URL, app.isPackaged),
-    });
+    while (!activeService) {
+      try {
+        activeService = await createDesktopBackendService({
+          vaultPath,
+          keychain,
+          packaged: app.isPackaged,
+          serverBaseUrl: resolveDesktopApiUrl(process.env.TALLYO_API_URL, app.isPackaged),
+        });
+      } catch (err) {
+        console.error('Desktop startup failed:', sanitizeErrorForReporting(err));
+        const recovery = describeStartupFailure(err);
+        const buttons = recovery.canStartFreshVault
+          ? ['Retry', 'Open Vault Folder', 'Preserve Vault & Recover', 'Quit']
+          : ['Retry', 'Open Vault Folder', 'Quit'];
+        const { response } = await dialog
+          .showMessageBox({
+            type: 'error',
+            title: 'Tallyo could not start',
+            message: recovery.message,
+            detail: recovery.detail,
+            buttons,
+            defaultId: 0,
+            cancelId: buttons.length - 1,
+          })
+          .catch(() => ({ response: buttons.length - 1 }));
+
+        const chosen = buttons[response] ?? 'Quit';
+        if (chosen === 'Retry') {
+          continue;
+        }
+        if (chosen === 'Open Vault Folder') {
+          if (existsSync(vaultPath)) shell.showItemInFolder(vaultPath);
+          else await shell.openPath(userDataDir);
+          continue;
+        }
+        if (chosen === 'Preserve Vault & Recover') {
+          await archiveVaultForRecovery({ vaultPath, keychain });
+          continue;
+        }
+        app.quit();
+        return;
+      }
+    }
+
     registerIpcHandlers(activeService);
     mainWindow = await createMainWindow();
     mainWindow.on('closed', () => {
@@ -625,24 +666,15 @@ app
 
     if (app.isPackaged) {
       const { default: electronUpdater } = await import('electron-updater');
-      electronUpdater.autoUpdater.checkForUpdatesAndNotify().catch((err) => {
-        console.error('Auto-update check failed:', sanitizeErrorForReporting(err));
+      await checkDesktopUpdatesSafely(electronUpdater.autoUpdater, {
+        feedUrl: 'https://github.com/Likinesh/tallyo',
+        onError: (err) =>
+          console.error('Auto-update check failed:', sanitizeErrorForReporting(err)),
       });
     }
   })
-  .catch(async (err) => {
-    console.error('Desktop startup failed:', sanitizeErrorForReporting(err));
-    const recovery = describeStartupFailure(err);
-    await dialog
-      .showMessageBox({
-        type: 'error',
-        title: 'Tallyo could not start',
-        message: recovery.message,
-        detail: recovery.detail,
-        buttons: ['Quit'],
-        defaultId: 0,
-      })
-      .catch(() => undefined);
+  .catch((err) => {
+    console.error('Fatal Electron bootstrap failure:', sanitizeErrorForReporting(err));
     app.quit();
   });
 

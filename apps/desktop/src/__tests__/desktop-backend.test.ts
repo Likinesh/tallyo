@@ -8,7 +8,9 @@ import { toHousingAgreementWriteInput } from '@tallyo/ui';
 import { createDesktopBackendService, resolveUserVaultTarget } from '../main/bridge-service.js';
 import {
   PACKAGED_RENDERER_URL,
+  archiveVaultForRecovery,
   assertRendererVaultUnlocked,
+  checkDesktopUpdatesSafely,
   createProtectedKeychainProvider,
   describeStartupFailure,
   getStaticMimeType,
@@ -186,14 +188,123 @@ describe('DesktopBackendService', () => {
   it('classifies startup failures without exposing raw vault details (T6.11)', () => {
     expect(describeStartupFailure(new Error('safeStorage unavailable'))).toMatchObject({
       kind: 'protected-storage',
+      canStartFreshVault: false,
+    });
+    expect(
+      describeStartupFailure(
+        new Error('Local database file exists, but key not found in the OS keychain'),
+      ),
+    ).toMatchObject({
+      kind: 'missing-key',
+      canStartFreshVault: true,
+    });
+    expect(describeStartupFailure(new Error('SQLite migration 0007 failed'))).toMatchObject({
+      kind: 'migration',
+      canStartFreshVault: true,
+    });
+    expect(
+      describeStartupFailure(
+        new Error('Local database file exists, but key not found in the OS keychain'),
+      ),
+    ).toMatchObject({
+      kind: 'missing-key',
+      canStartFreshVault: true,
+    });
+    expect(describeStartupFailure(new Error('SQLite migration 0007 failed'))).toMatchObject({
+      kind: 'migration',
+      canStartFreshVault: true,
     });
     expect(describeStartupFailure(new Error('authentication tag mismatch'))).toMatchObject({
       kind: 'vault-recovery',
+      canStartFreshVault: true,
     });
     expect(describeStartupFailure(new Error('merchant secret 123'))).toMatchObject({
       kind: 'unknown',
     });
     expect(describeStartupFailure(new Error('merchant secret 123')).detail).not.toContain('123');
+  });
+
+  it('archives unopenable vaults intact for guided recovery and starts offline when server is unreachable (T6.11)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-recovery-ux-'));
+    tempDirs.push(dir);
+    const vaultFile = join(dir, 'tallyo.vault');
+    const keychain = createMemoryKeychainProvider();
+
+    // Seed initial data and export encrypted backup
+    const initial = await createDesktopBackendService({ vaultPath: vaultFile, keychain });
+    await initial.accounts.create({ name: 'Recovery Bank', type: 'cash' });
+    const backupB64 = await initial.exportEncryptedBackupBase64('recover-123');
+    await initial.close();
+
+    // Corrupt vault on disk so startup throws DatabaseKeyError
+    writeFileSync(vaultFile, 'CORRUPTED_VAULT_BYTES', 'utf8');
+    await expect(createDesktopBackendService({ vaultPath: vaultFile, keychain })).rejects.toThrow();
+
+    // Guided recovery preserves the old vault bytes and lets the user reopen cleanly + restore backup
+    const { archivedPath } = await archiveVaultForRecovery({
+      vaultPath: vaultFile,
+      keychain,
+      nowMs: 1766000000000,
+    });
+    expect(archivedPath).toBe(`${vaultFile}.recovery-1766000000000.bak`);
+    expect(readFileSync(archivedPath ?? '', 'utf8')).toBe('CORRUPTED_VAULT_BYTES');
+
+    // Server unreachable must not block offline vault startup
+    const offlineFetch: typeof fetch = async () => {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:3000');
+    };
+    const recovered = await createDesktopBackendService({
+      vaultPath: vaultFile,
+      keychain,
+      fetchImpl: offlineFetch,
+    });
+    const restored = await recovered.restoreEncryptedBackupBase64(backupB64, 'recover-123');
+    expect(restored.accounts).toBe(1);
+    await recovered.close();
+  });
+
+  it('validates GitHub HTTPS update feed and safely handles offline/failed update checks (T6.9)', async () => {
+    let errorReported = false;
+    const rejectedHttp = await checkDesktopUpdatesSafely(
+      { checkForUpdatesAndNotify: async () => undefined },
+      {
+        feedUrl: 'http://github.com/Likinesh/tallyo',
+        onError: () => {
+          errorReported = true;
+        },
+      },
+    );
+    expect(rejectedHttp.checked).toBe(false);
+    expect(rejectedHttp.errorMessage).toMatch(/HTTPS/i);
+    expect(errorReported).toBe(true);
+
+    const rejectedHost = await checkDesktopUpdatesSafely(
+      { checkForUpdatesAndNotify: async () => undefined },
+      { feedUrl: 'https://evil.example.com/updates' },
+    );
+    expect(rejectedHost.checked).toBe(false);
+
+    const fakeUpdater: {
+      autoDownload?: boolean;
+      checkForUpdatesAndNotify: () => Promise<unknown>;
+    } = {
+      autoDownload: true,
+      checkForUpdatesAndNotify: async () => {
+        throw new Error('net::ERR_NAME_NOT_RESOLVED');
+      },
+    };
+    const offlineCheck = await checkDesktopUpdatesSafely(fakeUpdater, {
+      feedUrl: 'https://github.com/Likinesh/tallyo',
+    });
+    expect(fakeUpdater.autoDownload).toBe(false);
+    expect(offlineCheck.checked).toBe(false);
+    expect(offlineCheck.errorMessage).toContain('ERR_NAME_NOT_RESOLVED');
+
+    const okCheck = await checkDesktopUpdatesSafely(
+      { checkForUpdatesAndNotify: async () => ({ updateInfo: { version: '1.0.1' } }) },
+      { feedUrl: 'https://github.com/Likinesh/tallyo' },
+    );
+    expect(okCheck).toEqual({ checked: true, errorMessage: null });
   });
 
   it('refuses startup without plaintext key fallback when OS safeStorage is unavailable and recovers via backup (T6.5)', async () => {
@@ -269,6 +380,90 @@ describe('DesktopBackendService', () => {
     const recoveredAccounts = await recoveredService.accounts.listWithBalances(false);
     expect(recoveredAccounts.some((a) => a.id === acc.id && a.name === 'Sealed Bank')).toBe(true);
     await recoveredService.close();
+  });
+
+  it('validates network endpoints, rejects malformed/oversized auth responses, and locks packaged API URL (T6.12)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-net-test-'));
+    tempDirs.push(dir);
+
+    // Packaged builds ignore arbitrary endpoints / localhost overrides and stay pinned to HTTPS prod
+    expect(resolveDesktopApiUrl('http://evil.example', true)).toBe(
+      'https://tallyo-livid.vercel.app',
+    );
+    expect(resolveDesktopApiUrl('http://localhost:3000', true)).toBe(
+      'https://tallyo-livid.vercel.app',
+    );
+
+    const keychain = createMemoryKeychainProvider();
+    await expect(
+      createDesktopBackendService({
+        vaultPath: join(dir, 'bad-url.vault'),
+        keychain,
+        serverBaseUrl: 'http://evil.example:3000',
+      }),
+    ).rejects.toThrow(/not approved/i);
+
+    let mode: 'invalid-shape' | 'bad-json' | 'oversized' | 'valid' = 'invalid-shape';
+    const mockedFetch: typeof fetch = async () => {
+      if (mode === 'bad-json') {
+        return new Response('<html>bad gateway</html>', { status: 200 });
+      }
+      if (mode === 'oversized') {
+        return new Response('{"token":"x"}', {
+          status: 200,
+          headers: { 'Content-Length': String(5 * 1024 * 1024) },
+        });
+      }
+      if (mode === 'invalid-shape') {
+        return new Response(JSON.stringify({ token: '', user: { email: 'not-an-email' } }), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify({ token: 'tok-123', user: { email: 'alice@example.com' } }),
+        { status: 200 },
+      );
+    };
+
+    const service = await createDesktopBackendService({
+      vaultPath: join(dir, 'net.vault'),
+      keychain,
+      serverBaseUrl: 'https://tallyo-livid.vercel.app',
+      packaged: true,
+      fetchImpl: mockedFetch,
+    });
+
+    await expect(service.auth.signIn('alice@example.com', 'password123')).rejects.toThrow(
+      /invalid response/i,
+    );
+    mode = 'bad-json';
+    await expect(service.auth.signIn('alice@example.com', 'password123')).rejects.toThrow(
+      /invalid response/i,
+    );
+    mode = 'oversized';
+    await expect(service.auth.signIn('alice@example.com', 'password123')).rejects.toThrow(
+      /invalid response/i,
+    );
+    mode = 'valid';
+    await expect(service.auth.signIn('alice@example.com', 'password123')).resolves.toEqual({
+      email: 'alice@example.com',
+    });
+
+    // Unauthorized error responses never leak raw server payloads
+    const errFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ secretDebug: 'token-abc', error: 'denied' }), { status: 401 });
+    const errService = await createDesktopBackendService({
+      vaultPath: join(dir, 'err.vault'),
+      keychain: createMemoryKeychainProvider(),
+      serverBaseUrl: 'http://localhost:3000',
+      fetchImpl: errFetch,
+    });
+    await expect(errService.auth.signIn('alice@example.com', 'password123')).rejects.toThrow(
+      /^Sign in failed \(401\)\.$/,
+    );
+
+    await service.close();
+    await errService.close();
   });
 
   it('rejects oversized, deeply nested, and non-finite IPC payloads', () => {

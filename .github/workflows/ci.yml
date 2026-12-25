@@ -61,3 +61,48 @@ jobs:
 
       - name: Secret Scan
         run: pnpm security:scan
+
+      - name: Expo Android Bundle Check
+        run: |
+          cd apps/mobile
+          npx expo export --platform android --output-dir .expo-export-check
+          rm -rf .expo-export-check
+
+  desktop-release-gate:
+    name: Windows Electron E2E, Packaging & Artifact Verification
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.10.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Native Electron E2E
+        run: pnpm test:electron
+
+      - name: Package Windows NSIS Installer
+        run: pnpm package:win
+
+      - name: Verify Packaged Artifact & SHA-256 Manifest
+        run: pnpm verify:electron-artifact
+
+      - name: Upload Packaged Artifact Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-checksums
+          path: apps/desktop/release/SHA256SUMS.txt
+          if-no-files-found: ignore

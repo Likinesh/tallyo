@@ -40,12 +40,19 @@
       "dist-electron/**/*",
       "package.json"
     ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Likinesh",
+        "repo": "tallyo"
+      }
+    ],
     "win": {
       "target": [
         "nsis",
         "dir"
       ],
-      "signExecutable": false
+      "artifactName": "${productName} Setup ${version}.${ext}"
     }
   },
   "dependencies": {

@@ -29,16 +29,16 @@ Rules:
 
 ## Security checklist
 
-- [ ] Local database encrypted; key in OS keychain or Keystore, never in files or logs.
-- [ ] Electron: `contextIsolation` on, `nodeIntegration` off, strict CSP, no remote content, allow-listed IPC, navigation blocked.
-- [ ] Dependencies scanned in CI (`pnpm audit`); lockfile committed; no unreviewed postinstall scripts.
-- [ ] Every server query scoped by `user_id`, with a test proving a second user cannot read the first user's rows.
-- [ ] Rate limits on auth and AI endpoints; constant-time token comparison; sessions revocable per device.
-- [ ] Secrets only in Vercel environment variables and local `.env.local`; `.env.example` lists names without values.
-- [ ] Redaction runs before any cloud AI call; tests cover card numbers, UPI IDs, phone numbers and emails.
-- [ ] Logs and error reports contain no amounts, merchants, notes or tokens.
-- [ ] Backups are encrypted with a user passphrase; the passphrase is never uploaded.
-- [ ] Data export and delete-account work from settings.
+- [x] Local database encrypted; key in OS keychain or Keystore (`createProtectedKeychainProvider` / `expo-sqlite` + `SecureStore`), fail-closed when unavailable, never in plaintext files or logs.
+- [x] Electron: `contextIsolation` on, `nodeIntegration` off, `sandbox: true`, strict CSP (`no unsafe-inline`), custom `app://tallyo/index.html`, allow-listed & Zod-validated IPC, navigation/popup blocking, Electron fuses enabled.
+- [x] Dependencies scanned in CI (`pnpm audit`); lockfile committed; secret scan (`pnpm security:scan`).
+- [x] Every server query scoped by `user_id`, with tests proving a second user cannot read the first user's rows (`pg-isolation.test.ts`).
+- [x] Rate limits on auth and AI endpoints; constant-time comparisons; sessions revocable per device (`devices` endpoints).
+- [x] Secrets only in Vercel environment variables and local `.env.local` (ignored by git & excluded from packaged builds); `.env.example` lists names without values.
+- [x] Redaction runs before any cloud AI call (`packages/ai/src/redact.ts`); tests cover card numbers, UPI IDs, phone numbers and emails.
+- [x] Logs and error reports contain no amounts, merchants, notes or tokens (`sanitizeErrorForReporting`).
+- [x] Backups are encrypted with a user passphrase (`AES-256-GCM` + `scryptSync`); the passphrase is never uploaded.
+- [x] Data export (CSV + encrypted backup) and delete-account (`/api/account`) work cleanly.
 
 ## Environment variables
 
@@ -70,7 +70,11 @@ Rules:
 
 ## Release process
 
-- **Desktop:** tag `desktop-vX.Y.Z`; CI builds installers and publishes a GitHub Release; `electron-updater` picks it up.
+- **Desktop:**
+  1. Ensure `pnpm typecheck && pnpm lint && pnpm test && pnpm test:desktop-browser && pnpm test:electron && pnpm security:scan` pass cleanly.
+  2. Tag `desktop-vX.Y.Z` (`git tag desktop-v1.0.1 && git push origin desktop-v1.0.1`).
+  3. `.github/workflows/desktop-release.yml` builds `Tallyo Setup ${version}.exe` (NSIS), `latest.yml`, `.blockmap`, and `SHA256SUMS.txt` on `windows-latest`, runs `pnpm verify:electron-artifact`, signs executables when `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` secrets are configured, and publishes a GitHub Release consumed by `electron-updater`.
+  4. On local Windows builds: run `pnpm package:win && pnpm verify:electron-artifact` and inspect `apps/desktop/release/SHA256SUMS.txt`.
 - **Mobile:** EAS Build for store or direct installs; EAS Update for JavaScript-only fixes.
 - **Server:** merge to main; Vercel deploys; run migrations before the deployment that needs them, and keep migrations backward compatible for one release.
 
