@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +19,6 @@ import {
   Tray,
   type IpcMainInvokeEvent,
 } from 'electron';
-import type { KeychainProvider } from '@tallyo/db/node';
 import { sanitizeErrorForReporting } from '@tallyo/ui';
 import {
   HousingBillUpdatePatchSchema,
@@ -51,6 +43,7 @@ import {
   assertRendererVaultUnlocked,
   assertTrustedSender,
   buildDesktopCspHeader,
+  createProtectedKeychainProvider,
   describeStartupFailure,
   getStaticMimeType,
   hardenElectronApp,
@@ -72,45 +65,6 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
-
-function createElectronKeychainProvider(keyFilePath: string): KeychainProvider {
-  const requireProtectedStorage = (): void => {
-    if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error(
-        'Secure OS storage is unavailable. Tallyo will not store encryption keys in plaintext.',
-      );
-    }
-  };
-  const readStore = (): Record<string, string> => {
-    if (!existsSync(keyFilePath)) return {};
-    return JSON.parse(readFileSync(keyFilePath, 'utf8')) as Record<string, string>;
-  };
-
-  return {
-    async getKey(alias) {
-      requireProtectedStorage();
-      const store = readStore();
-      const encoded = store[alias];
-      if (!encoded) return null;
-      const buf = Buffer.from(encoded, 'base64');
-      return safeStorage.decryptString(buf);
-    },
-    async setKey(alias, hexKey) {
-      requireProtectedStorage();
-      mkdirSync(dirname(keyFilePath), { recursive: true });
-      const store = readStore();
-      const encrypted = safeStorage.encryptString(hexKey);
-      store[alias] = encrypted.toString('base64');
-      writeFileSync(keyFilePath, JSON.stringify(store), 'utf8');
-    },
-    async deleteKey(alias) {
-      const store = readStore();
-      const next = Object.fromEntries(Object.entries(store).filter(([k]) => k !== alias));
-      mkdirSync(dirname(keyFilePath), { recursive: true });
-      writeFileSync(keyFilePath, JSON.stringify(next), 'utf8');
-    },
-  };
-}
 
 function handleTrusted<TArgs extends unknown[], TResult>(
   channel: string,
@@ -628,7 +582,10 @@ app
     }
     const userDataDir = app.getPath('userData');
     const vaultPath = join(userDataDir, 'tallyo.vault');
-    const keychain = createElectronKeychainProvider(join(userDataDir, 'keychain.json'));
+    const keychain = createProtectedKeychainProvider(
+      join(userDataDir, 'keychain.json'),
+      safeStorage,
+    );
 
     activeService = await createDesktopBackendService({
       vaultPath,

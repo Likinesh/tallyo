@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { createDesktopBackendService, resolveUserVaultTarget } from '../main/bri
 import {
   PACKAGED_RENDERER_URL,
   assertRendererVaultUnlocked,
+  createProtectedKeychainProvider,
   describeStartupFailure,
   getStaticMimeType,
   isAllowedExternalUrl,
@@ -193,6 +194,81 @@ describe('DesktopBackendService', () => {
       kind: 'unknown',
     });
     expect(describeStartupFailure(new Error('merchant secret 123')).detail).not.toContain('123');
+  });
+
+  it('refuses startup without plaintext key fallback when OS safeStorage is unavailable and recovers via backup (T6.5)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-keychain-test-'));
+    tempDirs.push(dir);
+    const keyFile = join(dir, 'keychain.json');
+    const vaultFile = join(dir, 'tallyo.vault');
+
+    // 1. Fail-closed when OS protected storage is unavailable
+    const unavailableKeychain = createProtectedKeychainProvider(keyFile, {
+      isEncryptionAvailable: () => false,
+      encryptString: () => {
+        throw new Error('should not encrypt');
+      },
+      decryptString: () => {
+        throw new Error('should not decrypt');
+      },
+    });
+
+    await expect(
+      createDesktopBackendService({ vaultPath: vaultFile, keychain: unavailableKeychain }),
+    ).rejects.toThrow(/Secure OS storage is unavailable/);
+    expect(existsSync(keyFile)).toBe(false);
+    expect(existsSync(vaultFile)).toBe(false);
+
+    // 2. Stores sealed ciphertext only (never raw hex key or auth token in plaintext)
+    const sealedStorage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (plain: string) =>
+        Buffer.from(`SEALED:${Buffer.from(plain, 'utf8').toString('base64')}`, 'utf8'),
+      decryptString: (enc: Buffer) => {
+        const text = enc.toString('utf8');
+        if (!text.startsWith('SEALED:')) throw new Error('bad sealed blob');
+        return Buffer.from(text.slice('SEALED:'.length), 'base64').toString('utf8');
+      },
+    };
+    const sealedKeychain = createProtectedKeychainProvider(keyFile, sealedStorage);
+    const secretToken = 'secret-auth-bearer-xyz';
+    await sealedKeychain.setKey('tallyo.auth.token', secretToken);
+
+    const service = await createDesktopBackendService({
+      vaultPath: vaultFile,
+      keychain: sealedKeychain,
+    });
+    const acc = await service.accounts.create({ name: 'Sealed Bank', type: 'bank' });
+    const backupB64 = await service.exportEncryptedBackupBase64('recover-passphrase');
+    await service.close();
+
+    const diskKeyJson = readFileSync(keyFile, 'utf8');
+    expect(diskKeyJson).not.toContain(secretToken);
+
+    // 3. Corrupted keychain file fails safely and encrypted backup restores cleanly onto fresh vault
+    writeFileSync(keyFile, '{corrupt-json', 'utf8');
+    await expect(
+      createDesktopBackendService({ vaultPath: vaultFile, keychain: sealedKeychain }),
+    ).rejects.toThrow(/corrupted/i);
+
+    const recoveryDir = mkdtempSync(join(tmpdir(), 'tallyo-keychain-recovery-'));
+    tempDirs.push(recoveryDir);
+    const recoveredKeychain = createProtectedKeychainProvider(
+      join(recoveryDir, 'keychain.json'),
+      sealedStorage,
+    );
+    const recoveredService = await createDesktopBackendService({
+      vaultPath: join(recoveryDir, 'recovered.vault'),
+      keychain: recoveredKeychain,
+    });
+    const restored = await recoveredService.restoreEncryptedBackupBase64(
+      backupB64,
+      'recover-passphrase',
+    );
+    expect(restored.accounts).toBe(1);
+    const recoveredAccounts = await recoveredService.accounts.listWithBalances(false);
+    expect(recoveredAccounts.some((a) => a.id === acc.id && a.name === 'Sealed Bank')).toBe(true);
+    await recoveredService.close();
   });
 
   it('rejects oversized, deeply nested, and non-finite IPC payloads', () => {

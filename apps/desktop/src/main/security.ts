@@ -1,6 +1,78 @@
 import type { App, IpcMainInvokeEvent, Session } from 'electron';
-import { extname, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import { DatabaseKeyError } from '@tallyo/core';
+import type { KeychainProvider } from '@tallyo/db/node';
+
+const EncryptedKeyStoreSchema = z.record(z.string(), z.string());
+
+/** Minimal OS safeStorage interface needed for sealed Desktop keychain persistence. */
+export interface ProtectedStorageAdapter {
+  isEncryptionAvailable(): boolean;
+  encryptString(plainText: string): Buffer;
+  decryptString(encrypted: Buffer): string;
+}
+
+/** Fail-closed KeychainProvider backed by OS safeStorage; refuses startup without plaintext fallback (T6.5). */
+export function createProtectedKeychainProvider(
+  keyFilePath: string,
+  storage: ProtectedStorageAdapter,
+): KeychainProvider {
+  const requireProtectedStorage = (): void => {
+    if (!storage.isEncryptionAvailable()) {
+      throw new DatabaseKeyError(
+        'Secure OS storage is unavailable. Tallyo will not store encryption keys in plaintext.',
+      );
+    }
+  };
+
+  const readStore = (): Record<string, string> => {
+    if (!existsSync(keyFilePath)) return {};
+    try {
+      const parsedJson = JSON.parse(readFileSync(keyFilePath, 'utf8')) as unknown;
+      return EncryptedKeyStoreSchema.parse(parsedJson);
+    } catch (err) {
+      throw new DatabaseKeyError(
+        'OS keychain store is corrupted. Restore from your encrypted backup or reconnect OS credential storage.',
+        err,
+      );
+    }
+  };
+
+  return {
+    async getKey(alias) {
+      requireProtectedStorage();
+      const store = readStore();
+      const encoded = store[alias];
+      if (!encoded) return null;
+      try {
+        return storage.decryptString(Buffer.from(encoded, 'base64'));
+      } catch (err) {
+        throw new DatabaseKeyError(
+          'Unable to decrypt stored key with OS credential storage. Restore from your encrypted backup.',
+          err,
+        );
+      }
+    },
+    async setKey(alias, hexKey) {
+      requireProtectedStorage();
+      mkdirSync(dirname(keyFilePath), { recursive: true });
+      const store = readStore();
+      store[alias] = storage.encryptString(hexKey).toString('base64');
+      writeFileSync(keyFilePath, JSON.stringify(store), 'utf8');
+    },
+    async deleteKey(alias) {
+      requireProtectedStorage();
+      if (!existsSync(keyFilePath)) return;
+      const store = readStore();
+      const next = Object.fromEntries(Object.entries(store).filter(([k]) => k !== alias));
+      mkdirSync(dirname(keyFilePath), { recursive: true });
+      writeFileSync(keyFilePath, JSON.stringify(next), 'utf8');
+    },
+  };
+}
 
 const ALLOWED_EXTERNAL_ORIGINS = new Set(['https://tallyo-livid.vercel.app']);
 const PRODUCTION_API_URL = 'https://tallyo-livid.vercel.app';
