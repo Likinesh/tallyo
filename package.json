@@ -21,6 +21,7 @@
     "test:desktop-browser": "pnpm --filter @tallyo/desktop test:e2e",
     "test:electron": "pnpm --filter @tallyo/desktop test:electron",
     "test:mobile": "pnpm --filter @tallyo/mobile test",
+    "sync:lab": "pnpm --filter @tallyo/sync test:lab",
     "package:win": "pnpm --filter @tallyo/desktop package:win",
     "verify:electron-artifact": "node scripts/verify-electron-artifact.mjs",
     "security:scan": "node scripts/security-scan.mjs",
