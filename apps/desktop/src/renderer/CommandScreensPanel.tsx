@@ -45,13 +45,52 @@ export function SplitTransactionModal(props: {
 
   if (!props.open) return null;
 
+  const safeParseMinor = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = parseMoney(trimmed);
+      return Number.isFinite(parsed) ? Math.abs(parsed) : null;
+    } catch {
+      return null;
+    }
+  };
+
   const targetAccountId = accountId || props.accounts[0]?.id || '';
-  const totalMinor = totalRupees.trim() ? -Math.abs(parseMoney(totalRupees)) : 0;
-  const allocatedMinor = lines.reduce(
-    (sum, line) => sum + (line.amountRupees.trim() ? -Math.abs(parseMoney(line.amountRupees)) : 0),
-    0,
-  );
-  const remainingMinor = totalMinor - allocatedMinor;
+  const parsedTotalMinor = safeParseMinor(totalRupees);
+  const totalAbsMinor = parsedTotalMinor ?? 0;
+  const hasInvalidTotal = totalRupees.trim().length > 0 && parsedTotalMinor === null;
+  const lineAmounts = lines.map((line) => ({
+    hasText: line.amountRupees.trim().length > 0,
+    minor: safeParseMinor(line.amountRupees),
+  }));
+  const hasInvalidLine = lineAmounts.some((item) => item.hasText && item.minor === null);
+  const allocatedAbsMinor = lineAmounts.reduce((sum, item) => sum + (item.minor ?? 0), 0);
+  const remainingAbsMinor = totalAbsMinor - allocatedAbsMinor; // >0 under, 0 balanced, <0 OVER total
+  const isOverAllocated = totalAbsMinor > 0 && remainingAbsMinor < 0;
+  const isBalanced =
+    !hasInvalidTotal &&
+    !hasInvalidLine &&
+    totalAbsMinor > 0 &&
+    remainingAbsMinor === 0 &&
+    lineAmounts.every((item) => (item.minor ?? 0) > 0);
+  const allocPct =
+    totalAbsMinor > 0 ? Math.min(100, Math.round((allocatedAbsMinor / totalAbsMinor) * 100)) : 0;
+
+  const totalMinor = -totalAbsMinor;
+
+  const fillRemaining = () => {
+    if (remainingAbsMinor <= 0) return;
+    const emptyIdx = lines.findIndex((line) => !line.amountRupees.trim());
+    const formatted = (remainingAbsMinor / 100).toFixed(2);
+    if (emptyIdx >= 0) {
+      setLines((prev) =>
+        prev.map((row, i) => (i === emptyIdx ? { ...row, amountRupees: formatted } : row)),
+      );
+      return;
+    }
+    setLines((prev) => [...prev, { categoryId: '', amountRupees: formatted, note: '' }]);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -59,8 +98,32 @@ export function SplitTransactionModal(props: {
       props.onError(new Error('Split transactions require an updated local bridge.'));
       return;
     }
-    if (totalMinor === 0 || remainingMinor !== 0) {
-      props.onError(new Error('Split line amounts must balance exactly to the source total.'));
+    if (hasInvalidTotal || hasInvalidLine) {
+      props.onError(new Error('Enter valid numeric amounts for the total and every split line.'));
+      return;
+    }
+    if (totalAbsMinor <= 0) {
+      props.onError(new Error('Total outflow must be greater than zero.'));
+      return;
+    }
+    if (remainingAbsMinor < 0) {
+      props.onError(
+        new Error(
+          `Split lines exceed the total by ${formatMoney(Math.abs(remainingAbsMinor))}. Reduce a line amount or raise the total.`,
+        ),
+      );
+      return;
+    }
+    if (remainingAbsMinor > 0) {
+      props.onError(
+        new Error(
+          `${formatMoney(remainingAbsMinor)} is still unallocated. Split lines must equal the total exactly.`,
+        ),
+      );
+      return;
+    }
+    if (!isBalanced) {
+      props.onError(new Error('Every split line must have an amount greater than zero.'));
       return;
     }
     try {
@@ -70,9 +133,9 @@ export function SplitTransactionModal(props: {
         occurredOn,
         merchant: merchant.trim() || null,
         note: note.trim() || null,
-        lines: lines.map((line) => ({
+        lines: lines.map((line, i) => ({
           categoryId: line.categoryId || null,
-          amountMinor: -Math.abs(parseMoney(line.amountRupees || '0')),
+          amountMinor: -(lineAmounts[i]?.minor ?? 0),
           note: line.note.trim() || null,
         })),
       });
@@ -167,19 +230,47 @@ export function SplitTransactionModal(props: {
           />
         </label>
 
-        <div className="space-y-2 rounded-lg border border-line-subtle bg-raised p-3">
-          <div className="flex items-center justify-between text-xs">
+        <div className="space-y-2.5 rounded-lg border border-line-subtle bg-raised p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-ink">Split Lines ({lines.length})</span>
             <span
               className={
-                remainingMinor === 0
-                  ? 'text-positive font-semibold'
-                  : 'text-warn-text font-semibold'
+                isOverAllocated || hasInvalidTotal || hasInvalidLine
+                  ? 'font-semibold text-danger'
+                  : isBalanced
+                    ? 'font-semibold text-positive'
+                    : 'font-semibold text-warn-text'
               }
             >
-              Remaining to allocate: {formatMoney(Math.abs(remainingMinor))}
+              {hasInvalidTotal || hasInvalidLine
+                ? 'Invalid amount entered'
+                : isOverAllocated
+                  ? `Exceeds total by ${formatMoney(Math.abs(remainingAbsMinor))}`
+                  : isBalanced
+                    ? 'Balanced — ready to save'
+                    : `Remaining to allocate: ${formatMoney(Math.max(0, remainingAbsMinor))}`}
             </span>
           </div>
+
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-base">
+            <div
+              className={`h-full rounded-full transition-all duration-200 ${
+                isOverAllocated
+                  ? 'bg-danger'
+                  : isBalanced
+                    ? 'bg-positive'
+                    : 'bg-accent'
+              }`}
+              style={{ width: `${allocPct}%` }}
+            />
+          </div>
+
+          {isOverAllocated ? (
+            <p role="alert" className="text-[11px] text-danger">
+              Split total ({formatMoney(allocatedAbsMinor)}) cannot exceed Total Outflow (
+              {formatMoney(totalAbsMinor)}).
+            </p>
+          ) : null}
           {lines.map((line, index) => (
             <div key={index} className="grid gap-2 sm:grid-cols-12">
               <select
@@ -236,26 +327,33 @@ export function SplitTransactionModal(props: {
               ) : null}
             </div>
           ))}
-          <button
-            type="button"
-            onClick={() =>
-              setLines((prev) => [...prev, { categoryId: '', amountRupees: '', note: '' }])
-            }
-            className="btn btn-secondary text-xs"
-          >
-            + Add Split Line
-          </button>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                setLines((prev) => [...prev, { categoryId: '', amountRupees: '', note: '' }])
+              }
+              className="btn btn-secondary text-xs"
+            >
+              + Add Split Line
+            </button>
+            {remainingAbsMinor > 0 && totalAbsMinor > 0 ? (
+              <button
+                type="button"
+                onClick={fillRemaining}
+                className="btn btn-secondary text-xs text-accent-text"
+              >
+                Fill remaining ({formatMoney(remainingAbsMinor)})
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="flex justify-end gap-2">
           <button type="button" onClick={props.onClose} className="btn btn-secondary text-sm">
             Cancel
           </button>
-          <button
-            type="submit"
-            disabled={remainingMinor !== 0 || totalMinor === 0}
-            className="btn btn-primary text-sm"
-          >
+          <button type="submit" disabled={!isBalanced} className="btn btn-primary text-sm">
             Save Balanced Split
           </button>
         </div>
