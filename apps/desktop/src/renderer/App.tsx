@@ -1586,7 +1586,14 @@ export function DesktopApp() {
 
                 {/* Hero decision grid: Safe to Spend leads, flanked by Income & Spend */}
                 <div className="grid gap-4 md:grid-cols-4">
-                  <div className="card border-accent/40 md:col-span-2">
+                  <div
+                    className="card card-spotlight border-accent/40 md:col-span-2"
+                    onMouseMove={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      e.currentTarget.style.setProperty('--spot-x', `${e.clientX - r.left}px`);
+                      e.currentTarget.style.setProperty('--spot-y', `${e.clientY - r.top}px`);
+                    }}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="kpi-label">Safe to Spend Today</div>
@@ -1617,13 +1624,27 @@ export function DesktopApp() {
                       </span>
                     </div>
                   </div>
-                  <div className="card">
+                  <div
+                    className="card card-spotlight"
+                    onMouseMove={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      e.currentTarget.style.setProperty('--spot-x', `${e.clientX - r.left}px`);
+                      e.currentTarget.style.setProperty('--spot-y', `${e.clientY - r.top}px`);
+                    }}
+                  >
                     <div className="kpi-label">Month Income</div>
                     <div className="kpi-value mt-2 text-positive">
                       +{money(dashboardQuery.data?.totals.incomeMinor ?? 0)}
                     </div>
                   </div>
-                  <div className="card">
+                  <div
+                    className="card card-spotlight"
+                    onMouseMove={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      e.currentTarget.style.setProperty('--spot-x', `${e.clientX - r.left}px`);
+                      e.currentTarget.style.setProperty('--spot-y', `${e.clientY - r.top}px`);
+                    }}
+                  >
                     <div className="kpi-label">Month Spend</div>
                     <div className="kpi-value mt-2 text-ink">
                       −{money(dashboardQuery.data?.totals.expenseMinor ?? 0)}
