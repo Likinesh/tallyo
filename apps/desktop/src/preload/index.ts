@@ -193,6 +193,10 @@ contextBridge.exposeInMainWorld('tallyoApi', {
     signIn: (email: string, password: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_IN, email, password),
     signOut: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_SIGN_OUT),
+    requestPasswordReset: (email: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUTH_FORGOT_PASSWORD, email),
+    resetPassword: (token: string, newPassword: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUTH_RESET_PASSWORD, token, newPassword),
     listDevices: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_DEVICES_LIST),
     renameDevice: (deviceId: string, name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.AUTH_DEVICE_RENAME, deviceId, name),

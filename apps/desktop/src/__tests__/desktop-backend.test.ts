@@ -657,4 +657,67 @@ describe('DesktopBackendService', () => {
       await new Promise<void>((resolveClose) => mockAuthServer.close(() => resolveClose()));
     }
   }, 30_000);
+
+  it('calls forgot-password and reset-password endpoints with clean error extraction', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tallyo-reset-'));
+    const vaultPath = join(dir, 'tallyo.vault');
+    const keychain = createMemoryKeychainProvider();
+    const seen: { url: string; body: unknown }[] = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      seen.push({ url, body });
+      if (url.endsWith('/api/auth/forgot-password')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            message: 'Reset link sent.',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/auth/reset-password')) {
+        const parsed = body as { token?: string };
+        if (parsed.token === 'bad-token') {
+          return new Response(
+            JSON.stringify({
+              error: { code: 'INVALID_RESET_TOKEN', message: 'Invalid or expired reset token.' },
+            }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({ ok: true, message: 'Password updated.' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    const service = await createDesktopBackendService({
+      vaultPath,
+      keychain,
+      serverBaseUrl: 'http://127.0.0.1:3000',
+      fetchImpl: mockFetch,
+    });
+
+    try {
+      const forgot = await service.auth.requestPasswordReset?.('  user@example.com  ');
+      expect(forgot?.message).toBe('Reset link sent.');
+      expect(seen[0]).toEqual({
+        url: 'http://127.0.0.1:3000/api/auth/forgot-password',
+        body: { email: 'user@example.com' },
+      });
+
+      await expect(service.auth.resetPassword?.('bad-token', 'newPassword123')).rejects.toThrow(
+        'Invalid or expired reset token.',
+      );
+
+      const ok = await service.auth.resetPassword?.('good-token', 'newPassword123');
+      expect(ok?.message).toBe('Password updated.');
+    } finally {
+      await service.close();
+    }
+  });
 });

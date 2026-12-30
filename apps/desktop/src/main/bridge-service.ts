@@ -85,12 +85,28 @@ const ApiErrorBodySchema = z.object({
 async function extractApiErrorMessage(response: Response, fallback: string): Promise<string> {
   try {
     const raw = await response.text();
-    if (!raw || raw.length > 4096) return fallback;
-    const parsed = ApiErrorBodySchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) return fallback;
-    return parsed.data.error?.message ?? parsed.data.message ?? fallback;
+    if (raw && raw.length <= 4096) {
+      const parsed = ApiErrorBodySchema.safeParse(JSON.parse(raw));
+      if (parsed.success) {
+        const msg = parsed.data.error?.message ?? parsed.data.message;
+        if (msg) return msg;
+      }
+    }
   } catch {
-    return fallback;
+    // Fall through to caller-provided fallback so IPC error contracts stay stable.
+  }
+  return fallback;
+}
+
+async function performApiFetch(
+  fetchImpl: typeof fetch,
+  url: string,
+  init?: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetchImpl(url, init);
+  } catch {
+    throw new Error('Cannot reach the Tallyo server. Check your internet connection and try again.');
   }
 }
 
@@ -771,17 +787,19 @@ async function createDesktopBackendServiceInstance(
       listDevices: async () => {
         const token = await getToken();
         if (!token) return [];
-        const res = await fetchFn(`${baseUrl}/api/devices`, {
+        const res = await performApiFetch(fetchFn, `${baseUrl}/api/devices`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (!res.ok) throw new Error(`Failed to fetch devices (${res.status})`);
+        if (!res.ok) {
+          throw new Error(await extractApiErrorMessage(res, `Failed to fetch devices (${res.status}).`));
+        }
         const data = await parseNetworkJson(res, DevicesResponseSchema, 'Device list');
         return data.devices;
       },
       renameDevice: async (targetDeviceId, name) => {
         const token = await getToken();
         if (!token) throw new Error('Sign in required to rename a device');
-        const res = await fetchFn(`${baseUrl}/api/devices`, {
+        const res = await performApiFetch(fetchFn, `${baseUrl}/api/devices`, {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -789,19 +807,24 @@ async function createDesktopBackendServiceInstance(
           },
           body: JSON.stringify({ deviceId: targetDeviceId, name }),
         });
-        if (!res.ok) throw new Error(`Failed to rename device (${res.status})`);
+        if (!res.ok) {
+          throw new Error(await extractApiErrorMessage(res, `Failed to rename device (${res.status}).`));
+        }
       },
       revokeDevice: async (targetDeviceId) => {
         const token = await getToken();
         if (!token) throw new Error('Sign in required to revoke a device');
-        const res = await fetchFn(
+        const res = await performApiFetch(
+          fetchFn,
           `${baseUrl}/api/devices?deviceId=${encodeURIComponent(targetDeviceId)}`,
           {
             method: 'DELETE',
             headers: { Authorization: `Bearer ${token}` },
           },
         );
-        if (!res.ok) throw new Error(`Failed to revoke device (${res.status})`);
+        if (!res.ok) {
+          throw new Error(await extractApiErrorMessage(res, `Failed to revoke device (${res.status}).`));
+        }
       },
       signOutEverywhere: async () => {
         const token = await getToken();
@@ -826,7 +849,7 @@ async function createDesktopBackendServiceInstance(
         if (password.length < 8) {
           throw new Error('Password must be at least 8 characters.');
         }
-        const res = await fetchFn(`${baseUrl}/api/auth/sign-up`, {
+        const res = await performApiFetch(fetchFn, `${baseUrl}/api/auth/sign-up`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: cleanEmail, password, name: cleanName }),
@@ -856,7 +879,7 @@ async function createDesktopBackendServiceInstance(
         if (!cleanEmail || !password) {
           throw new Error('Please enter both your email and password.');
         }
-        const res = await fetchFn(`${baseUrl}/api/auth/sign-in`, {
+        const res = await performApiFetch(fetchFn, `${baseUrl}/api/auth/sign-in`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: cleanEmail, password }),
@@ -894,6 +917,52 @@ async function createDesktopBackendServiceInstance(
         if (options.onSwitchVault) {
           await options.onSwitchVault(resolveUserVaultTarget(baseVaultPath, null));
         }
+      },
+      requestPasswordReset: async (email) => {
+        const cleanEmail = email.trim();
+        if (!cleanEmail) {
+          throw new Error('Please enter your account email address.');
+        }
+        const res = await performApiFetch(fetchFn, `${baseUrl}/api/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail }),
+        });
+        if (!res.ok) {
+          throw new Error(
+            await extractApiErrorMessage(res, `Password reset request failed (${res.status}).`),
+          );
+        }
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        return {
+          message:
+            data.message ??
+            'If an account exists for that email, a password reset link and token have been sent.',
+        };
+      },
+      resetPassword: async (token, newPassword) => {
+        const cleanToken = token.trim();
+        if (!cleanToken) {
+          throw new Error('Please enter the reset token from your email.');
+        }
+        if (newPassword.length < 8) {
+          throw new Error('New password must be at least 8 characters.');
+        }
+        const res = await performApiFetch(fetchFn, `${baseUrl}/api/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: cleanToken, newPassword }),
+        });
+        if (!res.ok) {
+          throw new Error(
+            await extractApiErrorMessage(res, `Password reset failed (${res.status}).`),
+          );
+        }
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        return {
+          message:
+            data.message ?? 'Password updated. You can now sign in with your new password.',
+        };
       },
       createPairingCode: async (oneTimeCode) => {
         const res = await createPairingPayload({

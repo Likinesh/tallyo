@@ -11,6 +11,7 @@ import {
   type TallyoPgDb,
 } from '@tallyo/db';
 import { getServerDb } from './db.js';
+import { sendPasswordResetEmail } from './email.js';
 
 /** Check whether an email is permitted to sign up when ALLOWED_SIGNUP_EMAILS is configured. */
 export function isEmailAllowedForSignup(
@@ -52,6 +53,16 @@ export function createAuth(db: TallyoPgDb = getServerDb()) {
     emailAndPassword: {
       enabled: true,
       autoSignIn: true,
+      resetPasswordTokenExpiresIn: 900,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url, token }) => {
+        await sendPasswordResetEmail({
+          to: user.email,
+          url,
+          token,
+          userName: user.name,
+        });
+      },
     },
     databaseHooks: {
       user: {

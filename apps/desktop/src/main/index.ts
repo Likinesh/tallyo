@@ -411,6 +411,12 @@ function registerIpcHandlers(service: DesktopBackendService): void {
     service.auth.signIn(email, password),
   );
   ipcMain.handle(IPC_CHANNELS.AUTH_SIGN_OUT, () => service.auth.signOut());
+  ipcMain.handle(IPC_CHANNELS.AUTH_FORGOT_PASSWORD, (_e, email: string) =>
+    service.auth.requestPasswordReset?.(email),
+  );
+  ipcMain.handle(IPC_CHANNELS.AUTH_RESET_PASSWORD, (_e, token: string, newPassword: string) =>
+    service.auth.resetPassword?.(token, newPassword),
+  );
   handleTrusted(IPC_CHANNELS.AUTH_DEVICES_LIST, () => service.auth.listDevices());
   handleTrusted(IPC_CHANNELS.AUTH_DEVICE_RENAME, (_e, id: string, name: string) =>
     service.auth.renameDevice(id, name),

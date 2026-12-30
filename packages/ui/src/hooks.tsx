@@ -526,6 +526,8 @@ export interface TallyoClientBridge {
     signUp(email: string, password: string, name?: string): Promise<{ email: string }>;
     signIn(email: string, password: string): Promise<{ email: string }>;
     signOut(): Promise<void>;
+    requestPasswordReset?(email: string): Promise<{ message: string }>;
+    resetPassword?(token: string, newPassword: string): Promise<{ message: string }>;
     listDevices(): Promise<
       { id: string; name: string; platform: string; lastSeenAt: string; revokedAt: string | null }[]
     >;

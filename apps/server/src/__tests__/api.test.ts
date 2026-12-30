@@ -10,11 +10,14 @@ import {
 } from '@tallyo/db';
 import { setAiProviderForTests } from '../lib/ai.js';
 import { setServerDbForTests } from '../lib/db.js';
+import { setPasswordResetEmailSenderForTests } from '../lib/email.js';
 import { resetRateLimitsForTests } from '../lib/rate-limit.js';
 import { DELETE as deleteAccount } from '../app/api/account/route.js';
 import { POST as categorizePost } from '../app/api/ai/categorize/route.js';
 import { POST as summarizePost } from '../app/api/ai/summarize/route.js';
 import { POST as authAllPost } from '../app/api/auth/[...all]/route.js';
+import { POST as forgotPasswordPost } from '../app/api/auth/forgot-password/route.js';
+import { POST as resetPasswordPost } from '../app/api/auth/reset-password/route.js';
 import { POST as signInPost } from '../app/api/auth/sign-in/route.js';
 import { POST as signOutPost } from '../app/api/auth/sign-out/route.js';
 import { POST as signUpPost } from '../app/api/auth/sign-up/route.js';
@@ -433,6 +436,74 @@ describe('Tallyo server API routes with Better Auth + PGlite', () => {
     } finally {
       if (prevAllowlist === undefined) delete process.env.ALLOWED_SIGNUP_EMAILS;
       else process.env.ALLOWED_SIGNUP_EMAILS = prevAllowlist;
+    }
+  }, 20_000);
+
+  it('supports forgot-password and reset-password with one-time token', async () => {
+    const email = 'reset-user@example.com';
+    const signUpRes = await signUpPost(
+      jsonReq('http://localhost/api/auth/sign-up', 'POST', {
+        email,
+        password: 'oldPassword123',
+        name: 'Reset User',
+      }),
+    );
+    expect(signUpRes.status).toBe(201);
+
+    let capturedToken = '';
+    setPasswordResetEmailSenderForTests(async ({ to, token, url }) => {
+      expect(to).toBe(email);
+      expect(url).toContain('/reset-password');
+      capturedToken = token;
+    });
+
+    try {
+      const forgotRes = await forgotPasswordPost(
+        jsonReq('http://localhost/api/auth/forgot-password', 'POST', { email }),
+      );
+      expect(forgotRes.status).toBe(200);
+      expect(capturedToken.length).toBeGreaterThan(5);
+
+      const unknownRes = await forgotPasswordPost(
+        jsonReq('http://localhost/api/auth/forgot-password', 'POST', {
+          email: 'nobody@example.com',
+        }),
+      );
+      expect(unknownRes.status).toBe(200);
+
+      const badReset = await resetPasswordPost(
+        jsonReq('http://localhost/api/auth/reset-password', 'POST', {
+          token: 'invalid-token-xyz',
+          newPassword: 'newPassword123',
+        }),
+      );
+      expect(badReset.status).toBe(400);
+
+      const resetRes = await resetPasswordPost(
+        jsonReq('http://localhost/api/auth/reset-password', 'POST', {
+          token: capturedToken,
+          newPassword: 'newPassword123',
+        }),
+      );
+      expect(resetRes.status).toBe(200);
+
+      const oldLogin = await signInPost(
+        jsonReq('http://localhost/api/auth/sign-in', 'POST', {
+          email,
+          password: 'oldPassword123',
+        }),
+      );
+      expect(oldLogin.status).toBe(401);
+
+      const newLogin = await signInPost(
+        jsonReq('http://localhost/api/auth/sign-in', 'POST', {
+          email,
+          password: 'newPassword123',
+        }),
+      );
+      expect(newLogin.status).toBe(200);
+    } finally {
+      setPasswordResetEmailSenderForTests(null);
     }
   }, 20_000);
 });

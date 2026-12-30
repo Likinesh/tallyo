@@ -25,6 +25,7 @@ import { CardSpotlight } from './ui/card-spotlight.js';
 import { CashflowAreaChart, CategoryDonutChart } from './ui/charts.js';
 import { ChromaticImage } from './ui/chromatic-image.js';
 import { FloatingDock, type DockItem } from './ui/floating-dock.js';
+import { formatUiError } from './ui/format-error.js';
 import { HoverBorderGradient } from './ui/hover-border-gradient.js';
 import { MovingBorderFrame } from './ui/moving-border-frame.js';
 import { NumberTicker } from './ui/number-ticker.js';
@@ -178,24 +179,90 @@ function toPrimaryTab(tab: TallyoTab): PrimaryTabId {
   }
 }
 
-function formatAuthError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : 'Unable to continue. Please try again.';
-  return raw
-    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '')
-    .trim();
-}
-
 function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetToken, setResetToken] = useState('');
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const switchMode = (next: 'signin' | 'signup' | 'forgot' | 'reset') => {
+    setMode(next);
+    setError(null);
+    setInfo(null);
+  };
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     const cleanEmail = email.trim();
+    setError(null);
+    setInfo(null);
+
+    if (mode === 'forgot') {
+      if (!cleanEmail) {
+        setError('Please enter your account email address.');
+        return;
+      }
+      if (!props.bridge.auth.requestPasswordReset) {
+        setError('Password reset is not available in this build.');
+        return;
+      }
+      try {
+        setSubmitting(true);
+        const res = await props.bridge.auth.requestPasswordReset(cleanEmail);
+        setInfo(res.message);
+        toast.success('Check your email for the reset link and token.');
+      } catch (err) {
+        const msg = formatUiError(err, 'Could not request a password reset.');
+        setError(msg);
+        toast.error(msg);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (mode === 'reset') {
+      const cleanToken = resetToken.trim();
+      if (!cleanToken) {
+        setError('Please paste the reset token from your email.');
+        return;
+      }
+      if (password.length < 8) {
+        setError('New password must be at least 8 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+      if (!props.bridge.auth.resetPassword) {
+        setError('Password reset is not available in this build.');
+        return;
+      }
+      try {
+        setSubmitting(true);
+        const res = await props.bridge.auth.resetPassword(cleanToken, password);
+        setPassword('');
+        setConfirmPassword('');
+        setResetToken('');
+        setMode('signin');
+        setInfo(res.message);
+        toast.success('Password updated! Sign in with your new password.');
+      } catch (err) {
+        const msg = formatUiError(err, 'Invalid or expired reset token.');
+        setError(msg);
+        toast.error(msg);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!cleanEmail || !password) {
       setError('Please enter both your email and password.');
       return;
@@ -206,14 +273,13 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
     }
     try {
       setSubmitting(true);
-      setError(null);
       if (mode === 'signup') await props.bridge.auth.signUp(cleanEmail, password, name.trim() || undefined);
       else await props.bridge.auth.signIn(cleanEmail, password);
       await props.bridge.settings.set('access_mode', 'signed-in');
       toast.success(mode === 'signup' ? 'Account created & signed in.' : 'Welcome back to Tallyo.');
       props.onComplete();
     } catch (err) {
-      const msg = formatAuthError(err);
+      const msg = formatUiError(err, 'Unable to continue. Please try again.');
       setError(msg);
       toast.error(msg);
     } finally {
@@ -235,69 +301,109 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
     /invalid email|unauthorized|401/i.test(error);
 
   return (
-    <div className="tallyo-dot-grid relative min-h-screen overflow-hidden bg-base p-6 text-ink lg:p-10">
-      <BackgroundBeams className="opacity-70" />
-      <div className="relative z-10 mx-auto grid min-h-[calc(100vh-5rem)] max-w-[1440px] items-center gap-10 lg:grid-cols-12">
-        {/* Left Hero Showcase: TextGenerateEffect + ChromaticImage */}
-        <div className="space-y-6 lg:col-span-7">
-          <div className="inline-flex items-center gap-2 rounded-full border border-accent/35 bg-surface/80 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-accent-text backdrop-blur-md">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Tallyo Desktop · Local-First Vault</span>
+    <div className="tallyo-dot-grid relative flex min-h-screen w-full flex-col overflow-x-hidden bg-base text-ink lg:h-screen lg:overflow-hidden">
+      {/* Subtle ambient lighting + offline beams */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -left-40 -top-40 h-[420px] w-[420px] rounded-full bg-accent/10 blur-[110px]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -bottom-44 -right-44 h-[420px] w-[420px] rounded-full bg-positive/10 blur-[120px]"
+      />
+      <BackgroundBeams className="opacity-40" />
+
+      <div className="relative z-10 flex w-full flex-1 flex-col lg:min-h-0 lg:flex-row">
+        {/* Left Hero Showcase — fills viewport height cleanly without clipping */}
+        <section className="flex flex-1 flex-col justify-between gap-5 px-6 py-6 sm:px-10 lg:w-[58%] lg:border-r lg:border-line-subtle/60 lg:px-12 lg:py-7 xl:w-[60%] xl:px-16">
+          {/* Compact Top Brand Row */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/40 bg-accent/15 text-accent-text shadow-sm">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <span className="font-display text-lg font-semibold tracking-tight text-ink">
+                Tallyo
+              </span>
+            </div>
+            <span className="rounded-full border border-accent/30 bg-surface/80 px-3 py-1 text-[11px] font-medium tracking-wide text-accent-text backdrop-blur-md">
+              Local-First Vault
+            </span>
           </div>
 
-          <div className="space-y-3">
-            <TextGenerateEffect
-              words="A calmer way to master your money."
-              highlightWords={['calmer', 'money']}
-              className="text-4xl leading-[1.08] sm:text-5xl xl:text-6xl"
-              duration={0.55}
-              staggerDelay={0.075}
+          {/* Center Hero Content + ChromaticImage preview */}
+          <div className="my-auto flex flex-col gap-5 py-2">
+            <div className="space-y-2.5">
+              <TextGenerateEffect
+                words="A calmer way to master your money."
+                highlightWords={['calmer', 'money']}
+                className="max-w-2xl text-3xl leading-[1.08] sm:text-4xl xl:text-[46px]"
+                duration={0.5}
+                staggerDelay={0.07}
+              />
+              <p className="max-w-lg text-sm leading-relaxed text-ink-2">
+                AES-256-GCM encrypted SQLite ledger, on-device receipt OCR, and optional
+                multi-device sync — private by default.
+              </p>
+            </div>
+
+            <ChromaticImage
+              className="w-full max-w-[540px]"
+              badge="AES-256-GCM"
+              caption="Offline-ready"
             />
-            <p className="max-w-xl text-sm leading-relaxed text-ink-2 sm:text-base">
-              AES-256-GCM encrypted SQLite ledger, on-device receipt OCR, and optional multi-device
-              sync — built to stay fast and completely private.
-            </p>
           </div>
 
-          <ChromaticImage
-            className="max-w-2xl"
-            badge="AES-256-GCM ENCRYPTED"
-            caption="Private offline ledger · Sync only when you choose"
-          />
-
-          <div className="flex flex-wrap gap-2.5 text-xs text-ink-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1.5 backdrop-blur-md">
-              <ShieldCheck className="h-3.5 w-3.5 text-positive" />
-              Zero tracking
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1.5 backdrop-blur-md">
-              <Lock className="h-3.5 w-3.5 text-accent-text" />
-              OS keychain sealed
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1.5 backdrop-blur-md">
-              <Sparkles className="h-3.5 w-3.5 text-accent-text" />
-              Instant offline OCR
-            </span>
+          {/* Bottom Trust Strip — always visible inside 100vh */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-subtle/60 pt-4 text-xs text-ink-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-positive" />
+                Zero tracking
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 text-accent-text" />
+                OS keychain sealed
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-accent-text" />
+                On-device OCR
+              </span>
+            </div>
+            <span className="text-[11px] text-ink-muted">Hover preview for optical tilt</span>
           </div>
-        </div>
+        </section>
 
-        {/* Right Auth Card: MovingBorderFrame + clean error handling */}
-        <div className="lg:col-span-5">
-          <MovingBorderFrame className="mx-auto w-full max-w-md shadow-2xl" innerClassName="p-7 sm:p-8">
+        {/* Right Auth Panel — vertically centered inside full screen height */}
+        <section className="flex flex-col items-center justify-center px-6 py-8 sm:px-10 lg:w-[42%] lg:px-10 lg:py-6 xl:w-[40%]">
+          <MovingBorderFrame
+            className="w-full max-w-[400px] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)]"
+            innerClassName="p-6 sm:p-7"
+          >
             <form onSubmit={(e) => void submit(e)} className="space-y-4">
               <div className="space-y-1">
                 <h2 className="font-display text-2xl font-semibold text-ink">
-                  {mode === 'signin' ? 'Welcome back' : 'Create your account'}
+                  {mode === 'signin'
+                    ? 'Welcome back'
+                    : mode === 'signup'
+                      ? 'Create your account'
+                      : mode === 'forgot'
+                        ? 'Reset your password'
+                        : 'Set a new password'}
                 </h2>
-                <p className="text-xs text-ink-muted">
+                <p className="text-xs leading-relaxed text-ink-muted">
                   {mode === 'signin'
                     ? 'Sign in to sync your encrypted vault across devices.'
-                    : 'Create an account to enable optional cloud backup & sync.'}
+                    : mode === 'signup'
+                      ? 'Create an account to enable optional cloud backup & sync.'
+                      : mode === 'forgot'
+                        ? 'Enter your email and we will send a one-time reset link and token.'
+                        : 'Paste the reset token from your email and choose a new password.'}
                 </p>
               </div>
 
               {mode === 'signup' ? (
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <label className="text-xs font-medium text-ink-2" htmlFor="gate-name">
                     Name
                   </label>
@@ -312,41 +418,104 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
                 </div>
               ) : null}
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-ink-2" htmlFor="gate-email">
-                  Email
-                </label>
-                <input
-                  id="gate-email"
-                  className="input"
-                  type="email"
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (error) setError(null);
-                  }}
-                />
-              </div>
+              {mode !== 'reset' ? (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-ink-2" htmlFor="gate-email">
+                    Email
+                  </label>
+                  <input
+                    id="gate-email"
+                    className="input"
+                    type="email"
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError(null);
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-ink-2" htmlFor="gate-reset-token">
+                    Reset token
+                  </label>
+                  <input
+                    id="gate-reset-token"
+                    className="input font-mono text-xs"
+                    type="text"
+                    placeholder="Paste token from email"
+                    value={resetToken}
+                    onChange={(e) => {
+                      setResetToken(e.target.value);
+                      if (error) setError(null);
+                    }}
+                  />
+                </div>
+              )}
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-ink-2" htmlFor="gate-password">
-                  Password
-                </label>
-                <input
-                  id="gate-password"
-                  className="input"
-                  type="password"
-                  placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter your password'}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (error) setError(null);
-                  }}
-                />
-              </div>
+              {mode !== 'forgot' ? (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-ink-2" htmlFor="gate-password">
+                      {mode === 'reset' ? 'New password' : 'Password'}
+                    </label>
+                    {mode === 'signin' ? (
+                      <button
+                        type="button"
+                        onClick={() => switchMode('forgot')}
+                        className="text-xs font-medium text-accent-text hover:underline"
+                      >
+                        Forgot password?
+                      </button>
+                    ) : null}
+                  </div>
+                  <input
+                    id="gate-password"
+                    className="input"
+                    type="password"
+                    placeholder={
+                      mode === 'signin' ? 'Enter your password' : 'At least 8 characters'
+                    }
+                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError(null);
+                    }}
+                  />
+                </div>
+              ) : null}
+
+              {mode === 'reset' ? (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-ink-2" htmlFor="gate-confirm-password">
+                    Confirm new password
+                  </label>
+                  <input
+                    id="gate-confirm-password"
+                    className="input"
+                    type="password"
+                    placeholder="Re-enter new password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (error) setError(null);
+                    }}
+                  />
+                </div>
+              ) : null}
+
+              {info ? (
+                <div
+                  role="status"
+                  className="rounded-xl border border-positive/40 bg-positive/10 px-3.5 py-2.5 text-xs text-positive"
+                >
+                  {info}
+                </div>
+              ) : null}
 
               {error ? (
                 <div
@@ -356,18 +525,23 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
                   <p className="font-semibold">{error}</p>
                   {isInvalidCreds ? (
                     <p className="text-ink-2">
-                      New to Tallyo? Click{' '}
+                      Forgot it?{' '}
                       <button
                         type="button"
                         className="underline decoration-accent/60 underline-offset-2 hover:text-accent-text"
-                        onClick={() => {
-                          setMode('signup');
-                          setError(null);
-                        }}
+                        onClick={() => switchMode('forgot')}
+                      >
+                        Reset password
+                      </button>{' '}
+                      or{' '}
+                      <button
+                        type="button"
+                        className="underline decoration-accent/60 underline-offset-2 hover:text-accent-text"
+                        onClick={() => switchMode('signup')}
                       >
                         Create an account
-                      </button>{' '}
-                      or use guest mode below.
+                      </button>
+                      .
                     </p>
                   ) : null}
                 </div>
@@ -377,29 +551,53 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
                 type="submit"
                 disabled={submitting}
                 className="w-full"
-                innerClassName="flex w-full items-center justify-center gap-2 py-2.5 text-sm font-semibold text-ink"
+                innerClassName="flex w-full items-center justify-center gap-2 py-2.5 text-sm font-bold text-accent-ink"
               >
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>{mode === 'signin' ? 'Signing in...' : 'Creating account...'}</span>
+                    <span>
+                      {mode === 'signin'
+                        ? 'Signing in...'
+                        : mode === 'signup'
+                          ? 'Creating account...'
+                          : mode === 'forgot'
+                            ? 'Sending reset email...'
+                            : 'Updating password...'}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <span>{mode === 'signin' ? 'Sign in' : 'Create account'}</span>
+                    <span>
+                      {mode === 'signin'
+                        ? 'Sign in'
+                        : mode === 'signup'
+                          ? 'Create account'
+                          : mode === 'forgot'
+                            ? 'Send reset link'
+                            : 'Update password'}
+                    </span>
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </HoverBorderGradient>
 
+              {mode === 'forgot' ? (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  className="btn btn-secondary w-full"
+                  onClick={() => switchMode('reset')}
+                >
+                  I have a reset token
+                </button>
+              ) : null}
+
               <button
                 type="button"
                 disabled={submitting}
                 className="btn btn-secondary w-full"
-                onClick={() => {
-                  setMode(mode === 'signin' ? 'signup' : 'signin');
-                  setError(null);
-                }}
+                onClick={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}
               >
                 {mode === 'signin' ? 'Create an account' : 'Back to sign in'}
               </button>
@@ -416,7 +614,7 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
               </div>
             </form>
           </MovingBorderFrame>
-        </div>
+        </section>
       </div>
     </div>
   );
@@ -728,10 +926,15 @@ export function DesktopApp() {
       settingsQuery.data?.animations_enabled === 'false' ? 'off' : 'on';
   }, [paletteLook, settingsQuery.data?.animations_enabled]);
 
+  const suppressStatusToastRef = useRef(false);
+
   useEffect(() => {
-    if (statusBanner) {
-      toast(statusBanner);
+    if (!statusBanner) return;
+    if (suppressStatusToastRef.current) {
+      suppressStatusToastRef.current = false;
+      return;
     }
+    toast(statusBanner);
   }, [statusBanner]);
 
   useEffect(() => {
@@ -994,7 +1197,10 @@ export function DesktopApp() {
   ]);
 
   function reportError(err: unknown) {
-    setStatusBanner(err instanceof Error ? err.message : 'Operation failed.');
+    const msg = formatUiError(err, 'Operation failed.');
+    suppressStatusToastRef.current = true;
+    setStatusBanner(msg);
+    toast.error(msg);
   }
 
   function openAddModal() {
@@ -4237,10 +4443,10 @@ export function DesktopApp() {
                                             ]);
                                             setStatusBanner(`Deleted category "${mainCat.name}".`);
                                           } catch (err) {
-                                            const msg =
-                                              err instanceof Error
-                                                ? err.message
-                                                : 'Unable to delete category.';
+                                            const msg = formatUiError(
+                                              err,
+                                              'Unable to delete category.',
+                                            );
                                             setCategoryError(msg);
                                             reportError(err);
                                           }
@@ -4294,10 +4500,10 @@ export function DesktopApp() {
                                                   `Deleted sub-category "${sub.name}".`,
                                                 );
                                               } catch (err) {
-                                                const msg =
-                                                  err instanceof Error
-                                                    ? err.message
-                                                    : 'Unable to delete sub-category.';
+                                                const msg = formatUiError(
+                                                  err,
+                                                  'Unable to delete sub-category.',
+                                                );
                                                 setCategoryError(msg);
                                                 reportError(err);
                                               }
@@ -4440,7 +4646,7 @@ export function DesktopApp() {
                                 await qc.invalidateQueries();
                                 setStatusBanner('Signed in.');
                               } catch (err) {
-                                reportError(new Error(formatAuthError(err)));
+                                reportError(err);
                               }
                             }}
                             className="btn btn-primary text-sm"
@@ -4456,7 +4662,7 @@ export function DesktopApp() {
                                 await qc.invalidateQueries();
                                 setStatusBanner('Account created & signed in.');
                               } catch (err) {
-                                reportError(new Error(formatAuthError(err)));
+                                reportError(err);
                               }
                             }}
                             className="btn btn-secondary text-sm text-accent-text"

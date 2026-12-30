@@ -340,6 +340,17 @@ export const AuthSignInSchema = z.object({
   password: z.string().min(1),
 });
 
+/** Request schema for POST /api/auth/forgot-password. */
+export const AuthForgotPasswordSchema = z.object({
+  email: z.string().trim().email(),
+});
+
+/** Request schema for POST /api/auth/reset-password. */
+export const AuthResetPasswordSchema = z.object({
+  token: z.string().trim().min(1).max(512),
+  newPassword: z.string().min(8).max(128),
+});
+
 /** Request schema for POST /api/devices. */
 export const RegisterDeviceSchema = z.object({
   deviceId: UuidSchema,

@@ -193,6 +193,8 @@ function createHttpRpcBridge(rpcUrl: string, capability?: string): TallyoClientB
       signUp: (email, password, name) => call('auth.signUp', email, password, name),
       signIn: (email, password) => call('auth.signIn', email, password),
       signOut: () => call('auth.signOut'),
+      requestPasswordReset: (email) => call('auth.requestPasswordReset', email),
+      resetPassword: (token, newPassword) => call('auth.resetPassword', token, newPassword),
       listDevices: () => call('auth.listDevices'),
       renameDevice: (deviceId, name) => call('auth.renameDevice', deviceId, name),
       revokeDevice: (deviceId) => call('auth.revokeDevice', deviceId),

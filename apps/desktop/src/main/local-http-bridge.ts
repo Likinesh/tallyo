@@ -330,6 +330,10 @@ export async function startLocalBridgeServer(options: {
         return service.auth.signIn(args[0] as string, args[1] as string);
       case 'auth.signOut':
         return service.auth.signOut();
+      case 'auth.requestPasswordReset':
+        return service.auth.requestPasswordReset?.(args[0] as string);
+      case 'auth.resetPassword':
+        return service.auth.resetPassword?.(args[0] as string, args[1] as string);
       case 'auth.listDevices':
         return service.auth.listDevices();
       case 'auth.renameDevice':

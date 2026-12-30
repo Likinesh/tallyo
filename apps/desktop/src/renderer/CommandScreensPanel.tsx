@@ -16,6 +16,7 @@ import {
   type RecurringFrequency,
 } from '@tallyo/core';
 import { toHousingAgreementWriteInput, useSettings, type TallyoClientBridge } from '@tallyo/ui';
+import { formatUiError } from './ui/format-error.js';
 
 /** Modal composer for exact-balanced split transactions across multiple categories (Phase 3/4 parity). */
 export function SplitTransactionModal(props: {
@@ -363,7 +364,7 @@ export function FinancialCalendarPanel(props: {
       setEditKind(null);
       await refreshCalendar();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to update calendar entry.');
+      setErrorMessage(formatUiError(err, 'Unable to update calendar entry.'));
     }
   }
 
@@ -385,7 +386,7 @@ export function FinancialCalendarPanel(props: {
       }
       await refreshCalendar();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to remove calendar entry.');
+      setErrorMessage(formatUiError(err, 'Unable to remove calendar entry.'));
     }
   }
 

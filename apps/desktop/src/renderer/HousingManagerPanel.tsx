@@ -21,6 +21,7 @@ import {
   type HousingChargeDefinition,
   type TallyoClientBridge,
 } from '@tallyo/ui';
+import { formatUiError } from './ui/format-error.js';
 
 type Section = 'overview' | 'bills' | 'deposits';
 type ChargePreview = {
@@ -270,7 +271,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       };
     } catch (previewError) {
       return {
-        error: previewError instanceof Error ? previewError.message : 'Check the charge inputs.',
+        error: formatUiError(previewError, 'Check the charge inputs.'),
       };
     }
   }, [
@@ -312,7 +313,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Agreement updated.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not update the agreement.');
+      setError(formatUiError(saveError, 'Could not update the agreement.'));
     }
   }
 
@@ -331,7 +332,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       await refreshHousing();
     } catch (deleteError) {
       setError(
-        deleteError instanceof Error ? deleteError.message : 'Could not remove the agreement.',
+        deleteError instanceof Error ? formatUiError(deleteError, 'Could not remove the agreement.') : 'Could not remove the agreement.',
       );
     }
   }
@@ -352,7 +353,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Charge rate updated.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not update charge rate.');
+      setError(formatUiError(saveError, 'Could not update charge rate.'));
     }
   }
 
@@ -367,7 +368,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       await refreshHousing();
     } catch (deleteError) {
       setError(
-        deleteError instanceof Error ? deleteError.message : 'Could not remove charge rate.',
+        deleteError instanceof Error ? formatUiError(deleteError, 'Could not remove charge rate.') : 'Could not remove charge rate.',
       );
     }
   }
@@ -386,7 +387,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Housing bill dates updated.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not update bill.');
+      setError(formatUiError(saveError, 'Could not update bill.'));
     }
   }
 
@@ -401,7 +402,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice(`Removed housing bill (${label}).`);
       await refreshHousing();
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : 'Could not remove bill.');
+      setError(formatUiError(deleteError, 'Could not remove bill.'));
     }
   }
 
@@ -436,7 +437,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Removed line item from draft bill.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not remove line item.');
+      setError(formatUiError(saveError, 'Could not remove line item.'));
     }
   }
 
@@ -450,7 +451,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       await refreshHousing();
     } catch (deleteError) {
       setError(
-        deleteError instanceof Error ? deleteError.message : 'Could not remove asset record.',
+        deleteError instanceof Error ? formatUiError(deleteError, 'Could not remove asset record.') : 'Could not remove asset record.',
       );
     }
   }
@@ -498,7 +499,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Agreement saved to this device.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save the agreement.');
+      setError(formatUiError(saveError, 'Could not save the agreement.'));
     }
   }
 
@@ -614,7 +615,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       await refreshHousing();
     } catch (saveError) {
       setError(
-        saveError instanceof Error ? saveError.message : 'Could not add the suggested profiles.',
+        saveError instanceof Error ? formatUiError(saveError, 'Could not add the suggested profiles.') : 'Could not add the suggested profiles.',
       );
     }
   }
@@ -662,7 +663,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       await refreshHousing();
     } catch (saveError) {
       setError(
-        saveError instanceof Error ? saveError.message : 'Could not update the billing convention.',
+        saveError instanceof Error ? formatUiError(saveError, 'Could not update the billing convention.') : 'Could not update the billing convention.',
       );
     }
   }
@@ -698,7 +699,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Rate saved. Future bills use this rate only within its effective dates.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save this charge.');
+      setError(formatUiError(saveError, 'Could not save this charge.'));
     }
   }
 
@@ -715,7 +716,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       );
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not create the draft bill.');
+      setError(formatUiError(saveError, 'Could not create the draft bill.'));
     }
   }
 
@@ -776,7 +777,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setOverrideReason('');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not add this bill line.');
+      setError(formatUiError(saveError, 'Could not add this bill line.'));
     }
   }
 
@@ -789,7 +790,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Bill issued. Its line items and rate snapshots are now locked.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Bill could not be issued.');
+      setError(formatUiError(saveError, 'Bill could not be issued.'));
     }
   }
 
@@ -821,7 +822,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       );
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not record the payment.');
+      setError(formatUiError(saveError, 'Could not record the payment.'));
     }
   }
 
@@ -844,7 +845,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       );
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not apply prepaid rent.');
+      setError(formatUiError(saveError, 'Could not apply prepaid rent.'));
     }
   }
 
@@ -869,7 +870,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
       setNotice('Deposit or prepaid-rent asset recorded. It is not included in expense totals.');
       await refreshHousing();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not save this asset.');
+      setError(formatUiError(saveError, 'Could not save this asset.'));
     }
   }
 
@@ -913,7 +914,7 @@ export function HousingManagerPanel(props: { bridge: TallyoClientBridge }) {
                     : 'Recommended 06 housing presets are already loaded.',
                 );
               } catch (err) {
-                setError(err instanceof Error ? err.message : 'Unable to import presets.');
+                setError(formatUiError(err, 'Unable to import presets.'));
               }
             }}
           >
@@ -2428,7 +2429,7 @@ function BillPeriodPreview(props: { agreement: HousingAgreement; month: string }
   } catch (previewError) {
     return (
       <p role="alert" className="text-sm text-danger">
-        {previewError instanceof Error ? previewError.message : 'Set a valid billing period.'}
+        {formatUiError(previewError, 'Set a valid billing period.')}
       </p>
     );
   }
