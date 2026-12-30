@@ -8,6 +8,8 @@ import {
 } from '@tallyo/core';
 import { budgetLevel, getChartColors, useExpenseCanvas, type ThemeName } from '@tallyo/ui';
 import { CardSpotlight } from './ui/card-spotlight.js';
+import { CategoryDonutChart, DailyBurnBarChart } from './ui/charts.js';
+import { NumberTicker } from './ui/number-ticker.js';
 import { TabGlowPill } from './ui/tab-glow-pill.js';
 
 type CanvasSubTab = 'summary' | 'ledger' | 'budgets';
@@ -138,7 +140,7 @@ export function CanvasView({
         </button>
       </div>
 
-      {/* Month Filter Pills */}
+      {/* Month Filter Pills with spring TabGlowPill */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -146,13 +148,14 @@ export function CanvasView({
             setScopeMonth('ALL');
             setLedgerPage(0);
           }}
-          className={
-            scopeMonth === 'ALL'
-              ? 'pill pill-gold cursor-pointer px-3.5 py-1.5 h-[30px]'
-              : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover h-[30px]'
-          }
+          className={`pill relative cursor-pointer px-3.5 py-1.5 h-[30px] ${
+            scopeMonth === 'ALL' ? 'text-accent-text' : 'hover:bg-hover'
+          }`}
         >
-          All Months
+          {scopeMonth === 'ALL' ? (
+            <TabGlowPill layoutId="canvas-month-pill" className="bg-accent/20 ring-1 ring-accent/50" />
+          ) : null}
+          <span className="relative z-10">All Months</span>
         </button>
         {canvas.availableMonths.map((m) => (
           <button
@@ -162,22 +165,25 @@ export function CanvasView({
               setScopeMonth(m);
               setLedgerPage(0);
             }}
-            className={
-              scopeMonth === m
-                ? 'pill pill-gold cursor-pointer px-3.5 py-1.5 h-[30px]'
-                : 'pill cursor-pointer px-3.5 py-1.5 hover:bg-hover h-[30px]'
-            }
+            className={`pill relative cursor-pointer px-3.5 py-1.5 h-[30px] ${
+              scopeMonth === m ? 'text-accent-text' : 'hover:bg-hover'
+            }`}
           >
-            {formatMonthPill(m)}
+            {scopeMonth === m ? (
+              <TabGlowPill layoutId="canvas-month-pill" className="bg-accent/20 ring-1 ring-accent/50" />
+            ) : null}
+            <span className="relative z-10">{formatMonthPill(m)}</span>
           </button>
         ))}
       </div>
 
-      {/* 4 Persistent KPI Cards with Framer Motion CardSpotlight */}
+      {/* 4 Persistent KPI Cards with Framer Motion CardSpotlight & NumberTicker */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <CardSpotlight>
           <div className="kpi-label">Total Spent</div>
-          <div className="kpi-value mt-2">{money(kpis.totalSpentMinor)}</div>
+          <div className="kpi-value mt-2">
+            <NumberTicker valueMinor={kpis.totalSpentMinor} formatter={(m) => formatMoney(m)} hideAmounts={hideAmounts} />
+          </div>
           <div className="num mt-2 text-xs text-ink-2">
             Net Routine (Excl. Rent): {money(kpis.routineLivingSpentMinor)}
           </div>
@@ -186,7 +192,7 @@ export function CanvasView({
         <CardSpotlight>
           <div className="kpi-label">Daily Average (Excl. Rent)</div>
           <div className="kpi-value mt-2 text-accent-text">
-            {money(kpis.dailyAverageExclRentMinor)}
+            <NumberTicker valueMinor={kpis.dailyAverageExclRentMinor} formatter={(m) => formatMoney(m)} hideAmounts={hideAmounts} />
           </div>
           <div className="num mt-2 text-xs text-ink-2">
             {kpis.calendarDays} calendar days ({kpis.loggedDatesCount} logged)
@@ -208,7 +214,9 @@ export function CanvasView({
         <CardSpotlight glowColor="color-mix(in srgb, var(--warn) 16%, transparent)">
           <div className="kpi-label">Peak Expense Day</div>
           <div className="kpi-value mt-2 text-warn-text">
-            {kpis.peakDay ? money(kpis.peakDay.spentMinor) : '—'}
+            {kpis.peakDay ? (
+              <NumberTicker valueMinor={kpis.peakDay.spentMinor} formatter={(m) => formatMoney(m)} hideAmounts={hideAmounts} />
+            ) : '—'}
           </div>
           <div className="mt-2 text-xs text-ink-2">
             {kpis.peakDay ? formatDate(kpis.peakDay.occurredOn) : 'No expenses'}
@@ -324,10 +332,15 @@ export function CanvasView({
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            {/* Category Totals & Share */}
-            <div className="card">
-              <h3 className="mb-3 text-base font-semibold text-ink">Category Totals & Share</h3>
-              <div className="space-y-3">
+            {/* Category Totals & Share with Recharts Donut */}
+            <CardSpotlight>
+              <h3 className="mb-3 text-base font-semibold text-ink">Category Totals &amp; Share</h3>
+              <CategoryDonutChart
+                data={canvas.categoryShares.map((c) => ({ name: c.categoryName, valueMinor: c.spentMinor }))}
+                formatVal={(m) => formatMoney(m)}
+                hideAmounts={hideAmounts}
+              />
+              <div className="mt-4 space-y-2.5">
                 {canvas.categoryShares.map((cat, idx) => {
                   const chartIndex = idx % chartColors.length;
                   return (
@@ -361,11 +374,11 @@ export function CanvasView({
                   );
                 })}
               </div>
-            </div>
+            </CardSpotlight>
 
-            {/* Daily Spending & Burn Rate */}
-            <div className="card">
-              <h3 className="mb-3 text-base font-semibold text-ink">Daily Spending & Burn Rate</h3>
+            {/* Daily Spending & Burn Rate with Recharts BarChart */}
+            <CardSpotlight>
+              <h3 className="mb-3 text-base font-semibold text-ink">Daily Spending &amp; Burn Rate</h3>
               <div className="grid grid-cols-3 gap-2 rounded-lg bg-raised p-3 text-xs">
                 <div>
                   <div className="text-ink-muted">Total Days</div>
@@ -386,7 +399,15 @@ export function CanvasView({
               </div>
 
               <h4 className="kpi-label mb-2 mt-4">Top 5 Daily Spends</h4>
-              <ul className="space-y-2 text-sm">
+              <DailyBurnBarChart
+                data={canvas.topDailySpends.slice(0, 5).map((d) => ({
+                  label: formatDate(d.occurredOn),
+                  spentMinor: d.spentMinor,
+                }))}
+                formatVal={(m) => formatMoney(m)}
+                hideAmounts={hideAmounts}
+              />
+              <ul className="mt-3 space-y-2 text-sm">
                 {canvas.topDailySpends.slice(0, 5).map((day) => (
                   <li
                     key={day.occurredOn}
@@ -399,7 +420,7 @@ export function CanvasView({
                   </li>
                 ))}
               </ul>
-            </div>
+            </CardSpotlight>
           </div>
         </div>
       )}

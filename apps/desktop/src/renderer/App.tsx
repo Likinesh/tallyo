@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
+import { toast } from 'sonner';
 import {
   Activity,
   Command,
@@ -8,6 +9,7 @@ import {
   Home,
   Keyboard,
   Moon,
+  Palette,
   PieChart,
   Plus,
   Settings,
@@ -15,6 +17,12 @@ import {
   Sun,
 } from 'lucide-react';
 import { CardSpotlight } from './ui/card-spotlight.js';
+import { CashflowAreaChart, CategoryDonutChart } from './ui/charts.js';
+import { FloatingDock, type DockItem } from './ui/floating-dock.js';
+import { HoverBorderGradient } from './ui/hover-border-gradient.js';
+import { MovingBorderFrame } from './ui/moving-border-frame.js';
+import { NumberTicker } from './ui/number-ticker.js';
+import { ProgressRing } from './ui/progress-ring.js';
 import { SpotlightBeam } from './ui/spotlight-beam.js';
 import { TabGlowPill } from './ui/tab-glow-pill.js';
 import {
@@ -521,14 +529,29 @@ export function DesktopApp() {
     }
   }
 
-  const effectiveThemeName: ThemeName =
-    theme === 'light'
-      ? 'latte'
-      : theme === 'system' &&
-          typeof window !== 'undefined' &&
-          window.matchMedia('(prefers-color-scheme: light)').matches
-        ? 'latte'
-        : 'mocha';
+  const [paletteLook, setPaletteLook] = useState<'obsidian' | 'mocha' | 'platinum'>(() => {
+    try {
+      const saved = window.localStorage.getItem('tallyo.palette.v1');
+      return saved === 'mocha' || saved === 'platinum' ? saved : 'obsidian';
+    } catch {
+      return 'obsidian';
+    }
+  });
+
+  const cyclePalette = () => {
+    setPaletteLook((prev) => {
+      const next = prev === 'obsidian' ? 'mocha' : prev === 'mocha' ? 'platinum' : 'obsidian';
+      try {
+        window.localStorage.setItem('tallyo.palette.v1', next);
+      } catch {
+        // ignore storage errors
+      }
+      setTheme(next === 'platinum' ? 'light' : 'dark');
+      return next;
+    });
+  };
+
+  const effectiveThemeName: ThemeName = paletteLook === 'platinum' ? 'latte' : 'mocha';
   const fontScaleClass =
     fontScale === 1.3
       ? 'font-scale-extra-large'
@@ -537,10 +560,16 @@ export function DesktopApp() {
         : 'font-scale-default';
 
   useEffect(() => {
-    document.documentElement.dataset.theme = effectiveThemeName;
+    document.documentElement.dataset.theme = paletteLook;
     document.documentElement.dataset.animations =
       settingsQuery.data?.animations_enabled === 'false' ? 'off' : 'on';
-  }, [effectiveThemeName, settingsQuery.data?.animations_enabled]);
+  }, [paletteLook, settingsQuery.data?.animations_enabled]);
+
+  useEffect(() => {
+    if (statusBanner) {
+      toast(statusBanner);
+    }
+  }, [statusBanner]);
 
   useEffect(() => {
     const lockCfg = parseAppLockConfigJson(settingsQuery.data?.app_lock_config);
@@ -1243,9 +1272,9 @@ export function DesktopApp() {
     },
     {
       id: 'cmd-theme',
-      label: `Switch Theme to ${effectiveThemeName === 'mocha' ? 'Latte' : 'Mocha'}`,
+      label: `Cycle Palette (Obsidian / Mocha / Platinum)`,
       section: 'Quick Action',
-      run: () => setTheme(effectiveThemeName === 'mocha' ? 'light' : 'dark'),
+      run: cyclePalette,
     },
     {
       id: 'cmd-trash',
@@ -1410,14 +1439,13 @@ export function DesktopApp() {
             </span>
           </div>
 
-          <button
-            type="button"
+          <HoverBorderGradient
             data-testid="quick-add-btn"
             onClick={openAddModal}
-            className="btn btn-primary mb-4 w-full shrink-0 gap-1.5"
+            className="mb-4 w-full shrink-0"
           >
             <Plus className="size-4" /> Add Transaction
-          </button>
+          </HoverBorderGradient>
 
           <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
             {PRIMARY_TABS.map((tab) => {
@@ -1481,11 +1509,22 @@ export function DesktopApp() {
               </button>
               <button
                 type="button"
-                onClick={() => setTheme(effectiveThemeName === 'mocha' ? 'light' : 'dark')}
+                onClick={cyclePalette}
+                title="Cycle theme: Obsidian / Mocha / Platinum"
                 className="btn btn-secondary flex-1 gap-1.5 text-xs"
               >
-                {effectiveThemeName === 'mocha' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-                {effectiveThemeName === 'mocha' ? 'Latte' : 'Mocha'}
+                {paletteLook === 'platinum' ? (
+                  <Sun className="size-3.5" />
+                ) : paletteLook === 'mocha' ? (
+                  <Palette className="size-3.5" />
+                ) : (
+                  <Moon className="size-3.5" />
+                )}
+                {paletteLook === 'obsidian'
+                  ? 'Obsidian'
+                  : paletteLook === 'mocha'
+                    ? 'Mocha'
+                    : 'Platinum'}
               </button>
             </div>
             <div className="flex gap-2">
@@ -1532,8 +1571,8 @@ export function DesktopApp() {
           </div>
         </aside>
 
-        {/* Main content with quiet champagne-gold ambient Spotlight */}
-        <main className="relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+        {/* Main content with quiet champagne-gold ambient Spotlight + micro-dot grid */}
+        <main className="tallyo-dot-grid relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden pb-24">
           <SpotlightBeam />
           <motion.div
             key={currentPrimaryTab}
@@ -1633,50 +1672,85 @@ export function DesktopApp() {
                   </div>
                 ) : null}
 
-                {/* Hero decision grid: Safe to Spend leads, flanked by Income & Spend */}
+                {/* Hero Bento Grid: MovingBorder Safe to Spend + NumberTicker Income/Spend + Savings Ring */}
                 <div className="grid gap-4 md:grid-cols-4">
-                  <CardSpotlight className="border-accent/40 md:col-span-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="kpi-label">Safe to Spend Today</div>
-                        <div className="kpi-value mt-2 text-accent-text">
-                          {money(dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0)}
+                  <MovingBorderFrame className="md:col-span-2 shadow-card">
+                    <div className="flex h-full flex-col justify-between">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="kpi-label">Safe to Spend Today</div>
+                          <div className="kpi-value mt-2 text-accent-text">
+                            <NumberTicker
+                              valueMinor={dashboardQuery.data?.forecast.safeToSpendTodayMinor ?? 0}
+                              formatter={(m) => formatMoney(m)}
+                              hideAmounts={hideAmounts}
+                            />
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigateToDestination({ tab: 'budgets', planView: 'forecast' })
+                          }
+                          className="pill pill-gold cursor-pointer"
+                        >
+                          See Forecast
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigateToDestination({ tab: 'budgets', planView: 'forecast' })
-                        }
-                        className="pill pill-gold cursor-pointer"
-                      >
-                        See Forecast
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
+                        <span>
+                          Projected month-end:{' '}
+                          <strong
+                            className={`num text-ink ${hideAmounts ? 'privacy-blur' : 'privacy-clear'}`}
+                          >
+                            {money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)} –{' '}
+                            {money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
+                          </strong>
+                        </span>
+                        <span className="text-ink-muted">
+                          {dashboardQuery.data?.forecast.daysRemainingInMonth ?? 0} days left
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
-                      <span>
-                        Projected month-end:{' '}
-                        <strong className="num text-ink">
-                          {money(dashboardQuery.data?.forecast.projectedRangeMinor.low ?? 0)} –{' '}
-                          {money(dashboardQuery.data?.forecast.projectedRangeMinor.high ?? 0)}
-                        </strong>
-                      </span>
-                      <span className="text-ink-muted">
-                        {dashboardQuery.data?.forecast.daysRemainingInMonth ?? 0} days left
-                      </span>
-                    </div>
-                  </CardSpotlight>
+                  </MovingBorderFrame>
                   <CardSpotlight glowColor="color-mix(in srgb, var(--positive) 16%, transparent)">
                     <div className="kpi-label">Month Income</div>
                     <div className="kpi-value mt-2 text-positive">
-                      +{money(dashboardQuery.data?.totals.incomeMinor ?? 0)}
+                      <NumberTicker
+                        valueMinor={dashboardQuery.data?.totals.incomeMinor ?? 0}
+                        formatter={(m) => formatMoney(m)}
+                        hideAmounts={hideAmounts}
+                        prefix="+"
+                      />
                     </div>
+                    <div className="mt-3 text-xs text-ink-muted">Total inflows this month</div>
                   </CardSpotlight>
                   <CardSpotlight>
                     <div className="kpi-label">Month Spend</div>
                     <div className="kpi-value mt-2 text-ink">
-                      −{money(dashboardQuery.data?.totals.expenseMinor ?? 0)}
+                      <NumberTicker
+                        valueMinor={dashboardQuery.data?.totals.expenseMinor ?? 0}
+                        formatter={(m) => formatMoney(m)}
+                        hideAmounts={hideAmounts}
+                        prefix="−"
+                      />
                     </div>
+                    {(() => {
+                      const inc = dashboardQuery.data?.totals.incomeMinor ?? 0;
+                      const exp = dashboardQuery.data?.totals.expenseMinor ?? 0;
+                      const rate = inc > 0 ? Math.max(0, Math.round(((inc - exp) / inc) * 100)) : 0;
+                      return (
+                        <div className="mt-3">
+                          <ProgressRing
+                            percent={rate}
+                            size={56}
+                            strokeWidth={6}
+                            label="Savings Rate"
+                            sublabel={inc > 0 ? `${rate}% retained` : 'Add income to track'}
+                          />
+                        </div>
+                      );
+                    })()}
                   </CardSpotlight>
                 </div>
 
@@ -1766,7 +1840,7 @@ export function DesktopApp() {
                     )}
                   </div>
 
-                  <div className="card">
+                  <CardSpotlight>
                     <div className="mb-3 flex items-center justify-between">
                       <h3 className="font-semibold text-ink">Top Spending Categories</h3>
                       <button
@@ -1792,84 +1866,63 @@ export function DesktopApp() {
                           ),
                         );
                         return (
-                          <ul className="space-y-3">
-                            {topCats.map((item, idx) => {
-                              const pct = Math.min(
-                                100,
-                                Math.round((item.totalMinor / totalCatMinor) * 100),
-                              );
-                              return (
-                                <li key={item.categoryName} className="space-y-1 text-sm">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-ink-2">
-                                      {item.categoryName}{' '}
-                                      <span className="text-xs text-ink-muted">({pct}%)</span>
-                                    </span>
-                                    <span className="num font-semibold text-ink">
-                                      {money(item.totalMinor)}
-                                    </span>
-                                  </div>
-                                  <progress
-                                    className="bar-progress"
-                                    data-chart-index={idx % 8}
-                                    value={pct}
-                                    max={100}
-                                    aria-label={`${item.categoryName} spending share`}
-                                  />
-                                </li>
-                              );
-                            })}
-                          </ul>
+                          <div className="grid items-center gap-4 sm:grid-cols-[180px_1fr]">
+                            <CategoryDonutChart
+                              data={topCats.map((c) => ({
+                                name: c.categoryName,
+                                valueMinor: c.totalMinor,
+                              }))}
+                              formatVal={(m) => formatMoney(m)}
+                              hideAmounts={hideAmounts}
+                            />
+                            <ul className="space-y-2.5">
+                              {topCats.map((item, idx) => {
+                                const pct = Math.min(
+                                  100,
+                                  Math.round((item.totalMinor / totalCatMinor) * 100),
+                                );
+                                return (
+                                  <li key={item.categoryName} className="space-y-1 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="truncate text-ink-2">
+                                        {item.categoryName}{' '}
+                                        <span className="text-ink-muted">({pct}%)</span>
+                                      </span>
+                                      <span className="num font-semibold text-ink">
+                                        {money(item.totalMinor)}
+                                      </span>
+                                    </div>
+                                    <progress
+                                      className="bar-progress"
+                                      data-chart-index={idx % 8}
+                                      value={pct}
+                                      max={100}
+                                      aria-label={`${item.categoryName} spending share`}
+                                    />
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
                         );
                       })()
                     )}
-                  </div>
+                  </CardSpotlight>
                 </div>
 
-                <div className="card">
+                <CardSpotlight>
                   <div className="mb-3 flex items-center justify-between">
                     <h3 className="font-semibold text-ink">6-Month Income vs Expense Trend</h3>
-                    <span className="text-xs text-ink-muted">Green: Income · Amber: Expense</span>
+                    <span className="text-xs text-ink-muted">
+                      Emerald: Income · Champagne Gold: Expense
+                    </span>
                   </div>
-                  {(() => {
-                    const trends = dashboardQuery.data?.trends ?? [];
-                    const maxTrendMinor = Math.max(
-                      1,
-                      ...trends.map((t) => Math.max(t.incomeMinor, t.expenseMinor)),
-                    );
-                    return (
-                      <div className="grid gap-3 md:grid-cols-6">
-                        {trends.map((pt) => (
-                          <div
-                            key={pt.month}
-                            className="space-y-1.5 rounded-lg border border-line-subtle bg-raised p-2.5 text-xs"
-                          >
-                            <div className="font-semibold text-ink-muted">{pt.month}</div>
-                            <div className="space-y-1">
-                              <div className="num text-positive">+{money(pt.incomeMinor)}</div>
-                              <progress
-                                className="bar-progress bar-progress-positive"
-                                value={pt.incomeMinor}
-                                max={maxTrendMinor}
-                                aria-label={`${pt.month} income`}
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <div className="num text-ink">−{money(pt.expenseMinor)}</div>
-                              <progress
-                                className="bar-progress"
-                                data-chart-index="1"
-                                value={pt.expenseMinor}
-                                max={maxTrendMinor}
-                                aria-label={`${pt.month} expense`}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
-                </div>
+                  <CashflowAreaChart
+                    data={dashboardQuery.data?.trends ?? []}
+                    formatVal={(m) => formatMoney(m)}
+                    hideAmounts={hideAmounts}
+                  />
+                </CardSpotlight>
               </section>
             )}
 
@@ -4331,6 +4384,23 @@ export function DesktopApp() {
               </section>
             )}
           </motion.div>
+
+          {/* Aceternity FloatingDock quick navigation bar */}
+          <div className="pointer-events-none fixed bottom-5 left-64 right-0 z-30 flex justify-center">
+            <FloatingDock
+              items={
+                [
+                  { id: 'dock-home', title: 'Home', icon: <Home className="size-4" />, active: currentPrimaryTab === 'dashboard', onClick: () => navigateToDestination({ tab: 'dashboard' }) },
+                  { id: 'dock-activity', title: 'Activity', icon: <Activity className="size-4" />, active: currentPrimaryTab === 'transactions', onClick: () => navigateToDestination({ tab: 'transactions' }) },
+                  { id: 'dock-add', title: 'Quick Add (Ctrl+N)', icon: <Plus className="size-5 text-accent-text" />, onClick: openAddModal },
+                  { id: 'dock-plan', title: 'Plan & Budgets', icon: <PieChart className="size-4" />, active: currentPrimaryTab === 'budgets', onClick: () => navigateToDestination({ tab: 'budgets' }) },
+                  { id: 'dock-insights', title: 'Insights', icon: <Sparkles className="size-4" />, active: currentPrimaryTab === 'insights', onClick: () => navigateToDestination({ tab: 'insights' }) },
+                  { id: 'dock-privacy', title: hideAmounts ? 'Show Amounts' : 'Privacy Blur', icon: hideAmounts ? <Eye className="size-4" /> : <EyeOff className="size-4" />, onClick: () => setHideAmounts((p) => !p) },
+                  { id: 'dock-palette', title: 'Command Palette (Ctrl+K)', icon: <Command className="size-4" />, onClick: () => setCommandPaletteOpen(true) },
+                ] satisfies DockItem[]
+              }
+            />
+          </div>
         </main>
       </div>
 
