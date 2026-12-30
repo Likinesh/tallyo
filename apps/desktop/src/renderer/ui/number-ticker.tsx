@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { animate } from 'framer-motion';
+import { SpeedCounter } from './speed-counter.js';
 
 interface NumberTickerProps {
   valueMinor: number;
@@ -9,7 +8,7 @@ interface NumberTickerProps {
   className?: string;
 }
 
-/** Smooth animated tabular-figure counter respecting Tallyo privacy mode. */
+/** Animated monetary amount readout powered by the Aceternity-inspired SpeedCounter drum interaction. */
 export function NumberTicker({
   valueMinor,
   formatter,
@@ -17,30 +16,12 @@ export function NumberTicker({
   prefix = '',
   className = '',
 }: NumberTickerProps) {
-  const [display, setDisplay] = useState(valueMinor);
-
-  useEffect(() => {
-    const controls = animate(display, valueMinor, {
-      duration: 0.45,
-      ease: 'easeOut',
-      onUpdate: (latest) => setDisplay(Math.round(latest)),
-    });
-    return () => controls.stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valueMinor]);
-
-  if (hideAmounts) {
-    return (
-      <span className={`privacy-blur inline-block ${className}`} aria-label="Hidden amount">
-        {prefix}₹88,888
-      </span>
-    );
-  }
-
   return (
-    <span className={`num privacy-clear inline-block ${className}`}>
-      {prefix}
-      {formatter(display)}
-    </span>
+    <SpeedCounter
+      text={formatter(valueMinor)}
+      hideAmounts={hideAmounts}
+      prefix={prefix}
+      className={className}
+    />
   );
 }

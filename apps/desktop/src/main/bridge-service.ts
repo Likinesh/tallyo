@@ -77,6 +77,22 @@ const DevicesResponseSchema = z.object({
     .max(100),
 });
 const MAX_DESKTOP_NETWORK_RESPONSE_BYTES = 4 * 1024 * 1024;
+const ApiErrorBodySchema = z.object({
+  error: z.object({ message: z.string().min(1).max(300) }).optional(),
+  message: z.string().min(1).max(300).optional(),
+});
+
+async function extractApiErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const raw = await response.text();
+    if (!raw || raw.length > 4096) return fallback;
+    const parsed = ApiErrorBodySchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return fallback;
+    return parsed.data.error?.message ?? parsed.data.message ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 async function parseNetworkJson<T>(
   response: Response,
@@ -802,13 +818,22 @@ async function createDesktopBackendServiceInstance(
         }
       },
       signUp: async (email, password, name) => {
+        const cleanEmail = email.trim();
+        const cleanName = name?.trim() || undefined;
+        if (!cleanEmail || !password) {
+          throw new Error('Please enter both your email and password.');
+        }
+        if (password.length < 8) {
+          throw new Error('Password must be at least 8 characters.');
+        }
         const res = await fetchFn(`${baseUrl}/api/auth/sign-up`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password, name }),
+          body: JSON.stringify({ email: cleanEmail, password, name: cleanName }),
         });
         if (!res.ok) {
-          throw new Error(`Sign up failed (${res.status}).`);
+          const message = await extractApiErrorMessage(res, `Sign up failed (${res.status}).`);
+          throw new Error(message);
         }
         const data = await parseNetworkJson(res, AuthResponseSchema, 'Sign-up');
         await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);
@@ -827,13 +852,18 @@ async function createDesktopBackendServiceInstance(
         return { email: data.user.email };
       },
       signIn: async (email, password) => {
+        const cleanEmail = email.trim();
+        if (!cleanEmail || !password) {
+          throw new Error('Please enter both your email and password.');
+        }
         const res = await fetchFn(`${baseUrl}/api/auth/sign-in`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email: cleanEmail, password }),
         });
         if (!res.ok) {
-          throw new Error(`Sign in failed (${res.status}).`);
+          const message = await extractApiErrorMessage(res, `Sign in failed (${res.status}).`);
+          throw new Error(message);
         }
         const data = await parseNetworkJson(res, AuthResponseSchema, 'Sign-in');
         await options.keychain.setKey(AUTH_TOKEN_KEY, data.token);

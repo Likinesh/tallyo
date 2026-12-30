@@ -3,21 +3,27 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Activity,
+  ArrowRight,
   Command,
   Eye,
   EyeOff,
   Home,
   Keyboard,
+  Loader2,
+  Lock,
   Moon,
   Palette,
   PieChart,
   Plus,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
 } from 'lucide-react';
+import { BackgroundBeams } from './ui/background-beams.js';
 import { CardSpotlight } from './ui/card-spotlight.js';
 import { CashflowAreaChart, CategoryDonutChart } from './ui/charts.js';
+import { ChromaticImage } from './ui/chromatic-image.js';
 import { FloatingDock, type DockItem } from './ui/floating-dock.js';
 import { HoverBorderGradient } from './ui/hover-border-gradient.js';
 import { MovingBorderFrame } from './ui/moving-border-frame.js';
@@ -25,6 +31,7 @@ import { NumberTicker } from './ui/number-ticker.js';
 import { ProgressRing } from './ui/progress-ring.js';
 import { SpotlightBeam } from './ui/spotlight-beam.js';
 import { TabGlowPill } from './ui/tab-glow-pill.js';
+import { TextGenerateEffect } from './ui/text-generate-effect.js';
 import {
   DEFAULT_SAVED_VIEWS,
   addDays,
@@ -171,23 +178,49 @@ function toPrimaryTab(tab: TallyoTab): PrimaryTabId {
   }
 }
 
+function formatAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : 'Unable to continue. Please try again.';
+  return raw
+    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '')
+    .trim();
+}
+
 function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setError('Please enter both your email and password.');
+      return;
+    }
+    if (mode === 'signup' && password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
     try {
+      setSubmitting(true);
       setError(null);
-      if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
-      else await props.bridge.auth.signIn(email, password);
+      if (mode === 'signup') await props.bridge.auth.signUp(cleanEmail, password, name.trim() || undefined);
+      else await props.bridge.auth.signIn(cleanEmail, password);
       await props.bridge.settings.set('access_mode', 'signed-in');
+      toast.success(mode === 'signup' ? 'Account created & signed in.' : 'Welcome back to Tallyo.');
       props.onComplete();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to continue');
+      const msg = formatAuthError(err);
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
     }
   };
+
   const continueAsGuest = async () => {
     const startedAt = Date.now();
     await props.bridge.settings.set('guest_started_at', String(startedAt));
@@ -195,64 +228,194 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
     await props.bridge.settings.set('access_mode', 'guest');
     props.onComplete();
   };
+
+  const isInvalidCreds =
+    mode === 'signin' &&
+    error !== null &&
+    /invalid email|unauthorized|401/i.test(error);
+
   return (
-    <div className="min-h-screen bg-base p-8 text-ink">
-      <div className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-5xl items-center gap-8 md:grid-cols-2">
-        <div className="rounded-3xl bg-surface p-10 shadow-xl">
-          <h1 className="font-display text-4xl font-semibold text-accent-text">Tallyo</h1>
-          <p className="mt-3 text-lg text-ink-2">A calmer way to understand your money.</p>
-          <p className="mt-6 text-sm text-ink-muted">
-            Private local-first finance tracking with sync only when you choose it.
-          </p>
-        </div>
-        <div className="card space-y-4">
-          <h2 className="text-2xl font-bold">
-            {mode === 'signin' ? 'Welcome back' : 'Create your account'}
-          </h2>
-          {mode === 'signup' ? (
-            <input
-              className="input"
-              placeholder="Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+    <div className="tallyo-dot-grid relative min-h-screen overflow-hidden bg-base p-6 text-ink lg:p-10">
+      <BackgroundBeams className="opacity-70" />
+      <div className="relative z-10 mx-auto grid min-h-[calc(100vh-5rem)] max-w-[1440px] items-center gap-10 lg:grid-cols-12">
+        {/* Left Hero Showcase: TextGenerateEffect + ChromaticImage */}
+        <div className="space-y-6 lg:col-span-7">
+          <div className="inline-flex items-center gap-2 rounded-full border border-accent/35 bg-surface/80 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-accent-text backdrop-blur-md">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Tallyo Desktop · Local-First Vault</span>
+          </div>
+
+          <div className="space-y-3">
+            <TextGenerateEffect
+              words="A calmer way to master your money."
+              highlightWords={['calmer', 'money']}
+              className="text-4xl leading-[1.08] sm:text-5xl xl:text-6xl"
+              duration={0.55}
+              staggerDelay={0.075}
             />
-          ) : null}
-          <input
-            className="input"
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <input
-            className="input"
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          {error ? (
-            <p role="alert" className="text-sm text-danger">
-              {error}
+            <p className="max-w-xl text-sm leading-relaxed text-ink-2 sm:text-base">
+              AES-256-GCM encrypted SQLite ledger, on-device receipt OCR, and optional multi-device
+              sync — built to stay fast and completely private.
             </p>
-          ) : null}
-          <button type="button" className="btn btn-primary w-full" onClick={() => void submit()}>
-            {mode === 'signin' ? 'Sign in' : 'Create account'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary w-full"
-            onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
-          >
-            {mode === 'signin' ? 'Create an account' : 'Back to sign in'}
-          </button>
-          <button
-            type="button"
-            className="w-full text-sm font-semibold text-accent-text"
-            onClick={() => void continueAsGuest()}
-          >
-            Continue as guest · local data expires in 48 hours
-          </button>
+          </div>
+
+          <ChromaticImage
+            className="max-w-2xl"
+            badge="AES-256-GCM ENCRYPTED"
+            caption="Private offline ledger · Sync only when you choose"
+          />
+
+          <div className="flex flex-wrap gap-2.5 text-xs text-ink-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1.5 backdrop-blur-md">
+              <ShieldCheck className="h-3.5 w-3.5 text-positive" />
+              Zero tracking
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1.5 backdrop-blur-md">
+              <Lock className="h-3.5 w-3.5 text-accent-text" />
+              OS keychain sealed
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1.5 backdrop-blur-md">
+              <Sparkles className="h-3.5 w-3.5 text-accent-text" />
+              Instant offline OCR
+            </span>
+          </div>
+        </div>
+
+        {/* Right Auth Card: MovingBorderFrame + clean error handling */}
+        <div className="lg:col-span-5">
+          <MovingBorderFrame className="mx-auto w-full max-w-md shadow-2xl" innerClassName="p-7 sm:p-8">
+            <form onSubmit={(e) => void submit(e)} className="space-y-4">
+              <div className="space-y-1">
+                <h2 className="font-display text-2xl font-semibold text-ink">
+                  {mode === 'signin' ? 'Welcome back' : 'Create your account'}
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  {mode === 'signin'
+                    ? 'Sign in to sync your encrypted vault across devices.'
+                    : 'Create an account to enable optional cloud backup & sync.'}
+                </p>
+              </div>
+
+              {mode === 'signup' ? (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-ink-2" htmlFor="gate-name">
+                    Name
+                  </label>
+                  <input
+                    id="gate-name"
+                    className="input"
+                    placeholder="Your name"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+              ) : null}
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-ink-2" htmlFor="gate-email">
+                  Email
+                </label>
+                <input
+                  id="gate-email"
+                  className="input"
+                  type="email"
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError(null);
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-ink-2" htmlFor="gate-password">
+                  Password
+                </label>
+                <input
+                  id="gate-password"
+                  className="input"
+                  type="password"
+                  placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter your password'}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError(null);
+                  }}
+                />
+              </div>
+
+              {error ? (
+                <div
+                  role="alert"
+                  className="space-y-1 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs text-danger"
+                >
+                  <p className="font-semibold">{error}</p>
+                  {isInvalidCreds ? (
+                    <p className="text-ink-2">
+                      New to Tallyo? Click{' '}
+                      <button
+                        type="button"
+                        className="underline decoration-accent/60 underline-offset-2 hover:text-accent-text"
+                        onClick={() => {
+                          setMode('signup');
+                          setError(null);
+                        }}
+                      >
+                        Create an account
+                      </button>{' '}
+                      or use guest mode below.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <HoverBorderGradient
+                type="submit"
+                disabled={submitting}
+                className="w-full"
+                innerClassName="flex w-full items-center justify-center gap-2 py-2.5 text-sm font-semibold text-ink"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>{mode === 'signin' ? 'Signing in...' : 'Creating account...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{mode === 'signin' ? 'Sign in' : 'Create account'}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </HoverBorderGradient>
+
+              <button
+                type="button"
+                disabled={submitting}
+                className="btn btn-secondary w-full"
+                onClick={() => {
+                  setMode(mode === 'signin' ? 'signup' : 'signin');
+                  setError(null);
+                }}
+              >
+                {mode === 'signin' ? 'Create an account' : 'Back to sign in'}
+              </button>
+
+              <div className="border-t border-line-subtle pt-3 text-center">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  className="text-xs font-semibold text-accent-text transition-opacity hover:opacity-85"
+                  onClick={() => void continueAsGuest()}
+                >
+                  Continue as guest · local data expires in 48 hours
+                </button>
+              </div>
+            </form>
+          </MovingBorderFrame>
         </div>
       </div>
     </div>
@@ -4272,12 +4435,12 @@ export function DesktopApp() {
                             type="button"
                             onClick={async () => {
                               try {
-                                await bridge.auth.signIn(authEmail, authPassword);
+                                await bridge.auth.signIn(authEmail.trim(), authPassword);
                                 await bridge.settings.set('access_mode', 'signed-in');
                                 await qc.invalidateQueries();
                                 setStatusBanner('Signed in.');
                               } catch (err) {
-                                reportError(err);
+                                reportError(new Error(formatAuthError(err)));
                               }
                             }}
                             className="btn btn-primary text-sm"
@@ -4288,12 +4451,12 @@ export function DesktopApp() {
                             type="button"
                             onClick={async () => {
                               try {
-                                await bridge.auth.signUp(authEmail, authPassword);
+                                await bridge.auth.signUp(authEmail.trim(), authPassword);
                                 await bridge.settings.set('access_mode', 'signed-in');
                                 await qc.invalidateQueries();
                                 setStatusBanner('Account created & signed in.');
                               } catch (err) {
-                                reportError(err);
+                                reportError(new Error(formatAuthError(err)));
                               }
                             }}
                             className="btn btn-secondary text-sm text-accent-text"
