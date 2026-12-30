@@ -13,6 +13,8 @@ import {
   Lock,
   Moon,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   PieChart,
   Plus,
   Settings,
@@ -273,7 +275,8 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
     }
     try {
       setSubmitting(true);
-      if (mode === 'signup') await props.bridge.auth.signUp(cleanEmail, password, name.trim() || undefined);
+      if (mode === 'signup')
+        await props.bridge.auth.signUp(cleanEmail, password, name.trim() || undefined);
       else await props.bridge.auth.signIn(cleanEmail, password);
       await props.bridge.settings.set('access_mode', 'signed-in');
       toast.success(mode === 'signup' ? 'Account created & signed in.' : 'Welcome back to Tallyo.');
@@ -296,9 +299,7 @@ function DesktopAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =
   };
 
   const isInvalidCreds =
-    mode === 'signin' &&
-    error !== null &&
-    /invalid email|unauthorized|401/i.test(error);
+    mode === 'signin' && error !== null && /invalid email|unauthorized|401/i.test(error);
 
   return (
     <div className="tallyo-dot-grid relative flex min-h-screen w-full flex-col overflow-x-hidden bg-base text-ink lg:h-screen lg:overflow-hidden">
@@ -913,6 +914,24 @@ export function DesktopApp() {
   };
 
   const effectiveThemeName: ThemeName = paletteLook === 'platinum' ? 'latte' : 'mocha';
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tallyo.sidebarCollapsed.v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('tallyo.sidebarCollapsed.v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const fontScaleClass =
     fontScale === 1.3
       ? 'font-scale-extra-large'
@@ -1789,23 +1808,40 @@ export function DesktopApp() {
   return (
     <div className={fontScaleClass}>
       <div className="flex h-screen min-h-0 overflow-hidden bg-base text-ink">
-        {/* Sidebar */}
+        {/* Collapsible Sidebar */}
         <aside
           aria-label="Primary Navigation"
-          className="tallyo-sidebar flex h-full w-64 shrink-0 flex-col overflow-hidden border-r border-line-subtle bg-surface p-5"
+          aria-hidden={sidebarCollapsed}
+          className={`tallyo-sidebar flex h-full shrink-0 flex-col overflow-hidden bg-surface transition-all duration-200 ${
+            sidebarCollapsed
+              ? 'pointer-events-none w-0 border-r-0 p-0 opacity-0'
+              : 'w-64 border-r border-line-subtle p-5 opacity-100'
+          }`}
         >
           <div className="mb-6 flex shrink-0 items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h1 className="font-display text-xl font-semibold text-accent-text">Tallyo</h1>
               <p className="text-xs text-ink-muted">Private Ledger</p>
             </div>
-            <span
-              data-testid="sync-status-badge"
-              title={syncSnap?.lastError ?? undefined}
-              className="pill pill-gold"
-            >
-              {syncBadgeLabel}
-            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span
+                data-testid="sync-status-badge"
+                title={syncSnap?.lastError ?? undefined}
+                className="pill pill-gold"
+              >
+                {syncBadgeLabel}
+              </span>
+              <button
+                type="button"
+                data-testid="sidebar-collapse-btn"
+                onClick={toggleSidebar}
+                aria-label="Minimize sidebar"
+                title="Minimize sidebar"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-line-subtle bg-raised text-ink-2 transition-colors hover:border-accent/40 hover:text-accent-text"
+              >
+                <PanelLeftClose className="size-3.5" />
+              </button>
+            </div>
           </div>
 
           <HoverBorderGradient
@@ -1943,12 +1979,26 @@ export function DesktopApp() {
         {/* Main content with quiet champagne-gold ambient Spotlight + micro-dot grid */}
         <main className="tallyo-dot-grid relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden pb-24">
           <SpotlightBeam />
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              data-testid="sidebar-expand-btn"
+              onClick={toggleSidebar}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="fixed left-4 top-4 z-30 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface/85 text-ink-2 shadow-lg backdrop-blur-md transition-colors hover:border-accent/50 hover:text-accent-text"
+            >
+              <PanelLeftOpen className="size-4" />
+            </button>
+          ) : null}
           <motion.div
             key={currentPrimaryTab}
             initial={{ opacity: 0.7, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="relative z-10 mx-auto w-full max-w-[1440px] px-8 py-7"
+            className={`relative z-10 mx-auto w-full max-w-[1440px] py-7 transition-[padding] duration-200 ${
+              sidebarCollapsed ? 'pl-16 pr-8' : 'px-8'
+            }`}
           >
             {statusBanner ? (
               <div
@@ -2041,12 +2091,12 @@ export function DesktopApp() {
                   </div>
                 ) : null}
 
-                {/* Hero Bento Grid: MovingBorder Safe to Spend + NumberTicker Income/Spend + Savings Ring */}
-                <div className="grid gap-4 md:grid-cols-4">
-                  <MovingBorderFrame className="md:col-span-2 shadow-card">
+                {/* Hero Bento Grid: MovingBorder Safe to Spend + SpeedCounter Income/Spend + Savings Ring */}
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-12">
+                  <MovingBorderFrame className="min-w-0 md:col-span-2 xl:col-span-4 shadow-card">
                     <div className="flex h-full flex-col justify-between">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="kpi-label">Safe to Spend Today</div>
                           <div className="kpi-value mt-2 text-accent-text">
                             <NumberTicker
@@ -2061,7 +2111,7 @@ export function DesktopApp() {
                           onClick={() =>
                             navigateToDestination({ tab: 'budgets', planView: 'forecast' })
                           }
-                          className="pill pill-gold cursor-pointer"
+                          className="pill pill-gold shrink-0 cursor-pointer"
                         >
                           See Forecast
                         </button>
@@ -2082,7 +2132,10 @@ export function DesktopApp() {
                       </div>
                     </div>
                   </MovingBorderFrame>
-                  <CardSpotlight glowColor="color-mix(in srgb, var(--positive) 16%, transparent)">
+                  <CardSpotlight
+                    className="min-w-0 xl:col-span-4"
+                    glowColor="color-mix(in srgb, var(--positive) 16%, transparent)"
+                  >
                     <div className="kpi-label">Month Income</div>
                     <div className="kpi-value mt-2 text-positive">
                       <NumberTicker
@@ -2094,7 +2147,7 @@ export function DesktopApp() {
                     </div>
                     <div className="mt-3 text-xs text-ink-muted">Total inflows this month</div>
                   </CardSpotlight>
-                  <CardSpotlight>
+                  <CardSpotlight className="min-w-0 xl:col-span-4">
                     <div className="kpi-label">Month Spend</div>
                     <div className="kpi-value mt-2 text-ink">
                       <NumberTicker
@@ -4020,26 +4073,6 @@ export function DesktopApp() {
                       </div>
                     ) : null}
 
-                    {dismissedAnomalyKeys.length > 0 ? (
-                      <div className="flex items-center justify-between rounded-lg border border-line-subtle bg-raised px-3 py-2 text-xs text-ink-muted">
-                        <span>
-                          {dismissedAnomalyKeys.length} dismissed alert(s) hidden as confirmed
-                          valid.
-                        </span>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await bridge.settings.set('dismissed_anomaly_keys', '[]');
-                            await qc.invalidateQueries({ queryKey: ['settings'] });
-                            setStatusBanner('Restored dismissed alerts.');
-                          }}
-                          className="font-medium text-accent-text hover:underline"
-                        >
-                          Restore Dismissed
-                        </button>
-                      </div>
-                    ) : null}
-
                     <SubscriptionManagerPanel
                       detections={visibleAnomalies?.subscriptions ?? []}
                       plans={parseSubscriptionPlansJson(settingsQuery.data?.subscription_plans)}
@@ -4755,17 +4788,77 @@ export function DesktopApp() {
           </motion.div>
 
           {/* Aceternity FloatingDock quick navigation bar */}
-          <div className="pointer-events-none fixed bottom-5 left-64 right-0 z-30 flex justify-center">
+          <div
+            className={`pointer-events-none fixed bottom-5 right-0 z-30 flex justify-center transition-all duration-200 ${
+              sidebarCollapsed ? 'left-0' : 'left-64'
+            }`}
+          >
             <FloatingDock
               items={
                 [
-                  { id: 'dock-home', title: 'Home', icon: <Home className="size-4" />, active: currentPrimaryTab === 'dashboard', onClick: () => navigateToDestination({ tab: 'dashboard' }) },
-                  { id: 'dock-activity', title: 'Activity', icon: <Activity className="size-4" />, active: currentPrimaryTab === 'transactions', onClick: () => navigateToDestination({ tab: 'transactions' }) },
-                  { id: 'dock-add', title: 'Quick Add (Ctrl+N)', icon: <Plus className="size-5 text-accent-text" />, onClick: openAddModal },
-                  { id: 'dock-plan', title: 'Plan & Budgets', icon: <PieChart className="size-4" />, active: currentPrimaryTab === 'budgets', onClick: () => navigateToDestination({ tab: 'budgets' }) },
-                  { id: 'dock-insights', title: 'Insights', icon: <Sparkles className="size-4" />, active: currentPrimaryTab === 'insights', onClick: () => navigateToDestination({ tab: 'insights' }) },
-                  { id: 'dock-privacy', title: hideAmounts ? 'Show Amounts' : 'Privacy Blur', icon: hideAmounts ? <Eye className="size-4" /> : <EyeOff className="size-4" />, onClick: () => setHideAmounts((p) => !p) },
-                  { id: 'dock-palette', title: 'Command Palette (Ctrl+K)', icon: <Command className="size-4" />, onClick: () => setCommandPaletteOpen(true) },
+                  {
+                    id: 'dock-sidebar',
+                    title: sidebarCollapsed ? 'Expand Sidebar' : 'Minimize Sidebar',
+                    icon: sidebarCollapsed ? (
+                      <PanelLeftOpen className="size-4" />
+                    ) : (
+                      <PanelLeftClose className="size-4" />
+                    ),
+                    onClick: toggleSidebar,
+                  },
+                  {
+                    id: 'dock-home',
+                    title: 'Home',
+                    icon: <Home className="size-4" />,
+                    active: currentPrimaryTab === 'dashboard',
+                    onClick: () => navigateToDestination({ tab: 'dashboard' }),
+                  },
+                  {
+                    id: 'dock-activity',
+                    title: 'Activity',
+                    icon: <Activity className="size-4" />,
+                    active: currentPrimaryTab === 'transactions',
+                    onClick: () => navigateToDestination({ tab: 'transactions' }),
+                  },
+                  {
+                    id: 'dock-add',
+                    title: 'Quick Add (Ctrl+N)',
+                    icon: <Plus className="size-5 text-accent-text" />,
+                    onClick: openAddModal,
+                  },
+                  {
+                    id: 'dock-plan',
+                    title: 'Plan & Budgets',
+                    icon: <PieChart className="size-4" />,
+                    active: currentPrimaryTab === 'budgets',
+                    onClick: () => navigateToDestination({ tab: 'budgets' }),
+                  },
+                  {
+                    id: 'dock-insights',
+                    title: 'Insights',
+                    icon: <Sparkles className="size-4" />,
+                    active: currentPrimaryTab === 'insights',
+                    onClick: () => navigateToDestination({ tab: 'insights' }),
+                  },
+                  {
+                    id: 'dock-settings',
+                    title: 'Settings',
+                    icon: <Settings className="size-4" />,
+                    active: currentPrimaryTab === 'settings',
+                    onClick: () => navigateToDestination({ tab: 'settings' }),
+                  },
+                  {
+                    id: 'dock-privacy',
+                    title: hideAmounts ? 'Show Amounts' : 'Privacy Blur',
+                    icon: hideAmounts ? <Eye className="size-4" /> : <EyeOff className="size-4" />,
+                    onClick: () => setHideAmounts((p) => !p),
+                  },
+                  {
+                    id: 'dock-palette',
+                    title: 'Command Palette (Ctrl+K)',
+                    icon: <Command className="size-4" />,
+                    onClick: () => setCommandPaletteOpen(true),
+                  },
                 ] satisfies DockItem[]
               }
             />

@@ -314,9 +314,9 @@
 
   .kpi-value {
     font-family: var(--font-display);
-    font-size: 32px;
+    font-size: clamp(20px, 1.85vw, 30px);
     font-weight: 600;
-    line-height: 1.1;
+    line-height: 1.15;
     color: var(--text);
     font-variant-numeric: tabular-nums lining-nums;
   }

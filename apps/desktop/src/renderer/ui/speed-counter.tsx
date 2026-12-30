@@ -11,26 +11,26 @@ interface SpeedCounterProps {
 }
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const CELL_EM = 1.2;
 
 function SpeedDigit({ digit, index, className }: { digit: number; index: number; className?: string }) {
   return (
     <span
-      className={cn(
-        'relative inline-flex h-[1.15em] w-[0.62em] overflow-hidden align-baseline leading-[1.15em]',
-        className,
-      )}
+      className={cn('relative inline-block w-[0.58em] overflow-hidden align-middle', className)}
       style={{
+        height: `${CELL_EM}em`,
         maskImage:
-          'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)',
+          'linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%)',
         WebkitMaskImage:
-          'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)',
+          'linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%)',
       }}
       aria-hidden="true"
     >
       <motion.span
-        className="flex flex-col will-change-transform"
+        className="absolute inset-x-0 top-0 flex flex-col will-change-transform"
+        style={{ height: `${DIGITS.length * CELL_EM}em` }}
         initial={false}
-        animate={{ y: `-${digit * 10}%` }}
+        animate={{ y: `${-digit * 10}%` }}
         transition={{
           type: 'spring',
           stiffness: 260,
@@ -40,7 +40,11 @@ function SpeedDigit({ digit, index, className }: { digit: number; index: number;
         }}
       >
         {DIGITS.map((d) => (
-          <span key={d} className="flex h-[1.15em] items-center justify-center leading-[1.15em]">
+          <span
+            key={d}
+            className="flex w-full shrink-0 items-center justify-center leading-none"
+            style={{ height: `${CELL_EM}em` }}
+          >
             {d}
           </span>
         ))}
@@ -75,7 +79,7 @@ export function SpeedCounter({
 
   return (
     <span
-      className={cn('num privacy-clear inline-flex items-baseline whitespace-nowrap', className)}
+      className={cn('num privacy-clear inline-flex max-w-full items-center whitespace-nowrap', className)}
       aria-label={fullText}
     >
       <span className="sr-only">{fullText}</span>
@@ -95,7 +99,8 @@ export function SpeedCounter({
         return (
           <span
             key={`c-${fullText.length - idx}-${char}`}
-            className="inline-block leading-[1.15em]"
+            className="inline-flex items-center leading-none"
+            style={{ height: `${CELL_EM}em` }}
             aria-hidden="true"
           >
             {char}

@@ -187,33 +187,177 @@ export function UnderstandActPanel({
         ) : null}
       </div>
 
-      <div className="card space-y-3" aria-label="Spending Trends">
-        <h3 className="font-semibold text-ink">Spending Trends</h3>
-        <div className="text-xs text-ink-2">
-          Current no-spend streak: <strong>{trends.noSpendStreakDays} days</strong>
-        </div>
-        <div className="grid gap-3 md:grid-cols-2">
+      <div className="card space-y-5" aria-label="Spending Trends">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="mb-1 text-xs font-semibold text-ink-muted">Spend by weekday</div>
-            {trends.weekdayPattern.map((item) => (
-              <div key={item.day} className="flex justify-between text-xs text-ink-2">
-                <span>{item.day}</span>
-                <span className="num">{formatMoney(item.spentMinor)}</span>
-              </div>
-            ))}
+            <h3 className="font-semibold text-ink">Spending Trends</h3>
+            <p className="text-xs text-ink-muted">
+              Weekday cadence and 6-month category breakdown.
+            </p>
           </div>
-          <div>
-            <div className="mb-1 text-xs font-semibold text-ink-muted">
-              Category · {trends.months.join(' / ')}
+          <span className="pill pill-gold">
+            No-spend streak: {trends.noSpendStreakDays}{' '}
+            {trends.noSpendStreakDays === 1 ? 'day' : 'days'}
+          </span>
+        </div>
+
+        <div className="grid gap-6 xl:grid-cols-12">
+          {/* Spend by weekday with visual bars */}
+          <div className="space-y-3 xl:col-span-5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              Spend by weekday
             </div>
-            {trends.categorySeries.slice(0, 6).map((item) => (
-              <div key={item.categoryId} className="flex justify-between gap-2 text-xs text-ink-2">
-                <span>{item.categoryName}</span>
-                <span className="num text-right">
-                  {item.monthlyMinor.map((amount) => formatMoney(amount)).join(' / ')}
-                </span>
-              </div>
-            ))}
+            {(() => {
+              const maxDay = Math.max(
+                1,
+                ...trends.weekdayPattern.map((item) => item.spentMinor),
+              );
+              return (
+                <div className="space-y-2.5">
+                  {trends.weekdayPattern.map((item) => {
+                    const pct = Math.max(
+                      item.spentMinor > 0 ? 4 : 0,
+                      Math.round((item.spentMinor / maxDay) * 100),
+                    );
+                    const isPeak = item.spentMinor > 0 && item.spentMinor === maxDay;
+                    return (
+                      <div key={item.day} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className={isPeak ? 'font-semibold text-accent-text' : 'text-ink-2'}>
+                            {item.day}
+                          </span>
+                          <span
+                            className={`num ${isPeak ? 'font-semibold text-accent-text' : 'text-ink'}`}
+                          >
+                            {formatMoney(item.spentMinor)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-raised">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              isPeak ? 'bg-accent' : 'bg-accent/45'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* 6-month category matrix table */}
+          <div className="min-w-0 space-y-3 xl:col-span-7">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Category Breakdown (6 Months)
+              </span>
+              <span className="text-[11px] text-ink-muted">Sorted by total spend</span>
+            </div>
+            {(() => {
+              const SHORT_MONTHS = [
+                'Jan',
+                'Feb',
+                'Mar',
+                'Apr',
+                'May',
+                'Jun',
+                'Jul',
+                'Aug',
+                'Sep',
+                'Oct',
+                'Nov',
+                'Dec',
+              ];
+              const monthLabels = trends.months.map((m) => {
+                const idx = Number(m.split('-')[1]) - 1;
+                return SHORT_MONTHS[idx] ?? m;
+              });
+              const rows = [...trends.categorySeries]
+                .map((item) => ({
+                  ...item,
+                  totalMinor: item.monthlyMinor.reduce((acc, v) => acc + v, 0),
+                }))
+                .sort((a, b) => b.totalMinor - a.totalMinor)
+                .slice(0, 8);
+              const maxTotal = Math.max(1, ...rows.map((r) => r.totalMinor));
+
+              return (
+                <div className="overflow-x-auto rounded-xl border border-line-subtle bg-raised/40">
+                  <table className="w-full border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-line-subtle text-[11px] uppercase tracking-wider text-ink-muted">
+                        <th className="py-2.5 pl-3 pr-2 text-left font-medium">Category</th>
+                        {monthLabels.map((lbl, idx) => (
+                          <th
+                            key={`${trends.months[idx]}-${idx}`}
+                            className="px-2 py-2.5 text-right font-medium"
+                          >
+                            {lbl}
+                          </th>
+                        ))}
+                        <th className="py-2.5 pl-2 pr-3 text-right font-semibold text-accent-text">
+                          Total
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line-subtle/60">
+                      {rows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={monthLabels.length + 2}
+                            className="px-3 py-6 text-center text-ink-muted"
+                          >
+                            No category spending recorded in this period.
+                          </td>
+                        </tr>
+                      ) : (
+                        rows.map((item) => {
+                          const sharePct = Math.round((item.totalMinor / maxTotal) * 100);
+                          return (
+                            <tr
+                              key={item.categoryId}
+                              className="transition-colors hover:bg-hover/40"
+                            >
+                              <td className="min-w-[140px] py-2.5 pl-3 pr-2">
+                                <div className="font-medium text-ink">{item.categoryName}</div>
+                                {item.totalMinor > 0 ? (
+                                  <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-base/70">
+                                    <div
+                                      className="h-full rounded-full bg-positive/80"
+                                      style={{ width: `${Math.max(4, sharePct)}%` }}
+                                    />
+                                  </div>
+                                ) : null}
+                              </td>
+                              {item.monthlyMinor.map((amount, idx) => (
+                                <td
+                                  key={`${item.categoryId}-${idx}`}
+                                  className={`num whitespace-nowrap px-2 py-2.5 text-right ${
+                                    amount > 0 ? 'font-medium text-ink-2' : 'text-ink-muted/45'
+                                  }`}
+                                >
+                                  {amount > 0 ? formatMoney(amount) : '—'}
+                                </td>
+                              ))}
+                              <td
+                                className={`num whitespace-nowrap py-2.5 pl-2 pr-3 text-right font-semibold ${
+                                  item.totalMinor > 0 ? 'text-accent-text' : 'text-ink-muted/45'
+                                }`}
+                              >
+                                {item.totalMinor > 0 ? formatMoney(item.totalMinor) : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>
