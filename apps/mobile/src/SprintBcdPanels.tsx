@@ -680,24 +680,175 @@ export function MobileUnderstandActSection(props: {
           { backgroundColor: props.palette.surface, borderColor: props.palette.border },
         ]}
       >
-        <Text style={{ color: props.palette.text, fontWeight: '700', marginBottom: 4 }}>
-          Spending Trends
-        </Text>
-        <Text style={{ color: props.palette.textMuted, fontSize: 12, marginBottom: 6 }}>
-          No-spend streak: {trends.noSpendStreakDays} days
-        </Text>
-        {trends.categorySeries.slice(0, 4).map((item) => (
-          <Text key={item.categoryId} style={{ color: props.palette.text, fontSize: 12 }}>
-            {item.categoryName}:{' '}
-            {item.monthlyMinor.map((amount) => formatMoney(amount)).join(' / ')}
+        <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+          <Text style={{ color: props.palette.text, fontWeight: '700', fontSize: 15 }}>
+            Spending Trends
           </Text>
-        ))}
-        <Text style={{ color: props.palette.textMuted, fontSize: 12, marginTop: 6 }}>
-          By weekday:{' '}
-          {trends.weekdayPattern
-            .map((item) => `${item.day.slice(0, 3)} ${formatMoney(item.spentMinor)}`)
-            .join(' · ')}
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: props.palette.primary,
+              backgroundColor: props.palette.surfaceMuted,
+            }}
+          >
+            <Text style={{ color: props.palette.primary, fontSize: 11, fontWeight: '700' }}>
+              No-spend streak: {trends.noSpendStreakDays}{' '}
+              {trends.noSpendStreakDays === 1 ? 'day' : 'days'}
+            </Text>
+          </View>
+        </View>
+
+        <Text
+          style={{
+            color: props.palette.textMuted,
+            fontSize: 11,
+            fontWeight: '700',
+            textTransform: 'uppercase',
+            marginBottom: 6,
+          }}
+        >
+          Spend by weekday
         </Text>
+        {(() => {
+          const maxDay = Math.max(1, ...trends.weekdayPattern.map((d) => d.spentMinor));
+          return (
+            <View style={{ gap: 6, marginBottom: 14 }}>
+              {trends.weekdayPattern.map((item) => {
+                const pct = Math.max(
+                  item.spentMinor > 0 ? 4 : 0,
+                  Math.round((item.spentMinor / maxDay) * 100),
+                );
+                const isPeak = item.spentMinor > 0 && item.spentMinor === maxDay;
+                return (
+                  <View key={item.day} style={{ gap: 3 }}>
+                    <View style={styles.rowBetween}>
+                      <Text
+                        style={{
+                          color: isPeak ? props.palette.primary : props.palette.text,
+                          fontSize: 12,
+                          fontWeight: isPeak ? '700' : '500',
+                        }}
+                      >
+                        {item.day}
+                      </Text>
+                      <Text
+                        style={{
+                          color: isPeak ? props.palette.primary : props.palette.textMuted,
+                          fontSize: 12,
+                          fontWeight: isPeak ? '700' : '500',
+                        }}
+                      >
+                        {formatMoney(item.spentMinor)}
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        height: 6,
+                        borderRadius: 999,
+                        backgroundColor: props.palette.surfaceMuted,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <View
+                        style={{
+                          height: '100%',
+                          width: `${pct}%`,
+                          borderRadius: 999,
+                          backgroundColor: props.palette.primary,
+                          opacity: isPeak ? 1 : 0.45,
+                        }}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })()}
+
+        <Text
+          style={{
+            color: props.palette.textMuted,
+            fontSize: 11,
+            fontWeight: '700',
+            textTransform: 'uppercase',
+            marginBottom: 6,
+          }}
+        >
+          Category Breakdown (6 Months)
+        </Text>
+        {(() => {
+          const rows = [...trends.categorySeries]
+            .map((item) => ({
+              ...item,
+              totalMinor: item.monthlyMinor.reduce((acc, v) => acc + v, 0),
+              latestMinor: item.monthlyMinor[item.monthlyMinor.length - 1] ?? 0,
+            }))
+            .sort((a, b) => b.totalMinor - a.totalMinor)
+            .slice(0, 6);
+          const maxTotal = Math.max(1, ...rows.map((r) => r.totalMinor));
+          return (
+            <View style={{ gap: 8 }}>
+              {rows.map((item) => {
+                const sharePct = Math.round((item.totalMinor / maxTotal) * 100);
+                return (
+                  <View
+                    key={item.categoryId}
+                    style={{
+                      paddingVertical: 6,
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      backgroundColor: props.palette.surfaceMuted,
+                      gap: 4,
+                    }}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={{ color: props.palette.text, fontSize: 12, fontWeight: '600' }}>
+                        {item.categoryName}
+                      </Text>
+                      <Text
+                        style={{
+                          color: item.totalMinor > 0 ? props.palette.primary : props.palette.textMuted,
+                          fontSize: 12,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {item.totalMinor > 0 ? formatMoney(item.totalMinor) : '—'}
+                      </Text>
+                    </View>
+                    {item.totalMinor > 0 ? (
+                      <>
+                        <View
+                          style={{
+                            height: 4,
+                            borderRadius: 999,
+                            backgroundColor: props.palette.border,
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <View
+                            style={{
+                              height: '100%',
+                              width: `${Math.max(4, sharePct)}%`,
+                              borderRadius: 999,
+                              backgroundColor: props.palette.income,
+                            }}
+                          />
+                        </View>
+                        <Text style={{ color: props.palette.textMuted, fontSize: 11 }}>
+                          This month: {formatMoney(item.latestMinor)}
+                        </Text>
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })()}
       </View>
 
       <View

@@ -89,6 +89,33 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+async function extractMobileApiError(response: Response, fallback: string): Promise<string> {
+  try {
+    const raw = await response.text();
+    if (raw && raw.length <= 4096) {
+      const parsed = JSON.parse(raw) as { error?: { message?: string }; message?: string };
+      const msg = parsed?.error?.message ?? parsed?.message;
+      if (typeof msg === 'string' && msg.trim()) return msg.trim();
+    }
+  } catch {
+    // Fall through to status-based fallback below.
+  }
+  if (response.status === 401) return 'Invalid email or password.';
+  if (response.status === 403) return 'Access denied for this account.';
+  if (response.status >= 500) {
+    return 'The Tallyo server is temporarily unavailable. Please try again.';
+  }
+  return fallback;
+}
+
+async function performMobileFetch(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new Error('Cannot reach the Tallyo server. Check your internet connection and try again.');
+  }
+}
+
 /** Create the Mobile TallyoClientBridge backed by any TallyoSqliteConnection (expo-sqlite or node:sqlite). */
 export async function createMobileBridge(options: {
   connection: TallyoSqliteConnection;
@@ -595,10 +622,12 @@ export async function createMobileBridge(options: {
       listDevices: async () => {
         const token = await getToken();
         if (!token) return [];
-        const res = await fetch(`${baseUrl}/api/devices`, {
+        const res = await performMobileFetch(`${baseUrl}/api/devices`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (!res.ok) throw new Error(`Failed to fetch devices (${res.status})`);
+        if (!res.ok) {
+          throw new Error(await extractMobileApiError(res, `Failed to fetch devices (${res.status}).`));
+        }
         const data = (await res.json()) as {
           devices: {
             id: string;
@@ -613,7 +642,7 @@ export async function createMobileBridge(options: {
       renameDevice: async (targetDeviceId, name) => {
         const token = await getToken();
         if (!token) throw new Error('Sign in required to rename a device');
-        const res = await fetch(`${baseUrl}/api/devices`, {
+        const res = await performMobileFetch(`${baseUrl}/api/devices`, {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -621,19 +650,23 @@ export async function createMobileBridge(options: {
           },
           body: JSON.stringify({ deviceId: targetDeviceId, name }),
         });
-        if (!res.ok) throw new Error(`Failed to rename device (${res.status})`);
+        if (!res.ok) {
+          throw new Error(await extractMobileApiError(res, `Failed to rename device (${res.status}).`));
+        }
       },
       revokeDevice: async (targetDeviceId) => {
         const token = await getToken();
         if (!token) throw new Error('Sign in required to revoke a device');
-        const res = await fetch(
+        const res = await performMobileFetch(
           `${baseUrl}/api/devices?deviceId=${encodeURIComponent(targetDeviceId)}`,
           {
             method: 'DELETE',
             headers: { Authorization: `Bearer ${token}` },
           },
         );
-        if (!res.ok) throw new Error(`Failed to revoke device (${res.status})`);
+        if (!res.ok) {
+          throw new Error(await extractMobileApiError(res, `Failed to revoke device (${res.status}).`));
+        }
       },
       signOutEverywhere: async () => {
         const token = await getToken();
@@ -647,13 +680,21 @@ export async function createMobileBridge(options: {
         await storage.remove(AUTH_EMAIL_KEY);
       },
       signUp: async (email, password, name) => {
-        const res = await fetch(`${baseUrl}/api/auth/sign-up`, {
+        const cleanEmail = email.trim();
+        const cleanName = name?.trim() || undefined;
+        if (!cleanEmail || !password) {
+          throw new Error('Please enter both your email and password.');
+        }
+        if (password.length < 8) {
+          throw new Error('Password must be at least 8 characters.');
+        }
+        const res = await performMobileFetch(`${baseUrl}/api/auth/sign-up`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password, name }),
+          body: JSON.stringify({ email: cleanEmail, password, name: cleanName }),
         });
         if (!res.ok) {
-          throw new Error(`Sign up failed (${res.status}).`);
+          throw new Error(await extractMobileApiError(res, `Sign up failed (${res.status}).`));
         }
         const data = (await res.json()) as { token: string; user: { email: string } };
         await storage.set(AUTH_TOKEN_KEY, data.token);
@@ -669,13 +710,17 @@ export async function createMobileBridge(options: {
         return { email: data.user.email };
       },
       signIn: async (email, password) => {
-        const res = await fetch(`${baseUrl}/api/auth/sign-in`, {
+        const cleanEmail = email.trim();
+        if (!cleanEmail || !password) {
+          throw new Error('Please enter both your email and password.');
+        }
+        const res = await performMobileFetch(`${baseUrl}/api/auth/sign-in`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email: cleanEmail, password }),
         });
         if (!res.ok) {
-          throw new Error(`Sign in failed (${res.status}).`);
+          throw new Error(await extractMobileApiError(res, `Sign in failed (${res.status}).`));
         }
         const data = (await res.json()) as { token: string; user: { email: string } };
         await storage.set(AUTH_TOKEN_KEY, data.token);
@@ -700,6 +745,52 @@ export async function createMobileBridge(options: {
         }
         await storage.remove(AUTH_TOKEN_KEY);
         await storage.remove(AUTH_EMAIL_KEY);
+      },
+      requestPasswordReset: async (email) => {
+        const cleanEmail = email.trim();
+        if (!cleanEmail) {
+          throw new Error('Please enter your account email address.');
+        }
+        const res = await performMobileFetch(`${baseUrl}/api/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail }),
+        });
+        if (!res.ok) {
+          throw new Error(
+            await extractMobileApiError(res, `Password reset request failed (${res.status}).`),
+          );
+        }
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        return {
+          message:
+            data.message ??
+            'If an account exists for that email, a password reset link and token have been sent.',
+        };
+      },
+      resetPassword: async (token, newPassword) => {
+        const cleanToken = token.trim();
+        if (!cleanToken) {
+          throw new Error('Please enter the reset token from your email.');
+        }
+        if (newPassword.length < 8) {
+          throw new Error('New password must be at least 8 characters.');
+        }
+        const res = await performMobileFetch(`${baseUrl}/api/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: cleanToken, newPassword }),
+        });
+        if (!res.ok) {
+          throw new Error(
+            await extractMobileApiError(res, `Password reset failed (${res.status}).`),
+          );
+        }
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        return {
+          message:
+            data.message ?? 'Password updated. You can now sign in with your new password.',
+        };
       },
       createPairingCode: async (oneTimeCode) => {
         const res = await createPairingPayload({

@@ -158,23 +158,116 @@ function useSystemInsets() {
   return { ...insets, top };
 }
 
+function formatMobileError(err: unknown, fallback = 'Unable to continue'): string {
+  const raw = err instanceof Error ? err.message : fallback;
+  if (/fetch failed|failed to fetch|network request failed|econnrefused|enotfound/i.test(raw)) {
+    return 'Cannot reach the Tallyo server. Check your internet connection and try again.';
+  }
+  return raw.trim() || fallback;
+}
+
 function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () => void }) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetToken, setResetToken] = useState('');
   const [name, setName] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const switchMode = (next: 'signin' | 'signup' | 'forgot' | 'reset') => {
+    setMode(next);
+    setError(null);
+    setInfo(null);
+  };
+
   const submit = async () => {
+    const cleanEmail = email.trim();
+    setError(null);
+    setInfo(null);
+
+    if (mode === 'forgot') {
+      if (!cleanEmail) {
+        setError('Please enter your account email address.');
+        return;
+      }
+      if (!props.bridge.auth.requestPasswordReset) {
+        setError('Password reset is not available in this build.');
+        return;
+      }
+      try {
+        setSubmitting(true);
+        const res = await props.bridge.auth.requestPasswordReset(cleanEmail);
+        setInfo(res.message);
+      } catch (err) {
+        setError(formatMobileError(err, 'Could not request a password reset.'));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (mode === 'reset') {
+      const cleanToken = resetToken.trim();
+      if (!cleanToken) {
+        setError('Please paste the reset token from your email.');
+        return;
+      }
+      if (password.length < 8) {
+        setError('New password must be at least 8 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+      if (!props.bridge.auth.resetPassword) {
+        setError('Password reset is not available in this build.');
+        return;
+      }
+      try {
+        setSubmitting(true);
+        const res = await props.bridge.auth.resetPassword(cleanToken, password);
+        setPassword('');
+        setConfirmPassword('');
+        setResetToken('');
+        setMode('signin');
+        setInfo(res.message);
+      } catch (err) {
+        setError(formatMobileError(err, 'Invalid or expired reset token.'));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (!cleanEmail || !password) {
+      setError('Please enter both your email and password.');
+      return;
+    }
+    if (mode === 'signup' && password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+
     try {
-      setError(null);
-      if (mode === 'signup') await props.bridge.auth.signUp(email, password, name);
-      else await props.bridge.auth.signIn(email, password);
+      setSubmitting(true);
+      if (mode === 'signup') {
+        await props.bridge.auth.signUp(cleanEmail, password, name.trim() || undefined);
+      } else {
+        await props.bridge.auth.signIn(cleanEmail, password);
+      }
       await props.bridge.settings.set('access_mode', 'signed-in');
       props.onComplete();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to continue');
+      setError(formatMobileError(err));
+    } finally {
+      setSubmitting(false);
     }
   };
+
   const guest = async () => {
     const startedAt = Date.now();
     await props.bridge.settings.set('guest_started_at', String(startedAt));
@@ -182,84 +275,227 @@ function MobileAccessGate(props: { bridge: TallyoClientBridge; onComplete: () =>
     await props.bridge.settings.set('access_mode', 'guest');
     props.onComplete();
   };
+
   return (
     <SafeAreaView
       edges={['top', 'bottom', 'left', 'right']}
-      style={{ flex: 1, backgroundColor: '#1a120e', padding: 24, justifyContent: 'center' }}
+      style={{ flex: 1, backgroundColor: '#0a0d10', padding: 24, justifyContent: 'center' }}
     >
       <StatusBar barStyle="light-content" />
-      <Text style={{ color: '#d4af6a', fontSize: 34, fontWeight: '800' }}>Tallyo</Text>
-      <Text style={{ color: '#f4eadb', fontSize: 22, fontWeight: '700', marginTop: 12 }}>
-        A calmer way to understand your money.
+      <Text style={{ color: '#e5c07b', fontSize: 34, fontWeight: '800' }}>Tallyo</Text>
+      <Text style={{ color: '#f3f5f8', fontSize: 22, fontWeight: '700', marginTop: 10 }}>
+        A calmer way to master your money.
+      </Text>
+      <Text style={{ color: '#7f8b9c', fontSize: 13, marginTop: 6 }}>
+        Private local-first vault · Sync only when you choose
       </Text>
       <View
         style={{
-          backgroundColor: '#241812',
+          backgroundColor: '#11161c',
+          borderWidth: 1,
+          borderColor: '#2a3545',
           borderRadius: 20,
           padding: 20,
-          marginTop: 28,
+          marginTop: 24,
           gap: 10,
         }}
       >
+        <Text style={{ color: '#f3f5f8', fontSize: 18, fontWeight: '700', marginBottom: 2 }}>
+          {mode === 'signin'
+            ? 'Welcome back'
+            : mode === 'signup'
+              ? 'Create your account'
+              : mode === 'forgot'
+                ? 'Reset your password'
+                : 'Set a new password'}
+        </Text>
+
         {mode === 'signup' ? (
           <TextInput
             placeholder="Name"
-            placeholderTextColor="#9c8872"
+            placeholderTextColor="#7f8b9c"
             value={name}
             onChangeText={setName}
             style={{
               borderWidth: 1,
-              borderColor: '#4a362a',
-              borderRadius: 8,
+              borderColor: '#2a3545',
+              backgroundColor: '#171e27',
+              borderRadius: 10,
               padding: 12,
-              color: '#f4eadb',
+              color: '#f3f5f8',
             }}
           />
         ) : null}
-        <TextInput
-          placeholder="Email"
-          placeholderTextColor="#9c8872"
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          style={{
-            borderWidth: 1,
-            borderColor: '#4a362a',
-            borderRadius: 8,
-            padding: 12,
-            color: '#f4eadb',
-          }}
-        />
-        <TextInput
-          placeholder="Password"
-          placeholderTextColor="#9c8872"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          style={{
-            borderWidth: 1,
-            borderColor: '#4a362a',
-            borderRadius: 8,
-            padding: 12,
-            color: '#f4eadb',
-          }}
-        />
-        {error ? <Text style={{ color: '#d0584b' }}>{error}</Text> : null}
+
+        {mode !== 'reset' ? (
+          <TextInput
+            placeholder="Email"
+            placeholderTextColor="#7f8b9c"
+            value={email}
+            onChangeText={(t) => {
+              setEmail(t);
+              if (error) setError(null);
+            }}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            style={{
+              borderWidth: 1,
+              borderColor: '#2a3545',
+              backgroundColor: '#171e27',
+              borderRadius: 10,
+              padding: 12,
+              color: '#f3f5f8',
+            }}
+          />
+        ) : (
+          <TextInput
+            placeholder="Paste reset token from email"
+            placeholderTextColor="#7f8b9c"
+            value={resetToken}
+            onChangeText={(t) => {
+              setResetToken(t);
+              if (error) setError(null);
+            }}
+            autoCapitalize="none"
+            style={{
+              borderWidth: 1,
+              borderColor: '#2a3545',
+              backgroundColor: '#171e27',
+              borderRadius: 10,
+              padding: 12,
+              color: '#ebd094',
+            }}
+          />
+        )}
+
+        {mode !== 'forgot' ? (
+          <TextInput
+            placeholder={
+              mode === 'signin' ? 'Password' : 'Password (at least 8 characters)'
+            }
+            placeholderTextColor="#7f8b9c"
+            value={password}
+            onChangeText={(t) => {
+              setPassword(t);
+              if (error) setError(null);
+            }}
+            secureTextEntry
+            style={{
+              borderWidth: 1,
+              borderColor: '#2a3545',
+              backgroundColor: '#171e27',
+              borderRadius: 10,
+              padding: 12,
+              color: '#f3f5f8',
+            }}
+          />
+        ) : null}
+
+        {mode === 'reset' ? (
+          <TextInput
+            placeholder="Confirm new password"
+            placeholderTextColor="#7f8b9c"
+            value={confirmPassword}
+            onChangeText={(t) => {
+              setConfirmPassword(t);
+              if (error) setError(null);
+            }}
+            secureTextEntry
+            style={{
+              borderWidth: 1,
+              borderColor: '#2a3545',
+              backgroundColor: '#171e27',
+              borderRadius: 10,
+              padding: 12,
+              color: '#f3f5f8',
+            }}
+          />
+        ) : null}
+
+        {mode === 'signin' ? (
+          <Pressable onPress={() => switchMode('forgot')} style={{ alignSelf: 'flex-end' }}>
+            <Text style={{ color: '#ebd094', fontSize: 12, fontWeight: '600' }}>
+              Forgot password?
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {info ? (
+          <View
+            style={{
+              borderWidth: 1,
+              borderColor: 'rgba(52,211,153,0.4)',
+              backgroundColor: 'rgba(52,211,153,0.1)',
+              borderRadius: 10,
+              padding: 10,
+            }}
+          >
+            <Text style={{ color: '#34d399', fontSize: 12 }}>{info}</Text>
+          </View>
+        ) : null}
+
+        {error ? (
+          <View
+            style={{
+              borderWidth: 1,
+              borderColor: 'rgba(251,113,133,0.4)',
+              backgroundColor: 'rgba(251,113,133,0.1)',
+              borderRadius: 10,
+              padding: 10,
+            }}
+          >
+            <Text style={{ color: '#fb7185', fontSize: 12 }}>{error}</Text>
+          </View>
+        ) : null}
+
         <Pressable
+          disabled={submitting}
           onPress={() => void submit()}
-          style={{ backgroundColor: '#d4af6a', padding: 14, borderRadius: 10 }}
+          style={{
+            backgroundColor: '#e5c07b',
+            padding: 14,
+            borderRadius: 10,
+            opacity: submitting ? 0.65 : 1,
+          }}
         >
-          <Text style={{ color: '#1a120e', fontWeight: '800', textAlign: 'center' }}>
-            {mode === 'signin' ? 'Sign in' : 'Create account'}
+          <Text style={{ color: '#0a0d10', fontWeight: '800', textAlign: 'center' }}>
+            {submitting
+              ? mode === 'signin'
+                ? 'Signing in...'
+                : mode === 'signup'
+                  ? 'Creating account...'
+                  : mode === 'forgot'
+                    ? 'Sending reset email...'
+                    : 'Updating password...'
+              : mode === 'signin'
+                ? 'Sign in'
+                : mode === 'signup'
+                  ? 'Create account'
+                  : mode === 'forgot'
+                    ? 'Send reset link'
+                    : 'Update password'}
           </Text>
         </Pressable>
-        <Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
-          <Text style={{ color: '#e4c98a', textAlign: 'center' }}>
+
+        {mode === 'forgot' ? (
+          <Pressable onPress={() => switchMode('reset')} style={{ paddingVertical: 4 }}>
+            <Text style={{ color: '#b9c2cf', textAlign: 'center', fontWeight: '600' }}>
+              I have a reset token
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          onPress={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}
+          style={{ paddingVertical: 4 }}
+        >
+          <Text style={{ color: '#ebd094', textAlign: 'center', fontWeight: '600' }}>
             {mode === 'signin' ? 'Create an account' : 'Back to sign in'}
           </Text>
         </Pressable>
-        <Pressable onPress={() => void guest()}>
-          <Text style={{ color: '#9bb07a', textAlign: 'center', fontWeight: '700' }}>
+
+        <Pressable onPress={() => void guest()} style={{ paddingTop: 6 }}>
+          <Text style={{ color: '#34d399', textAlign: 'center', fontWeight: '700', fontSize: 12 }}>
             Continue as guest · expires in 48 hours
           </Text>
         </Pressable>
@@ -4207,21 +4443,6 @@ function MobileShell() {
                     Review flagged items. Dismiss entries that you already checked.
                   </Text>
                 </View>
-                {dismissedAnomalyKeys.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Restore dismissed alerts"
-                    onPress={() => void restoreDismissedAnomalies()}
-                    style={[
-                      styles.touchChipBtn,
-                      { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
-                    ]}
-                  >
-                    <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '600' }}>
-                      Restore ({dismissedAnomalyKeys.length})
-                    </Text>
-                  </Pressable>
-                ) : null}
               </View>
 
               <View style={[styles.rowBetween, { marginTop: 8, marginBottom: 6 }]}>

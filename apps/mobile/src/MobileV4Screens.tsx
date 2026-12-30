@@ -1573,10 +1573,36 @@ export function MobileSplitModal(props: {
   const [line2CategoryId, setLine2CategoryId] = useState('');
   const [line2Rupees, setLine2Rupees] = useState('');
 
-  const totalMinor = totalRupees.trim() ? -Math.abs(parseMoney(totalRupees)) : 0;
-  const sumMinor =
-    (line1Rupees.trim() ? -Math.abs(parseMoney(line1Rupees)) : 0) +
-    (line2Rupees.trim() ? -Math.abs(parseMoney(line2Rupees)) : 0);
+  const safeParseMinor = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = parseMoney(trimmed);
+      return Number.isFinite(parsed) ? Math.abs(parsed) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const parsedTotal = safeParseMinor(totalRupees);
+  const parsedLine1 = safeParseMinor(line1Rupees);
+  const parsedLine2 = safeParseMinor(line2Rupees);
+  const hasInvalid =
+    (totalRupees.trim().length > 0 && parsedTotal === null) ||
+    (line1Rupees.trim().length > 0 && parsedLine1 === null) ||
+    (line2Rupees.trim().length > 0 && parsedLine2 === null);
+
+  const totalAbsMinor = parsedTotal ?? 0;
+  const sumAbsMinor = (parsedLine1 ?? 0) + (parsedLine2 ?? 0);
+  const remainingAbsMinor = totalAbsMinor - sumAbsMinor; // >0 under, 0 balanced, <0 OVER total
+  const isOverAllocated = totalAbsMinor > 0 && remainingAbsMinor < 0;
+  const isBalanced =
+    !hasInvalid &&
+    totalAbsMinor > 0 &&
+    remainingAbsMinor === 0 &&
+    (parsedLine1 ?? 0) > 0 &&
+    (parsedLine2 ?? 0) > 0;
+  const totalMinor = -totalAbsMinor;
 
   return (
     <Modal visible={props.visible} animationType="slide" transparent onRequestClose={props.onClose}>
@@ -1664,21 +1690,77 @@ export function MobileSplitModal(props: {
               </Text>
             </Pressable>
           </View>
-          <Text
-            style={{
-              color: sumMinor === totalMinor && totalMinor !== 0 ? palette.income : palette.expense,
-              fontSize: 12,
-              marginTop: 8,
-            }}
-          >
-            Remaining: {formatMoney(Math.abs(totalMinor - sumMinor))}
-          </Text>
+          <View style={[s.rowBetween, { marginTop: 10 }]}>
+            <Text
+              style={{
+                color:
+                  isOverAllocated || hasInvalid
+                    ? palette.expense
+                    : isBalanced
+                      ? palette.income
+                      : palette.primary,
+                fontSize: 12,
+                fontWeight: '700',
+              }}
+            >
+              {hasInvalid
+                ? 'Invalid amount entered'
+                : isOverAllocated
+                  ? `Exceeds total by ${formatMoney(Math.abs(remainingAbsMinor))}`
+                  : isBalanced
+                    ? 'Balanced — ready to save'
+                    : `Remaining: ${formatMoney(Math.max(0, remainingAbsMinor))}`}
+            </Text>
+            {remainingAbsMinor > 0 && totalAbsMinor > 0 && !hasInvalid ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  const formatted = (remainingAbsMinor / 100).toFixed(2);
+                  if (!line1Rupees.trim()) setLine1Rupees(formatted);
+                  else setLine2Rupees(formatted);
+                }}
+              >
+                <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '700' }}>
+                  Fill remaining
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {isOverAllocated ? (
+            <Text style={{ color: palette.expense, fontSize: 11, marginTop: 4 }}>
+              Split total ({formatMoney(sumAbsMinor)}) cannot exceed Total Outflow (
+              {formatMoney(totalAbsMinor)}).
+            </Text>
+          ) : null}
           <Pressable
             accessibilityRole="button"
+            disabled={!isBalanced}
             onPress={async () => {
               const acc = props.accounts[0];
-              if (!acc || !props.bridge.splits || totalMinor === 0 || sumMinor !== totalMinor) {
-                props.onError(new Error('Split lines must sum cleanly to total amount.'));
+              if (!acc || !props.bridge.splits) {
+                props.onError(new Error('Split transactions require an initialized account.'));
+                return;
+              }
+              if (hasInvalid) {
+                props.onError(new Error('Enter valid numeric amounts for total and split lines.'));
+                return;
+              }
+              if (totalAbsMinor <= 0) {
+                props.onError(new Error('Total outflow must be greater than zero.'));
+                return;
+              }
+              if (remainingAbsMinor < 0) {
+                props.onError(
+                  new Error(
+                    `Split lines exceed the total by ${formatMoney(Math.abs(remainingAbsMinor))}.`,
+                  ),
+                );
+                return;
+              }
+              if (!isBalanced) {
+                props.onError(
+                  new Error('Both split lines must be greater than zero and equal the total.'),
+                );
                 return;
               }
               try {
@@ -1690,11 +1772,11 @@ export function MobileSplitModal(props: {
                   lines: [
                     {
                       categoryId: line1CategoryId || null,
-                      amountMinor: -Math.abs(parseMoney(line1Rupees)),
+                      amountMinor: -(parsedLine1 ?? 0),
                     },
                     {
                       categoryId: line2CategoryId || null,
-                      amountMinor: -Math.abs(parseMoney(line2Rupees)),
+                      amountMinor: -(parsedLine2 ?? 0),
                     },
                   ],
                 });
@@ -1707,7 +1789,12 @@ export function MobileSplitModal(props: {
             }}
             style={[
               s.touchBtn,
-              { backgroundColor: palette.primary, borderColor: palette.primary, marginTop: 14 },
+              {
+                backgroundColor: palette.primary,
+                borderColor: palette.primary,
+                marginTop: 14,
+                opacity: isBalanced ? 1 : 0.45,
+              },
             ]}
           >
             <Text style={{ color: palette.primaryText, fontWeight: '700' }}>
