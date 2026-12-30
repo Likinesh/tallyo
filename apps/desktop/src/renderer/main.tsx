@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'framer-motion';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TallyoBridgeProvider } from '@tallyo/ui';
 import { DesktopApp } from './App.js';
@@ -21,11 +22,13 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
   createRoot(rootEl).render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <TallyoBridgeProvider bridge={bridge}>
-          <DesktopApp />
-        </TallyoBridgeProvider>
-      </QueryClientProvider>
+      <MotionConfig reducedMotion="user">
+        <QueryClientProvider client={queryClient}>
+          <TallyoBridgeProvider bridge={bridge}>
+            <DesktopApp />
+          </TallyoBridgeProvider>
+        </QueryClientProvider>
+      </MotionConfig>
     </StrictMode>,
   );
 }

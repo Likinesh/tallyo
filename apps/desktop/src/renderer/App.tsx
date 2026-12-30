@@ -1,4 +1,22 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { motion } from 'framer-motion';
+import {
+  Activity,
+  Command,
+  Eye,
+  EyeOff,
+  Home,
+  Keyboard,
+  Moon,
+  PieChart,
+  Plus,
+  Settings,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import { CardSpotlight } from './ui/card-spotlight.js';
+import { SpotlightBeam } from './ui/spotlight-beam.js';
+import { TabGlowPill } from './ui/tab-glow-pill.js';
 import {
   DEFAULT_SAVED_VIEWS,
   addDays,
@@ -1396,27 +1414,49 @@ export function DesktopApp() {
             type="button"
             data-testid="quick-add-btn"
             onClick={openAddModal}
-            className="btn btn-primary mb-4 w-full shrink-0"
+            className="btn btn-primary mb-4 w-full shrink-0 gap-1.5"
           >
-            + Add Transaction
+            <Plus className="size-4" /> Add Transaction
           </button>
 
-          <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
-            {PRIMARY_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`nav-${tab.id}`}
-                aria-current={currentPrimaryTab === tab.id ? 'page' : undefined}
-                onClick={() => navigateToDestination({ tab: tab.id })}
-                className="nav-item w-full justify-between text-left text-sm font-medium"
-              >
-                <span>{tab.label}</span>
-                {tab.id === 'transactions' && inboxItems.length > 0 ? (
-                  <span className="pill pill-gold">{inboxItems.length}</span>
-                ) : null}
-              </button>
-            ))}
+          <nav className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+            {PRIMARY_TABS.map((tab) => {
+              const Icon =
+                tab.id === 'dashboard'
+                  ? Home
+                  : tab.id === 'transactions'
+                    ? Activity
+                    : tab.id === 'budgets'
+                      ? PieChart
+                      : tab.id === 'insights'
+                        ? Sparkles
+                        : Settings;
+              const active = currentPrimaryTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`nav-${tab.id}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => navigateToDestination({ tab: tab.id })}
+                  className="nav-item relative w-full justify-between text-left text-sm font-medium"
+                >
+                  {active ? (
+                    <TabGlowPill
+                      layoutId="tallyo-sidebar-pill"
+                      className="bg-accent/20 ring-1 ring-accent/30"
+                    />
+                  ) : null}
+                  <span className="relative z-10 flex items-center gap-2.5">
+                    <Icon className="size-4 shrink-0" />
+                    <span>{tab.label}</span>
+                  </span>
+                  {tab.id === 'transactions' && inboxItems.length > 0 ? (
+                    <span className="pill pill-gold relative z-10">{inboxItems.length}</span>
+                  ) : null}
+                </button>
+              );
+            })}
           </nav>
 
           <div className="mt-6 shrink-0 space-y-3 border-t border-line-subtle pt-4">
@@ -1434,15 +1474,17 @@ export function DesktopApp() {
                 type="button"
                 onClick={() => setHideAmounts((p) => !p)}
                 title="Toggle privacy mode (Ctrl+Shift+H)"
-                className="btn btn-secondary flex-1 text-xs"
+                className="btn btn-secondary flex-1 gap-1.5 text-xs"
               >
+                {hideAmounts ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
                 {hideAmounts ? 'Show ₹' : 'Hide ₹'}
               </button>
               <button
                 type="button"
                 onClick={() => setTheme(effectiveThemeName === 'mocha' ? 'light' : 'dark')}
-                className="btn btn-secondary flex-1 text-xs"
+                className="btn btn-secondary flex-1 gap-1.5 text-xs"
               >
+                {effectiveThemeName === 'mocha' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
                 {effectiveThemeName === 'mocha' ? 'Latte' : 'Mocha'}
               </button>
             </div>
@@ -1450,9 +1492,9 @@ export function DesktopApp() {
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
-                className="btn btn-secondary flex-1 text-xs"
+                className="btn btn-secondary flex-1 gap-1.5 text-xs"
               >
-                Palette (Ctrl+K)
+                <Command className="size-3.5" /> Palette (Ctrl+K)
               </button>
               <button
                 type="button"
@@ -1460,7 +1502,7 @@ export function DesktopApp() {
                 className="btn btn-secondary text-xs"
                 title="Keyboard Shortcuts (?)"
               >
-                ?
+                <Keyboard className="size-3.5" />
               </button>
             </div>
             {authStateQuery.data?.signedIn ? (
@@ -1490,9 +1532,16 @@ export function DesktopApp() {
           </div>
         </aside>
 
-        {/* Main content */}
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1240px] px-8 py-7">
+        {/* Main content with quiet champagne-gold ambient Spotlight */}
+        <main className="relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <SpotlightBeam />
+          <motion.div
+            key={currentPrimaryTab}
+            initial={{ opacity: 0.7, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="relative z-10 mx-auto w-full max-w-[1440px] px-8 py-7"
+          >
             {statusBanner ? (
               <div
                 role="status"
@@ -1586,14 +1635,7 @@ export function DesktopApp() {
 
                 {/* Hero decision grid: Safe to Spend leads, flanked by Income & Spend */}
                 <div className="grid gap-4 md:grid-cols-4">
-                  <div
-                    className="card card-spotlight border-accent/40 md:col-span-2"
-                    onMouseMove={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      e.currentTarget.style.setProperty('--spot-x', `${e.clientX - r.left}px`);
-                      e.currentTarget.style.setProperty('--spot-y', `${e.clientY - r.top}px`);
-                    }}
-                  >
+                  <CardSpotlight className="border-accent/40 md:col-span-2">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="kpi-label">Safe to Spend Today</div>
@@ -1623,33 +1665,19 @@ export function DesktopApp() {
                         {dashboardQuery.data?.forecast.daysRemainingInMonth ?? 0} days left
                       </span>
                     </div>
-                  </div>
-                  <div
-                    className="card card-spotlight"
-                    onMouseMove={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      e.currentTarget.style.setProperty('--spot-x', `${e.clientX - r.left}px`);
-                      e.currentTarget.style.setProperty('--spot-y', `${e.clientY - r.top}px`);
-                    }}
-                  >
+                  </CardSpotlight>
+                  <CardSpotlight glowColor="color-mix(in srgb, var(--positive) 16%, transparent)">
                     <div className="kpi-label">Month Income</div>
                     <div className="kpi-value mt-2 text-positive">
                       +{money(dashboardQuery.data?.totals.incomeMinor ?? 0)}
                     </div>
-                  </div>
-                  <div
-                    className="card card-spotlight"
-                    onMouseMove={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      e.currentTarget.style.setProperty('--spot-x', `${e.clientX - r.left}px`);
-                      e.currentTarget.style.setProperty('--spot-y', `${e.clientY - r.top}px`);
-                    }}
-                  >
+                  </CardSpotlight>
+                  <CardSpotlight>
                     <div className="kpi-label">Month Spend</div>
                     <div className="kpi-value mt-2 text-ink">
                       −{money(dashboardQuery.data?.totals.expenseMinor ?? 0)}
                     </div>
-                  </div>
+                  </CardSpotlight>
                 </div>
 
                 {/* Actionable Needs Attention strip */}
@@ -4302,7 +4330,7 @@ export function DesktopApp() {
                 ) : null}
               </section>
             )}
-          </div>
+          </motion.div>
         </main>
       </div>
 

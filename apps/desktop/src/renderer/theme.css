@@ -202,41 +202,6 @@
     padding: 24px;
   }
 
-  /* Quiet Aceternity-inspired warm gold CardSpotlight (zero extra deps, DESKTOP_UI.md safe) */
-  .card-spotlight {
-    position: relative;
-    overflow: hidden;
-    transition: border-color 180ms ease-out;
-  }
-
-  .card-spotlight::before {
-    content: '';
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 240ms ease-out;
-    background: radial-gradient(
-      240px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-      color-mix(in srgb, var(--accent) 12%, transparent),
-      transparent 75%
-    );
-  }
-
-  .card-spotlight:hover {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
-  }
-
-  .card-spotlight:hover::before {
-    opacity: 1;
-  }
-
-  .card-spotlight > * {
-    position: relative;
-    z-index: 1;
-  }
-
   .tallyo-sidebar {
     --bg-surface: #1a120e;
     --bg-raised: #2e2018;
@@ -251,7 +216,7 @@
   }
 
   .tallyo-sidebar .nav-item[aria-current='page'] {
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    background: transparent;
   }
 
   .design-flow-row {

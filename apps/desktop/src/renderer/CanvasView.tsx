@@ -7,6 +7,8 @@ import {
   type Transaction,
 } from '@tallyo/core';
 import { budgetLevel, getChartColors, useExpenseCanvas, type ThemeName } from '@tallyo/ui';
+import { CardSpotlight } from './ui/card-spotlight.js';
+import { TabGlowPill } from './ui/tab-glow-pill.js';
 
 type CanvasSubTab = 'summary' | 'ledger' | 'budgets';
 
@@ -171,17 +173,17 @@ export function CanvasView({
         ))}
       </div>
 
-      {/* 4 Persistent KPI Cards */}
+      {/* 4 Persistent KPI Cards with Framer Motion CardSpotlight */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <div className="card">
+        <CardSpotlight>
           <div className="kpi-label">Total Spent</div>
           <div className="kpi-value mt-2">{money(kpis.totalSpentMinor)}</div>
           <div className="num mt-2 text-xs text-ink-2">
             Net Routine (Excl. Rent): {money(kpis.routineLivingSpentMinor)}
           </div>
-        </div>
+        </CardSpotlight>
 
-        <div className="card">
+        <CardSpotlight>
           <div className="kpi-label">Daily Average (Excl. Rent)</div>
           <div className="kpi-value mt-2 text-accent-text">
             {money(kpis.dailyAverageExclRentMinor)}
@@ -189,9 +191,9 @@ export function CanvasView({
           <div className="num mt-2 text-xs text-ink-2">
             {kpis.calendarDays} calendar days ({kpis.loggedDatesCount} logged)
           </div>
-        </div>
+        </CardSpotlight>
 
-        <div className="card">
+        <CardSpotlight>
           <div className="kpi-label">Highest Spend Category</div>
           <div className="kpi-value mt-2 truncate text-2xl">
             {kpis.highestCategory?.categoryName ?? '—'}
@@ -201,9 +203,9 @@ export function CanvasView({
               ? `${kpis.highestCategory.sharePercent}% share · ${money(kpis.highestCategory.spentMinor)}`
               : 'No category spend'}
           </div>
-        </div>
+        </CardSpotlight>
 
-        <div className="card">
+        <CardSpotlight glowColor="color-mix(in srgb, var(--warn) 16%, transparent)">
           <div className="kpi-label">Peak Expense Day</div>
           <div className="kpi-value mt-2 text-warn-text">
             {kpis.peakDay ? money(kpis.peakDay.spentMinor) : '—'}
@@ -211,19 +213,22 @@ export function CanvasView({
           <div className="mt-2 text-xs text-ink-2">
             {kpis.peakDay ? formatDate(kpis.peakDay.occurredOn) : 'No expenses'}
           </div>
-        </div>
+        </CardSpotlight>
       </div>
 
-      {/* 4 Sub-Tab Bar */}
+      {/* Sub-Tab Bar with shared-layout sliding highlight */}
       <div className="flex flex-wrap gap-2 border-b border-line-subtle pb-3">
         {SUB_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id)}
-            className={`btn text-xs ${subTab === t.id ? 'btn-secondary border-accent text-accent-text' : 'btn-ghost'}`}
+            className={`btn relative text-xs ${subTab === t.id ? 'border-accent/50 text-accent-text' : 'btn-ghost'}`}
           >
-            {t.label}
+            {subTab === t.id ? (
+              <TabGlowPill layoutId="tallyo-canvas-subtab" className="bg-accent/15 ring-1 ring-accent/40" />
+            ) : null}
+            <span className="relative z-10">{t.label}</span>
           </button>
         ))}
       </div>
